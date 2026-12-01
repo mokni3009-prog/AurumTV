@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Equalizer band (prototype .eq-band): gain label + vertical slider +
+     frequency label. The slider is EqSliderView (custom View). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:layout_weight="1"
+    android:gravity="center_horizontal"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/eqGain"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="@font/font_body"
+        android:text="+0.0 dB"
+        android:textColor="@color/aurum_gold2"
+        android:textSize="12.5sp"
+        android:textStyle="bold" />
+
+    <com.aurumtv.app.ui.EqSliderView
+        android:id="@+id/eqSlider"
+        android:layout_width="52dp"
+        android:layout_height="0dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginBottom="6dp"
+        android:layout_weight="1"
+        android:clickable="true"
+        android:focusable="true"
+        android:minHeight="96dp" />
+
+    <TextView
+        android:id="@+id/eqFreq"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="@font/font_body"
+        android:gravity="center"
+        android:text="1 kHz"
+        android:textColor="@color/aurum_ink_dim"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/eqFreqSub"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="@font/font_body"
+        android:gravity="center"
+        android:textColor="@color/aurum_ink_faint"
+        android:textSize="9.5sp" />
+</LinearLayout>

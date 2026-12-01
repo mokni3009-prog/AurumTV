@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Management side panel, RTL: the gold border moves to the right edge
+     (prototype [dir="rtl"] .mgmt-panel: border-right). -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="90"
+                android:startColor="@color/aurum_panel2"
+                android:endColor="@color/aurum_bg2"
+                android:type="linear" />
+        </shape>
+    </item>
+    <item android:gravity="right" android:width="2dp">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/aurum_gold3" />
+        </shape>
+    </item>
+</layer-list>

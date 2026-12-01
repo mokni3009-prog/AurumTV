@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Episode picker item, Séries panel menu (prototype .ep-item). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/epMenuRoot"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_list_item"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center_vertical"
+    android:minHeight="38dp"
+    android:orientation="horizontal"
+    android:paddingTop="9dp"
+    android:paddingBottom="9dp"
+    android:paddingStart="11dp"
+    android:paddingEnd="11dp">
+
+    <com.aurumtv.app.ui.MarqueeTextView
+        android:id="@+id/epMenuName"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:duplicateParentState="true"
+        android:ellipsize="marquee"
+        android:fontFamily="@font/font_body"
+        android:marqueeRepeatLimit="marquee_forever"
+        android:singleLine="true"
+        android:textColor="@color/text_list_item"
+        android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/epMenuDur"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:duplicateParentState="true"
+        android:fontFamily="@font/font_body"
+        android:textColor="@color/aurum_ink_faint"
+        android:textSize="12.5sp" />
+</LinearLayout>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Self-test status row at the end of Settings (NOT a setting — it is
+     not in the 41-setting registry). Shows the last auto-run result
+     (green/red, counts, duration) and re-runs the test on tap. -->
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/setting_row_background"
+    android:focusable="true"
+    android:focusableInTouchMode="true"
+    android:orientation="vertical"
+    android:paddingStart="16dp"
+    android:paddingEnd="16dp"
+    android:paddingTop="9dp"
+    android:paddingBottom="9dp">
+
+    <TextView
+        android:id="@+id/selftestStatus"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textColor="@color/setting_row_title"
+        android:textSize="14.5sp" />
+
+    <TextView
+        android:id="@+id/selftestRerun"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:paddingTop="6dp"
+        android:text="@string/selftest_rerun"
+        android:textColor="@color/setting_row_value"
+        android:textSize="13.5sp" />
+</LinearLayout>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Spinner item (add/edit sheet source picker). -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/spinnerItem"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:fontFamily="@font/font_body"
+    android:padding="12dp"
+    android:textColor="@color/aurum_ink"
+    android:textSize="15sp" />

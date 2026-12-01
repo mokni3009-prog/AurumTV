@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AURUM TV — app theme (greenfield, written fresh 2026-12-01).
+     Colors come from aurum_tokens.xml (extracted from prototype v47). -->
+<resources>
+    <style name="Theme.AurumTv" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/aurum_bg</item>
+        <item name="colorPrimary">@color/aurum_gold</item>
+        <item name="colorPrimaryDark">@color/aurum_bg</item>
+        <item name="colorAccent">@color/aurum_gold</item>
+        <item name="android:textColorPrimary">@color/aurum_ink</item>
+        <item name="android:textColorSecondary">@color/aurum_ink_dim</item>
+    </style>
+</resources>

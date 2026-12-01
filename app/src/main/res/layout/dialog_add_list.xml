@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Add / edit list sheet (profile add/edit): name, URL, source picker. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/addRoot"
+    android:layout_width="520dp"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_sheet"
+    android:orientation="vertical"
+    android:padding="24dp">
+
+    <TextView
+        android:id="@+id/addTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fontFamily="@font/font_body"
+        android:text="@string/add_title"
+        android:textColor="@color/aurum_ink"
+        android:textSize="20sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:fontFamily="@font/font_body"
+        android:text="@string/lbl_pl_name"
+        android:textColor="@color/aurum_ink_dim"
+        android:textSize="13.5sp"
+        android:textStyle="bold" />
+
+    <EditText
+        android:id="@+id/addName"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_field"
+        android:fontFamily="@font/font_body"
+        android:hint="@string/login_name_hint"
+        android:imeOptions="actionNext"
+        android:inputType="text"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:singleLine="true"
+        android:textColor="@color/aurum_ink"
+        android:textColorHint="@color/aurum_ink_faint"
+        android:textSize="15sp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:fontFamily="@font/font_body"
+        android:text="@string/lbl_pl_url"
+        android:textColor="@color/aurum_ink_dim"
+        android:textSize="13.5sp"
+        android:textStyle="bold" />
+
+    <EditText
+        android:id="@+id/addUrl"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_field"
+        android:fontFamily="@font/font_body"
+        android:hint="@string/login_url_hint"
+        android:imeOptions="actionDone"
+        android:inputType="textUri"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:singleLine="true"
+        android:textColor="@color/aurum_ink"
+        android:textColorHint="@color/aurum_ink_faint"
+        android:textSize="15sp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:fontFamily="@font/font_body"
+        android:text="@string/lbl_pl_type"
+        android:textColor="@color/aurum_ink_dim"
+        android:textSize="13.5sp"
+        android:textStyle="bold" />
+
+    <Spinner
+        android:id="@+id/addSource"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_field"
+        android:fontFamily="@font/font_body"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:textColor="@color/aurum_ink"
+        android:textSize="15sp" />
+
+    <TextView
+        android:id="@+id/addError"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:fontFamily="@font/font_body"
+        android:gravity="center"
+        android:textColor="@color/aurum_danger"
+        android:textSize="14sp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/addCancel"
+            style="@style/Aurum.Button.Ghost"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/btn_cancel" />
+
+        <Button
+            android:id="@+id/addSave"
+            style="@style/Aurum.Button.Gold"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:text="@string/btn_add_list" />
+    </LinearLayout>
+</LinearLayout>

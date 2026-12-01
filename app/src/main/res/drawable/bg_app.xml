@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App background: linear base (#120b00 → #0c0800 → #080500) + gold glows
+     top-right and bottom-left (prototype body background). -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="135"
+                android:startColor="#120B00"
+                android:centerColor="@color/aurum_bg"
+                android:endColor="#080500"
+                android:type="linear" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:gradientRadius="560dp"
+                android:centerX="0.85"
+                android:centerY="0.02"
+                android:startColor="#29F5C542"
+                android:endColor="@android:color/transparent" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:gradientRadius="480dp"
+                android:centerX="0.0"
+                android:centerY="1.0"
+                android:startColor="#24B97F06"
+                android:endColor="@android:color/transparent" />
+        </shape>
+    </item>
+</layer-list>

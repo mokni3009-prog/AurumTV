@@ -1,0 +1,600 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Loading overlay (prototype #loading): logo, title, lead (list name),
+     server pill, total bar + meta, 3 VERTICAL category cards (icon +
+     title + description + count + unit + status + mini bar), 4 steps,
+     note, centered cancel. Included (gone) inside AddListActivity. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/loadingRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_app"
+    android:visibility="gone">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="18dp">
+
+            <LinearLayout
+                android:layout_width="600dp"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_login_card"
+                android:orientation="vertical"
+                android:paddingStart="28dp"
+                android:paddingTop="24dp"
+                android:paddingEnd="28dp"
+                android:paddingBottom="22dp">
+
+                <ImageView
+                    android:layout_width="84dp"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginBottom="10dp"
+                    android:adjustViewBounds="true"
+                    android:contentDescription="@string/app_name"
+                    android:src="@drawable/aurum_tv_logo" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/font_display"
+                    android:gravity="center"
+                    android:text="@string/load_title"
+                    android:textColor="@color/aurum_gold2"
+                    android:textSize="21sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/loadLead"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginBottom="14dp"
+                    android:fontFamily="@font/font_body"
+                    android:gravity="center"
+                    android:textColor="@color/aurum_ink_dim"
+                    android:textSize="13.5sp" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginBottom="16dp"
+                    android:background="@drawable/bg_status_pill"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="14dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="8dp">
+
+                    <View
+                        android:id="@+id/loadServerDot"
+                        android:layout_width="9dp"
+                        android:layout_height="9dp"
+                        android:background="@drawable/bg_ep_num" />
+
+                    <TextView
+                        android:id="@+id/loadServerTxt"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="9dp"
+                        android:fontFamily="@font/font_body"
+                        android:text="@string/load_srv_conn"
+                        android:textColor="@color/aurum_gold2"
+                        android:textSize="13.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <ProgressBar
+                    android:id="@+id/loadProgress"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="10dp"
+                    android:max="100"
+                    android:progress="0"
+                    android:progressDrawable="@drawable/bg_progress" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="7dp"
+                    android:layout_marginBottom="14dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="@font/font_body"
+                        android:text="@string/load_total"
+                        android:textColor="@color/aurum_ink_faint"
+                        android:textSize="12.5sp" />
+
+                    <TextView
+                        android:id="@+id/loadPct"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/font_body"
+                        android:text="0%"
+                        android:textColor="@color/aurum_gold2"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:id="@+id/loadCatChannels"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:paddingStart="13dp"
+                        android:paddingTop="11dp"
+                        android:paddingEnd="13dp"
+                        android:paddingBottom="12dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <LinearLayout
+                                android:layout_width="34dp"
+                                android:layout_height="34dp"
+                                android:background="@drawable/bg_load_cat_icon"
+                                android:gravity="center"
+                                android:orientation="vertical">
+
+                                <ImageView
+                                    android:layout_width="19dp"
+                                    android:layout_height="19dp"
+                                    android:contentDescription="@null"
+                                    android:src="@drawable/ic_live_tv"
+                                    android:tint="@color/aurum_gold" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="11dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="@font/font_body"
+                                    android:text="@string/load_chan"
+                                    android:textColor="@color/aurum_ink"
+                                    android:textSize="14sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="@font/font_body"
+                                    android:text="@string/load_chan_small"
+                                    android:textColor="@color/aurum_ink_faint"
+                                    android:textSize="12sp" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:gravity="end"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:id="@+id/loadCountChannels"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="@font/font_body"
+                                    android:text="0"
+                                    android:textColor="@color/aurum_ink"
+                                    android:textSize="18sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="@font/font_body"
+                                    android:text="@string/load_unit_chans"
+                                    android:textColor="@color/aurum_ink_faint"
+                                    android:textSize="11sp" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/loadStatusChannels"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
+                                android:fontFamily="@font/font_body"
+                                android:text="@string/load_status_wait"
+                                android:textColor="@color/aurum_ink_faint"
+                                android:textSize="12.5sp" />
+                        </LinearLayout>
+
+                        <ProgressBar
+                            android:id="@+id/loadBarChannels"
+                            style="?android:attr/progressBarStyleHorizontal"
+                            android:layout_width="match_parent"
+                            android:layout_height="5dp"
+                            android:layout_marginTop="8dp"
+                            android:max="100"
+                            android:progress="0"
+                            android:progressDrawable="@drawable/bg_progress" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/loadCatMovies"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:paddingStart="13dp"
+                        android:paddingTop="11dp"
+                        android:paddingEnd="13dp"
+                        android:paddingBottom="12dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <LinearLayout
+                                android:layout_width="34dp"
+                                android:layout_height="34dp"
+                                android:background="@drawable/bg_load_cat_icon"
+                                android:gravity="center"
+                                android:orientation="vertical">
+
+                                <ImageView
+                                    android:layout_width="19dp"
+                                    android:layout_height="19dp"
+                                    android:contentDescription="@null"
+                                    android:src="@drawable/ic_movies"
+                                    android:tint="@color/aurum_gold" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="11dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="@font/font_body"
+                                    android:text="@string/load_mov"
+                                    android:textColor="@color/aurum_ink"
+                                    android:textSize="14sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="@font/font_body"
+                                    android:text="@string/load_mov_small"
+                                    android:textColor="@color/aurum_ink_faint"
+                                    android:textSize="12sp" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:gravity="end"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:id="@+id/loadCountMovies"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="@font/font_body"
+                                    android:text="0"
+                                    android:textColor="@color/aurum_ink"
+                                    android:textSize="18sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="@font/font_body"
+                                    android:text="@string/load_unit_movies"
+                                    android:textColor="@color/aurum_ink_faint"
+                                    android:textSize="11sp" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/loadStatusMovies"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
+                                android:fontFamily="@font/font_body"
+                                android:text="@string/load_status_wait"
+                                android:textColor="@color/aurum_ink_faint"
+                                android:textSize="12.5sp" />
+                        </LinearLayout>
+
+                        <ProgressBar
+                            android:id="@+id/loadBarMovies"
+                            style="?android:attr/progressBarStyleHorizontal"
+                            android:layout_width="match_parent"
+                            android:layout_height="5dp"
+                            android:layout_marginTop="8dp"
+                            android:max="100"
+                            android:progress="0"
+                            android:progressDrawable="@drawable/bg_progress" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/loadCatSeries"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:paddingStart="13dp"
+                        android:paddingTop="11dp"
+                        android:paddingEnd="13dp"
+                        android:paddingBottom="12dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <LinearLayout
+                                android:layout_width="34dp"
+                                android:layout_height="34dp"
+                                android:background="@drawable/bg_load_cat_icon"
+                                android:gravity="center"
+                                android:orientation="vertical">
+
+                                <ImageView
+                                    android:layout_width="19dp"
+                                    android:layout_height="19dp"
+                                    android:contentDescription="@null"
+                                    android:src="@drawable/ic_series"
+                                    android:tint="@color/aurum_gold" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="11dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="@font/font_body"
+                                    android:text="@string/load_ser"
+                                    android:textColor="@color/aurum_ink"
+                                    android:textSize="14sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="@font/font_body"
+                                    android:text="@string/load_ser_small"
+                                    android:textColor="@color/aurum_ink_faint"
+                                    android:textSize="12sp" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:gravity="end"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:id="@+id/loadCountSeries"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="@font/font_body"
+                                    android:text="0"
+                                    android:textColor="@color/aurum_ink"
+                                    android:textSize="18sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="@font/font_body"
+                                    android:text="@string/load_unit_series"
+                                    android:textColor="@color/aurum_ink_faint"
+                                    android:textSize="11sp" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/loadStatusSeries"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="12dp"
+                                android:fontFamily="@font/font_body"
+                                android:text="@string/load_status_wait"
+                                android:textColor="@color/aurum_ink_faint"
+                                android:textSize="12.5sp" />
+                        </LinearLayout>
+
+                        <ProgressBar
+                            android:id="@+id/loadBarSeries"
+                            style="?android:attr/progressBarStyleHorizontal"
+                            android:layout_width="match_parent"
+                            android:layout_height="5dp"
+                            android:layout_marginTop="8dp"
+                            android:max="100"
+                            android:progress="0"
+                            android:progressDrawable="@drawable/bg_progress" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <GridLayout
+                    android:id="@+id/loadSteps"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:layout_marginBottom="12dp"
+                    android:columnCount="2"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:id="@+id/loadStepRow1"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingEnd="14dp"
+                        android:paddingBottom="6dp">
+
+                        <TextView
+                            android:id="@+id/loadStepIcon1"
+                            android:layout_width="16dp"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/font_body"
+                            android:gravity="center"
+                            android:text="◌"
+                            android:textColor="@color/aurum_ink_faint"
+                            android:textSize="12.5sp" />
+
+                        <TextView
+                            android:id="@+id/loadStep1"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="7dp"
+                            android:fontFamily="@font/font_body"
+                            android:text="@string/load_step_conn"
+                            android:textColor="@color/aurum_ink_faint"
+                            android:textSize="12.5sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/loadStepRow2"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingBottom="6dp">
+
+                        <TextView
+                            android:id="@+id/loadStepIcon2"
+                            android:layout_width="16dp"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/font_body"
+                            android:gravity="center"
+                            android:text="◌"
+                            android:textColor="@color/aurum_ink_faint"
+                            android:textSize="12.5sp" />
+
+                        <TextView
+                            android:id="@+id/loadStep2"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="7dp"
+                            android:fontFamily="@font/font_body"
+                            android:text="@string/load_step_dl"
+                            android:textColor="@color/aurum_ink_faint"
+                            android:textSize="12.5sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/loadStepRow3"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingEnd="14dp">
+
+                        <TextView
+                            android:id="@+id/loadStepIcon3"
+                            android:layout_width="16dp"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/font_body"
+                            android:gravity="center"
+                            android:text="◌"
+                            android:textColor="@color/aurum_ink_faint"
+                            android:textSize="12.5sp" />
+
+                        <TextView
+                            android:id="@+id/loadStep3"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="7dp"
+                            android:fontFamily="@font/font_body"
+                            android:text="@string/load_step_ui"
+                            android:textColor="@color/aurum_ink_faint"
+                            android:textSize="12.5sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/loadStepRow4"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/loadStepIcon4"
+                            android:layout_width="16dp"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/font_body"
+                            android:gravity="center"
+                            android:text="◌"
+                            android:textColor="@color/aurum_ink_faint"
+                            android:textSize="12.5sp" />
+
+                        <TextView
+                            android:id="@+id/loadStep4"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="7dp"
+                            android:fontFamily="@font/font_body"
+                            android:text="@string/load_step_final"
+                            android:textColor="@color/aurum_ink_faint"
+                            android:textSize="12.5sp" />
+                    </LinearLayout>
+                </GridLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/font_body"
+                    android:gravity="center"
+                    android:text="@string/load_note"
+                    android:textColor="@color/aurum_ink_dim"
+                    android:textSize="13sp" />
+
+                <Button
+                    android:id="@+id/btnLoadCancel"
+                    style="@style/Aurum.Button.Ghost"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="14dp"
+                    android:text="@string/load_cancel" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</FrameLayout>

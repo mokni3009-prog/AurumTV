@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Blue remote button (prototype .cbtn-blue): 30dp circle, #1f6fd6,
+     2dp border rgba(255,255,255,.45). Focused: gold ring (single
+     highlight rule — every focusable element shows gold on focus).
+     Next audio track (D33). -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="oval">
+            <solid android:color="#1F6FD6" />
+            <stroke
+                android:width="3dp"
+                android:color="@color/aurum_gold" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="#1F6FD6" />
+            <stroke
+                android:width="2dp"
+                android:color="#73FFFFFF" />
+        </shape>
+    </item>
+</selector>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Favorites "add" button (prototype .fav-add): dashed gold3 border.
+     Focused: gold gradient. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="135"
+                android:startColor="@color/aurum_gold_grad_start"
+                android:centerColor="@color/aurum_gold"
+                android:endColor="@color/aurum_gold2"
+                android:type="linear" />
+            <corners android:radius="@dimen/aurum_radius_small" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@android:color/transparent" />
+            <stroke
+                android:width="2dp"
+                android:color="@color/aurum_gold3"
+                android:dashWidth="6dp"
+                android:dashGap="4dp" />
+            <corners android:radius="@dimen/aurum_radius_small" />
+        </shape>
+    </item>
+</selector>

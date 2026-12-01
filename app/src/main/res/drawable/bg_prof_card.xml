@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Profile card (prototype .prof-card): card surface; focused = gold border.
+     Active state uses bg_prof_card_active (set in code). -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="90"
+                android:startColor="@color/aurum_gold_10"
+                android:endColor="@color/aurum_black_18"
+                android:type="linear" />
+            <stroke
+                android:width="2dp"
+                android:color="@color/aurum_gold" />
+            <corners android:radius="@dimen/aurum_radius_card" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="90"
+                android:startColor="@color/aurum_gold_10"
+                android:endColor="@color/aurum_black_18"
+                android:type="linear" />
+            <stroke
+                android:width="1dp"
+                android:color="@color/aurum_line_soft" />
+            <corners android:radius="@dimen/aurum_radius_card" />
+        </shape>
+    </item>
+</selector>

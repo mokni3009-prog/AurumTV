@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Segmented button text (prototype .seg button): ink-dim normally,
+     dark-on-gold when focused or pressed. The selected (.on) state is set
+     programmatically to gold2 (see EqualizerFragment). -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true" android:color="@color/aurum_on_gold" />
+    <item android:state_pressed="true" android:color="@color/aurum_on_gold" />
+    <item android:color="@color/aurum_ink_dim" />
+</selector>

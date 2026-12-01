@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cast chip (prototype .cast-chip). -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/castChip"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_cast_chip"
+    android:fontFamily="@font/font_body"
+    android:paddingStart="13dp"
+    android:paddingTop="7dp"
+    android:paddingEnd="13dp"
+    android:paddingBottom="7dp"
+    android:textColor="@color/aurum_ink"
+    android:textSize="13.5sp"
+    android:textStyle="bold" />

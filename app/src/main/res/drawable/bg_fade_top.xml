@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Player top fade (prototype .player-top): rgba(12,8,0,.88) → transparent. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="90"
+        android:startColor="@color/aurum_black_88"
+        android:endColor="@android:color/transparent"
+        android:type="linear" />
+</shape>

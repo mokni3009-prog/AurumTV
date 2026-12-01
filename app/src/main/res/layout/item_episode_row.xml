@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Episode row, detail screen (prototype .ep-row): number badge + name + duration. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/epRoot"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_ep_row"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center_vertical"
+    android:minHeight="48dp"
+    android:orientation="horizontal"
+    android:paddingTop="10dp"
+    android:paddingBottom="10dp"
+    android:paddingStart="14dp"
+    android:paddingEnd="14dp">
+
+    <TextView
+        android:id="@+id/epNum"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:background="@drawable/bg_ep_num"
+        android:fontFamily="@font/font_body"
+        android:gravity="center"
+        android:text="1"
+        android:textColor="@color/aurum_on_gold"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+
+    <com.aurumtv.app.ui.MarqueeTextView
+        android:id="@+id/epName"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_weight="1"
+        android:duplicateParentState="true"
+        android:ellipsize="marquee"
+        android:fontFamily="@font/font_body"
+        android:marqueeRepeatLimit="marquee_forever"
+        android:singleLine="true"
+        android:textColor="@color/aurum_ink"
+        android:textSize="14.5sp" />
+
+    <TextView
+        android:id="@+id/epDur"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:duplicateParentState="true"
+        android:fontFamily="@font/font_body"
+        android:textColor="@color/aurum_ink_faint"
+        android:textSize="12.5sp" />
+</LinearLayout>

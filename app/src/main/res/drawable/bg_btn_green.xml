@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Green remote button (prototype .cbtn-green): 30dp circle, #1da851,
+     2dp border rgba(255,255,255,.45). Focused: gold ring (single
+     highlight rule). Subtitles toggle (D33). -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="oval">
+            <solid android:color="#1DA851" />
+            <stroke
+                android:width="3dp"
+                android:color="@color/aurum_gold" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="#1DA851" />
+            <stroke
+                android:width="2dp"
+                android:color="#73FFFFFF" />
+        </shape>
+    </item>
+</selector>

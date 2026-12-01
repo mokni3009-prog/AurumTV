@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Progress bar (prototype .progress / .load-bar): track gold .13/.18,
+     fill gold gradient, pill radius. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@android:id/background">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/aurum_gold_18" />
+            <corners android:radius="@dimen/aurum_radius_pill" />
+        </shape>
+    </item>
+    <item android:id="@android:id/progress">
+        <clip>
+            <shape android:shape="rectangle">
+                <gradient
+                    android:angle="0"
+                    android:startColor="@color/aurum_gold_grad_start"
+                    android:centerColor="@color/aurum_gold"
+                    android:endColor="@color/aurum_gold2"
+                    android:type="linear" />
+                <corners android:radius="@dimen/aurum_radius_pill" />
+            </shape>
+        </clip>
+    </item>
+</layer-list>

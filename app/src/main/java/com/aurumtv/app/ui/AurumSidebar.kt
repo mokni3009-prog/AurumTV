@@ -1,0 +1,124 @@
+package com.aurumtv.app.ui
+
+import android.content.Context
+import android.util.AttributeSet
+import android.view.LayoutInflater
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.aurumtv.app.R
+
+/**
+ * Sidebar (prototype #sidebar, navigation plan §0): order is Recherche /
+ * Live TV / Movies / Séries / Favori / Paramètres / Profil — Recherche
+ * FIRST. NO logo in the sidebar (coach decision 2026-11-29) and NO
+ * profile name at the bottom — the footer is the expiry date as plain
+ * text under a gold divider. The sidebar auto-collapses to the icons
+ * rail (62dp) in list screens and expands when focus returns to it
+ * (plan §3.4). There is NO persistent "active section" highlight
+ * (plan §0 rule 1): the only highlight is the focused element.
+ */
+class AurumSidebar @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0,
+) : FrameLayout(context, attrs, defStyleAttr) {
+
+    enum class Screen(val iconRes: Int, val labelRes: Int) {
+        SEARCH(R.drawable.ic_search, R.string.nav_search),
+        LIVE(R.drawable.ic_live_tv, R.string.nav_live),
+        MOVIES(R.drawable.ic_movies, R.string.nav_movies),
+        SERIES(R.drawable.ic_series, R.string.nav_series),
+        FAVORITES(R.drawable.ic_star, R.string.nav_fav),
+        SETTINGS(R.drawable.ic_settings, R.string.nav_settings),
+        PROFILE(R.drawable.ic_profile, R.string.nav_profile),
+    }
+
+    var onNavigate: ((Screen) -> Unit)? = null
+    var onItemFocused: ((Screen) -> Unit)? = null
+
+    private val root: LinearLayout
+    private val navList: LinearLayout
+    private val sideFoot: LinearLayout
+    private val expiryDate: TextView
+    private val itemViews = LinkedHashMap<Screen, View>()
+
+    private var collapsed = false
+
+    init {
+        val inflated = LayoutInflater.from(context).inflate(R.layout.view_sidebar, this, true)
+        root = inflated.findViewById(R.id.sidebarRoot)
+        navList = inflated.findViewById(R.id.navList)
+        sideFoot = inflated.findViewById(R.id.sideFoot)
+        expiryDate = inflated.findViewById(R.id.expiryDate)
+        val inflater = LayoutInflater.from(context)
+        for (screen in Screen.values()) {
+            val item = inflater.inflate(R.layout.item_nav, navList, false)
+            val icon = item.findViewById<ImageView>(R.id.navIcon)
+            val label = item.findViewById<TextView>(R.id.navLabel)
+            icon.setImageResource(screen.iconRes)
+            label.setText(screen.labelRes)
+            item.contentDescription = context.getString(screen.labelRes)
+            FocusFx.attach(item)
+            item.setOnClickListener { onNavigate?.invoke(screen) }
+            item.setOnFocusChangeListener { _, focused ->
+                if (focused) onItemFocused?.invoke(screen)
+            }
+            navList.addView(item)
+            itemViews[screen] = item
+        }
+    }
+
+    fun itemView(screen: Screen): View? = itemViews[screen]
+
+    fun firstItemView(): View? = itemViews[Screen.SEARCH]
+
+    /** Profile count badge on the Profil item (plan §3.11). */
+    fun setCount(screen: Screen, count: Int?) {
+        val item = itemViews[screen] ?: return
+        val badge = item.findViewById<TextView>(R.id.navCount)
+        if (count == null || count <= 0) {
+            badge.visibility = View.GONE
+        } else {
+            badge.visibility = View.VISIBLE
+            badge.text = count.toString()
+        }
+    }
+
+    /** Expiry footer; hidden entirely when there is no expiry to show. */
+    fun setExpiry(text: String?) {
+        if (text.isNullOrBlank()) {
+            sideFoot.visibility = View.GONE
+        } else {
+            sideFoot.visibility = View.VISIBLE
+            expiryDate.text = text
+        }
+    }
+
+    fun isCollapsed(): Boolean = collapsed
+
+    fun setCollapsed(collapse: Boolean) {
+        if (collapsed == collapse) return
+        collapsed = collapse
+        val density = resources.displayMetrics.density
+        val expanded = resources.getDimensionPixelSize(R.dimen.aurum_sidebar_expanded)
+        val rail = resources.getDimensionPixelSize(R.dimen.aurum_sidebar_collapsed)
+        root.layoutParams = root.layoutParams.apply { width = if (collapse) rail else expanded }
+        val pad = (14 * density).toInt()
+        root.setPadding(if (collapse) pad / 2 else pad, root.paddingTop, if (collapse) pad / 2 else pad, root.paddingBottom)
+        for ((_, item) in itemViews) {
+            val label = item.findViewById<TextView>(R.id.navLabel)
+            val count = item.findViewById<TextView>(R.id.navCount)
+            label.visibility = if (collapse) View.GONE else View.VISIBLE
+            if (collapse) count.visibility = View.GONE
+            item as LinearLayout
+            item.gravity = android.view.Gravity.CENTER_VERTICAL
+            val hPad = if (collapse) 0 else (12 * density).toInt()
+            item.setPadding(hPad, item.paddingTop, hPad, item.paddingBottom)
+        }
+        sideFoot.visibility = if (collapse) View.GONE else sideFoot.visibility
+        requestLayout()
+    }
+}

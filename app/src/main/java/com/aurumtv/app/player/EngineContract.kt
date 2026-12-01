@@ -1,0 +1,126 @@
+package com.aurumtv.app.player
+
+import android.view.Surface
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * Shared contract for the three playback engines (ExoPlayer / VLC / mpv).
+ *
+ * Skills applied:
+ * - `multi-engine-coordination` §3 — the unified [IPlayerEngine] contract, the
+ *   unified [EngineState] set, the unified error taxonomy, and the rule that
+ *   playback state lives at the Controller, never at the engine.
+ * - `three-layer-recovery` §2 — the error taxonomy (including HTTP 884 as a
+ *   permanent provider refusal with zero retries) and the rule that
+ *   classification happens at the engine boundary, before the machine sees it.
+ * - `kotlin-api-design` — smallest public abstraction: one interface, one
+ *   state flow, no engine type leaking to callers.
+ *
+ * Privacy: no user data (URLs, MACs, subscriptions) ever appears in a log
+ * line, an error message, or a report. Sources are identified only by a
+ * SHA-256 hash of the URL, computed in [StabilityCoordinator].
+ */
+
+/** The three engines, in ladder order (ExoPlayer → VLC → mpv). */
+enum class EngineId { EXO, VLC, MPV }
+
+/**
+ * Unified playback error, classified at the engine boundary.
+ * [warrantsEngineSwitch] decides whether the ladder may try the next engine;
+ * [isPermanent] decides whether any retry is allowed at all.
+ */
+sealed class PlaybackError(val debugDetail: String) {
+    /** Transient network trouble: retry inside the same engine first (layer 1). */
+    class TransientNetwork(detail: String = "") : PlaybackError(detail)
+    /** HLS/DASH live edge moved past the position: seek to live edge, once. */
+    class BehindLiveWindow(detail: String = "") : PlaybackError(detail)
+    /** This engine cannot decode the stream: switch to the next engine. */
+    class Decoder(detail: String = "") : PlaybackError(detail)
+    /** The engine crashed or froze: switch immediately, after a clean release. */
+    class EngineCrash(detail: String = "") : PlaybackError(detail)
+    /** Playlist/file not found, host unreachable after the L1 budget, TLS failure. */
+    class SourceDead(detail: String = "") : PlaybackError(detail)
+    /**
+     * HTTP 884 provider refusal. Permanent by policy, not by HTTP semantics:
+     * zero retries at every layer, and it counts as a source failure for the
+     * circuit breaker (coach decision 2026-12-01).
+     */
+    class ProviderRefusal884(detail: String = "") : PlaybackError(detail)
+    /** Permanent 4xx (400/401/403 — not rate limit): no retry. */
+    class Permanent4xx(val httpCode: Int, detail: String = "") : PlaybackError(detail)
+    /** HTTP 429: back off long, then one L1 retry; never hammer. */
+    class RateLimit429(detail: String = "") : PlaybackError(detail)
+    /** DRM-protected content no external engine can read: stop and explain. */
+    class Drm(detail: String = "") : PlaybackError(detail)
+    /** Engine not available in this build (mpv stub): ladder continues. */
+    class EngineUnavailable(detail: String = "") : PlaybackError(detail)
+    /** Anything unclassified: treat as transient once, then escalate. */
+    class Unknown(detail: String = "") : PlaybackError(detail)
+
+    val isPermanent: Boolean
+        get() = this is ProviderRefusal884 || this is Permanent4xx || this is Drm
+
+    val warrantsEngineSwitch: Boolean
+        get() = this is Decoder || this is EngineCrash || this is Unknown ||
+            this is EngineUnavailable
+}
+
+/**
+ * Unified engine state. `Playing` means video is actually rendering
+ * (first frame out / position advancing) — never just "the engine accepted
+ * the item". This is what makes the preview clear its loading state after
+ * an ExoPlayer → VLC fallback instead of staying black on "Chargement...".
+ */
+sealed interface EngineState {
+    data object Idle : EngineState
+    data object Preparing : EngineState
+    data object Buffering : EngineState
+    data object Playing : EngineState
+    data object Paused : EngineState
+    data class Error(val error: PlaybackError) : EngineState
+    data object Ended : EngineState
+    data object Released : EngineState
+}
+
+/**
+ * The one contract every engine implements. Engines never know about each
+ * other, never touch audio focus / MediaSession / notification (those live
+ * at the Controller / host layer), and never hold state the Controller needs
+ * to survive a switch (position, volume, speed live at the Controller).
+ */
+interface IPlayerEngine {
+    val id: EngineId
+
+    /** Unified state. `Playing` is emitted only once video is rendering. */
+    val state: StateFlow<EngineState>
+
+    /**
+     * Attach (or detach, with `null`) the video surface. The Controller owns
+     * the single Surface and hands it to the active engine only; the old
+     * engine is detached before the new one is attached.
+     */
+    fun attachSurface(surface: Surface?)
+
+    /** Prepare [item] for playback, resuming VOD at [startPositionMs]. */
+    fun prepare(item: PlaybackItem, startPositionMs: Long)
+
+    fun play()
+    fun pause()
+    fun seekTo(positionMs: Long)
+
+    /** 0–200. 0–100 maps to player volume, 100–200 to the internal gain stage. */
+    fun setVolumeGain(percent: Int)
+
+    fun positionMs(): Long
+    fun durationMs(): Long
+
+    /**
+     * Full release. Must be called on the Main thread: surface detach is
+     * synchronous there, native teardown continues on a background thread.
+     * After this call the engine must never be used again.
+     */
+    fun release()
+}
+
+/** User-Agent for every HTTP request of the ExoPlayer path (plan rule 12-b). */
+internal const val VLC_USER_AGENT: String = "VLC/3.7.8 LibVLC/3.7.8"

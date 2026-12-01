@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LIVE badge (prototype .live-badge): #c8001e, 6dp radius. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/aurum_live_red" />
+    <corners android:radius="@dimen/aurum_radius_tiny" />
+</shape>

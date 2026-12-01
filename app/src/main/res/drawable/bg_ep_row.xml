@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Episode row (prototype .ep-row): gradient gold .05 → black .18,
+     line-soft border, 11dp radius. Focused: gold border + gold .10 fill. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/aurum_gold_10" />
+            <stroke
+                android:width="1dp"
+                android:color="@color/aurum_gold" />
+            <corners android:radius="11dp" />
+        </shape>
+    </item>
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/aurum_gold_10" />
+            <stroke
+                android:width="1dp"
+                android:color="@color/aurum_gold3" />
+            <corners android:radius="11dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="90"
+                android:startColor="@color/aurum_gold_08"
+                android:endColor="@color/aurum_black_18"
+                android:type="linear" />
+            <stroke
+                android:width="1dp"
+                android:color="@color/aurum_line_soft" />
+            <corners android:radius="11dp" />
+        </shape>
+    </item>
+</selector>

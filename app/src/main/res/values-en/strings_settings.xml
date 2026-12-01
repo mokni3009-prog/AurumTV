@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AURUM TV — English strings for the Settings / Equalizer / PIN / self-test / update screens. -->
+<resources>
+    <string name="section_playback">Playback</string>
+    <string name="section_live">Live buffer &amp; stability</string>
+    <string name="section_network">Network</string>
+    <string name="section_audio_subs">Audio &amp; subtitles</string>
+    <string name="section_image">Picture processing</string>
+    <string name="section_lists_parental">Lists &amp; parental control</string>
+    <string name="section_interface">Interface</string>
+    <string name="section_updates">Updates &amp; diagnostics</string>
+
+    <string name="setting_engine">Playback engine</string>
+    <string name="setting_hw_decode">Hardware decoding (HW)</string>
+    <string name="setting_buffer">Buffer</string>
+    <string name="setting_auto_reconnect">Automatic reconnection</string>
+    <string name="setting_resume_network">Resume after network cut</string>
+    <string name="setting_skip_intro">Auto-skip intro</string>
+    <string name="setting_skip_credits">Auto-skip credits</string>
+    <string name="setting_autoplay_next">Autoplay next episode</string>
+    <string name="setting_background">Background playback</string>
+    <string name="setting_pip">Automatic Picture-in-Picture</string>
+    <string name="setting_sleep_timer">Sleep timer</string>
+    <string name="setting_volume_boost">Volume boost (up to 200%)</string>
+    <string name="setting_equalizer">Equalizer (10 bands)</string>
+    <string name="setting_chromecast">Chromecast</string>
+    <string name="summary_engine">Auto (Exo → VLC → mpv), ExoPlayer, VLC or mpv. Applies from the next playback.</string>
+    <string name="summary_hw_decode">Uses the device hardware decoder when available.</string>
+    <string name="summary_buffer">Playback buffer size: bigger = more stable, slower to start.</string>
+    <string name="summary_auto_reconnect">Resumes playback on its own when the stream briefly drops.</string>
+    <string name="summary_resume_network">Resumes playback where it stopped after a network cut.</string>
+    <string name="summary_skip_intro">Skips series opening credits automatically.</string>
+    <string name="summary_skip_credits">Skips end credits automatically.</string>
+    <string name="summary_autoplay_next">Starts the next episode on its own when an episode ends.</string>
+    <string name="summary_background">Keeps playing when you leave the app.</string>
+    <string name="summary_pip">Switches to a small window when you press Home during a video.</string>
+    <string name="summary_sleep_timer">Stops playback after the chosen time — at the end of the current episode for films and series, never mid-episode.</string>
+    <string name="summary_volume_boost">Raises the volume beyond the system maximum (up to 200%).</string>
+    <string name="summary_equalizer">Opens the 10-band equalizer to tune the sound.</string>
+    <string name="summary_chromecast">Sends playback to a Chromecast device.</string>
+
+    <string name="setting_live_latency">Live latency (target delay)</string>
+    <string name="setting_low_latency">Low-latency mode (sports)</string>
+    <string name="setting_live_catchup">Automatic live catch-up</string>
+    <string name="setting_preload">Preload neighbour channels (fast zapping)</string>
+    <string name="setting_timeshift">Timeshift (rewind live TV)</string>
+    <string name="setting_reconnect_attempts">Reconnection attempts</string>
+    <string name="setting_lower_quality">Lower quality after 3 cuts</string>
+    <string name="summary_live_latency">Delay between the real live feed and what you see: shorter = closer to live, longer = more stable.</string>
+    <string name="summary_low_latency">Cuts the delay to the minimum for live sports; a little less stable if the network weakens.</string>
+    <string name="summary_live_catchup">Slightly speeds up playback (1.02–1.04×) to get back to the live edge when you fall behind.</string>
+    <string name="summary_preload">Prepares the next and previous channels while you browse, for faster zapping.</string>
+    <string name="summary_timeshift">Lets you go back during live TV (pause and −10 s) thanks to a 30-minute buffer.</string>
+    <string name="summary_reconnect_attempts">Number of silent tries before showing an error when the stream drops.</string>
+    <string name="summary_lower_quality">If the stream drops 3 times in a row, steps down one quality level to stabilise, then steps back up on its own. Off by default: maximum quality stays the rule.</string>
+
+    <string name="setting_dns">DNS</string>
+    <string name="summary_dns">DNS server used to resolve stream addresses.</string>
+
+    <string name="setting_audio_delay">Audio delay</string>
+    <string name="setting_dual_subtitles">Dual subtitles</string>
+    <string name="setting_subtitle_offset">Subtitle offset</string>
+    <string name="setting_online_subtitles">Online subtitle search (OpenSubtitles)</string>
+    <string name="summary_audio_delay">Shifts the sound relative to the picture (also useful for Bluetooth).</string>
+    <string name="summary_dual_subtitles">Shows two subtitle languages at the same time.</string>
+    <string name="summary_subtitle_offset">Moves subtitles forward or back relative to the picture.</string>
+    <string name="summary_online_subtitles">Searches subtitles online (needs your OpenSubtitles key). Opt-in, off by default.</string>
+
+    <string name="setting_refresh_rate">Match display refresh rate to content</string>
+    <string name="setting_deinterlace">Deinterlacing (1080i)</string>
+    <string name="summary_refresh_rate">Changes the screen refresh rate (50/60 Hz) to match the video for smoother motion.</string>
+    <string name="summary_deinterlace">Removes interlacing from 1080i/576i channels.</string>
+
+    <string name="setting_manage_lists">Manage lists</string>
+    <string name="setting_parental_adult">Parental code for adult categories</string>
+    <string name="setting_auto_update_lists">Auto-update lists at startup</string>
+    <string name="setting_kids_lock">Kids Lock</string>
+    <string name="setting_parental_code">Parental code</string>
+    <string name="setting_new_packages">New categories stay visible</string>
+    <string name="setting_reset_lists">Reset lists</string>
+    <string name="summary_manage_lists">Add a list / refresh the list.</string>
+    <string name="summary_parental_adult">Asks for the parental code to open adult categories.</string>
+    <string name="summary_auto_update_lists">Refreshes your lists automatically at every startup.</string>
+    <string name="summary_kids_lock">Locks categories and settings with the parental code.</string>
+    <string name="summary_parental_code">Set or change the 4-digit code, enable or disable the lock. The code stays saved while the lock is disabled.</string>
+    <string name="summary_new_packages">When the provider adds categories, they appear at the end of the list and stay visible.</string>
+    <string name="summary_reset_lists">Back to the source: order, hiding, locking, moves and renames.</string>
+
+    <string name="setting_language">Language</string>
+    <string name="setting_gold_theme">Full Gold theme</string>
+    <string name="setting_tmdb">TMDB metadata (posters and info)</string>
+    <string name="summary_language">Français / English / العربية. The whole interface switches at once.</string>
+    <string name="summary_gold_theme">The full gold AURUM TV identity across the whole interface.</string>
+    <string name="summary_tmdb">Fetches film/series posters and info from TMDB (needs your key). Opt-in, off by default.</string>
+
+    <string name="setting_error_reports">Error reports</string>
+    <string name="setting_check_updates">Check for updates at startup</string>
+    <string name="setting_stats">Playback stats (Stats for Nerds)</string>
+    <string name="summary_error_reports">Sends an anonymous report on a crash (no personal data, no links).</string>
+    <string name="summary_check_updates">Checks for a new version at startup (download from GitHub).</string>
+    <string name="summary_stats">Shows during playback: speed, buffer, dropped frames, resolution.</string>
+
+    <string name="setting_unknown">Setting</string>
+    <string name="summary_unknown"></string>
+
+    <string name="engine_auto">Auto (Exo → VLC → mpv)</string>
+    <string name="buffer_low">Low</string>
+    <string name="buffer_balanced">Balanced</string>
+    <string name="buffer_high">High</string>
+    <string name="buffer_max">Maximum</string>
+    <string name="value_seconds">%1$s s</string>
+    <string name="value_minutes">%1$s min</string>
+    <string name="value_off">Off</string>
+    <string name="value_on">On</string>
+    <string name="value_auto">Auto</string>
+    <string name="action_open">Open</string>
+
+    <string name="selftest_running">Test running…</string>
+    <string name="selftest_rerun">Run again</string>
+    <string name="selftest_never_run">Self-test: not run yet.</string>
+    <string name="selftest_green">Green</string>
+    <string name="selftest_red">Red</string>
+    <string name="selftest_status_line">Self-test: %1$s — %2$d passed / %3$d failed / %4$d skipped (%5$d ms). Tap to run again.</string>
+
+    <string name="pin_title_unlock">Enter the parental code to open this list.</string>
+    <string name="pin_title_set">Set the parental code</string>
+    <string name="pin_title_confirm">Confirm the parental code</string>
+    <string name="pin_title_old_code">Enter the old code</string>
+    <string name="pin_title_new_code">Enter the new code</string>
+    <string name="pin_enter_code">Enter the 4-digit code</string>
+    <string name="pin_confirm_code">Confirm the code</string>
+    <string name="pin_wrong_code">Wrong code.</string>
+    <string name="pin_digit_entered">Digit entered</string>
+    <string name="pin_key_clear">Clear</string>
+    <string name="pin_key_back">Back</string>
+    <string name="pin_lockout_min">Too many attempts — try again in %1$d min %2$d s.</string>
+    <string name="pin_lockout_sec">Too many attempts — try again in %1$d s.</string>
+    <string name="pin_no_recovery_warning">If you forget the code, the only way to recover it is to clear the app data (lists and profiles will be lost too). There is no backup code.</string>
+    <string name="pin_change_code">Change the code</string>
+    <string name="pin_enable">Enable the lock</string>
+    <string name="pin_disable">Disable the lock</string>
+    <string name="pin_enabled">Lock enabled</string>
+    <string name="pin_disabled">Lock disabled</string>
+    <string name="pin_set_done">Parental code set</string>
+    <string name="pin_changed_done">Parental code changed</string>
+    <string name="pin_mismatch_retry">The codes do not match — try again.</string>
+    <string name="pin_no_code">No code</string>
+    <string name="pin_code_set_on">Code set — active</string>
+    <string name="pin_code_set_off">Code set — inactive</string>
+
+    <string name="reset_lists_confirm">Back to the source: order, hiding, locking, moves, renames, and added lists will be removed. The parental code itself stays set.</string>
+    <string name="confirm">Confirm</string>
+    <string name="cancel">Cancel</string>
+
+    <string name="exit_press_again">Press again to exit</string>
+    <string name="exit_cancel">Cancel</string>
+
+    <string name="lecture_impossible">Playback impossible</string>
+
+    <string name="eq_enabled">Equalizer enabled</string>
+    <string name="eq_not_probed">Equalizer not checked yet — play something, then come back here.</string>
+    <string name="eq_not_supported">Equalizer not supported on this device.</string>
+    <string name="eq_preset_flat">Flat</string>
+    <string name="eq_preset_music">Music</string>
+    <string name="eq_preset_movie">Cinema</string>
+    <string name="eq_preset_voice">Voice</string>
+    <string name="eq_reset">↺ Reset</string>
+    <string name="eq_preset_custom">Custom</string>
+    <string name="eq_title">Audio equalizer</string>
+    <string name="eq_back">← Back to settings</string>
+
+    <string name="update_none">You already have the latest version.</string>
+    <string name="update_error">Could not check for an update.</string>
+    <string name="update_installed">Update installed.</string>
+    <string name="update_install_failed">Update installation failed</string>
+</resources>

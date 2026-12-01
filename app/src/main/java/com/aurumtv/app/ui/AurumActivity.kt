@@ -1,0 +1,151 @@
+package com.aurumtv.app.ui
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
+import android.view.View
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.aurumtv.app.R
+import com.aurumtv.app.settings.LocaleHelper
+import java.lang.ref.WeakReference
+
+/**
+ * Base for every AURUM TV activity (navigation plan §0): force landscape
+ * + force full screen on every activity, locale from the language
+ * setting (FR/EN/AR + RTL), DPAD_CENTER long-press routing (500 ms,
+ * decision 41) and the double-BACK final exit (decision 46).
+ */
+abstract class AurumActivity : AppCompatActivity() {
+
+    /** True on root content screens: BACK runs the double-BACK exit. */
+    protected open val exitOnBack: Boolean = false
+
+    private val longPressHandlers = HashMap<Int, () -> Boolean>()
+    private var centerDownAt = 0L
+    private var centerLongFired = false
+    private var centerDownView: WeakReference<View>? = null
+    private val longPressHandler = Handler(Looper.getMainLooper())
+    private var backArmedAt = 0L
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.wrap(newBase))
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    onAurumBack()
+                }
+            },
+        )
+    }
+
+    /**
+     * Register a D-pad long-press (DPAD_CENTER held 500 ms) for a view.
+     * Touch long-press is attached separately with [LongPressHelper].
+     */
+    fun registerLongPress(view: View, handler: () -> Boolean) {
+        longPressHandlers[System.identityHashCode(view)] = handler
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) {
+                longPressHandlers.remove(System.identityHashCode(v))
+            }
+        })
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> {
+                    if (event.repeatCount == 0) {
+                        centerDownAt = System.currentTimeMillis()
+                        centerLongFired = false
+                        centerDownView = WeakReference(currentFocus)
+                        longPressHandler.postDelayed(
+                            {
+                                val view = centerDownView?.get()
+                                val key = view?.let { System.identityHashCode(it) }
+                                val handler = key?.let { longPressHandlers[it] }
+                                if (handler != null && System.currentTimeMillis() - centerDownAt >= UiConstants.LONG_PRESS_MS) {
+                                    centerLongFired = true
+                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                    handler()
+                                }
+                            },
+                            UiConstants.LONG_PRESS_MS,
+                        )
+                    }
+                    // Do NOT consume DOWN: the click still happens on UP.
+                }
+                KeyEvent.ACTION_UP -> {
+                    longPressHandler.removeCallbacksAndMessages(null)
+                    if (centerLongFired) {
+                        centerLongFired = false
+                        return true // Swallow the click after a long-press.
+                    }
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    /**
+     * BACK: one press per layer. Root screens ([exitOnBack]) run the
+     * double-BACK exit (decision 46): 1st press toasts
+     * «انقر مرة أخرى للخروج», 2nd press (within 2 s) opens the golden
+     * confirm popup with initial focus «Annuler». Other screens
+     * override this to go back one layer.
+     */
+    protected open fun onAurumBack() {
+        if (!exitOnBack) {
+            finish()
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (now - backArmedAt < UiConstants.DOUBLE_BACK_MS) {
+            backArmedAt = 0L
+            showExitConfirm()
+        } else {
+            backArmedAt = now
+            Toast.makeText(this, R.string.press_again_exit, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showExitConfirm() {
+        ConfirmDialog.newInstance(
+            titleRes = R.string.quit_title,
+            messageRes = R.string.quit_msg,
+            okRes = R.string.btn_quit,
+            onOk = { finishAffinity() },
+        ).show(supportFragmentManager, "exit")
+    }
+
+    protected fun toast(resId: Int) {
+        Toast.makeText(this, resId, Toast.LENGTH_SHORT).show()
+    }
+
+    protected fun startScreen(intent: Intent, finishCurrent: Boolean = false) {
+        startActivity(intent)
+        if (finishCurrent) finish()
+    }
+}

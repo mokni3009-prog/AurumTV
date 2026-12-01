@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Management panel row (prototype .mgmt-opt / .mgmt-check / .mgmt-ro-row):
+     one layout, three modes — option (no box), check (checkbox), reorder (grip).
+     Visibility of mgmtBox / mgmtGrip is set by the adapter. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/mgmtRowRoot"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_mgmt_check"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center_vertical"
+    android:minHeight="46dp"
+    android:orientation="horizontal"
+    android:paddingTop="9dp"
+    android:paddingBottom="9dp"
+    android:paddingStart="12dp"
+    android:paddingEnd="12dp">
+
+    <TextView
+        android:id="@+id/mgmtBox"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:background="@drawable/bg_mgmt_box"
+        android:fontFamily="@font/font_body"
+        android:gravity="center"
+        android:text="✓"
+        android:textColor="@android:color/transparent"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/mgmtGrip"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="@font/font_body"
+        android:text="⠿"
+        android:textColor="@color/aurum_ink_faint"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <com.aurumtv.app.ui.MarqueeTextView
+        android:id="@+id/mgmtName"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:layout_weight="1"
+        android:duplicateParentState="true"
+        android:ellipsize="marquee"
+        android:fontFamily="@font/font_body"
+        android:marqueeRepeatLimit="marquee_forever"
+        android:singleLine="true"
+        android:textColor="@color/text_mgmt_opt"
+        android:textSize="14.5sp"
+        android:textStyle="bold" />
+</LinearLayout>

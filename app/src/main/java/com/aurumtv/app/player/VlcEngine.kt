@@ -1,0 +1,329 @@
+package com.aurumtv.app.player
+
+import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.view.Surface
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import org.videolan.libvlc.LibVLC
+import org.videolan.libvlc.Media
+import org.videolan.libvlc.MediaPlayer
+import org.videolan.libvlc.interfaces.IVLCVout
+
+/**
+ * libVLC wrapper — the second engine.
+ *
+ * Skills applied:
+ * - `libvlc-kotlin-wrapper` — the whole file follows it: one [LibVLC] per
+ *   process (process-lifetime singleton below, application context only),
+ *   `Media` built from a [Uri] never a String (P-01), `attachViews` /
+ *   `detachViews` on Main, fixed release order stop → detachViews →
+ *   release (P-03), never call libvlc inside `onEvent` (P-02: events go
+ *   through a [Channel] and a collector coroutine acts on them), HW
+ *   decoder with software fallback (P-09), readiness = Playing event +
+ *   advancing `TimeChanged` (§4 — there is no `onRenderedFirstFrame`
+ *   equivalent in libVLC).
+ * - `multi-engine-coordination` §6 — lazy init (LibVLC is created only
+ *   when VLC is actually chosen), no shared FFmpeg state with mpv, the
+ *   surface is detached before any other engine attaches to it.
+ * - `kotlin-concurrency-and-flow` — the engine owns its scope (an explicit
+ *   lifecycle: the engine), the event Channel is single-consumer, state is
+ *   a `StateFlow` exposed read-only.
+ *
+ * PREVIEW CORRECTNESS (the deleted scaffold's defect): after an
+ * ExoPlayer → VLC fallback the old preview stayed black on "Chargement..."
+ * because the state left Buffering on the Playing event while no frame was
+ * ever rendered. Here `EngineState.Playing` is emitted only after a
+ * `Playing` event AND a first advancing `TimeChanged` — i.e. only once
+ * VLC is actually rendering into the attached Surface. The Controller
+ * therefore keeps showing Buffering until video is really on screen.
+ *
+ * NOTE (verify at build time): the `IVLCVout` method names/signatures are
+ * taken from the libvlc-kotlin-wrapper skill, which marks them
+ * "verify at use" against the pinned `libvlc-all` 3.7.8 AAR. If the AAR
+ * renames them, this file is the one place to adapt.
+ */
+class VlcEngine(context: Context) : IPlayerEngine {
+
+    override val id: EngineId = EngineId.VLC
+
+    private val appContext: Context = context.applicationContext
+
+    private val _state = MutableStateFlow<EngineState>(EngineState.Idle)
+    override val state: StateFlow<EngineState> = _state.asStateFlow()
+
+    // The engine owns its scope: it is an explicit lifecycle (created in
+    // prepare, dead after release). No GlobalScope, no leaked jobs.
+    private val scope = CoroutineScope(SupervisorJob())
+    // Teardown scope: finite one-shot native release() calls only. It is
+    // deliberately NOT cancelled in release(): the engine scope is
+    // cancelled there, and a release() launched on it would be cancelled
+    // before the native player is freed (leaked native player).
+    private val teardownScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val eventChannel = Channel<MediaPlayer.Event>(Channel.UNLIMITED)
+    private var eventJob: Job? = null
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var player: MediaPlayer? = null
+    private var pendingSurface: Surface? = null
+    private var currentItem: PlaybackItem? = null
+    private var released: Boolean = false
+    private var playingSignalled: Boolean = false
+    private var pendingSeekMs: Long = 0L
+    private var lastTimeMs: Long = 0L
+    private var durationMs: Long = 0L
+    /** Guards async Main posts against a release/prepare that superseded them. */
+    private var attachGeneration: Int = 0
+
+    private val voutCallback = object : IVLCVout.Callback {
+        override fun onNewVideoLayout(
+            vout: IVLCVout,
+            width: Int,
+            height: Int,
+            visibleWidth: Int,
+            visibleHeight: Int,
+            sarNum: Int,
+            sarDen: Int,
+        ) {
+            // Aspect-ratio handling belongs to the shared layer, not the engine.
+        }
+
+        override fun onSurfacesCreated(vout: IVLCVout) = Unit
+
+        override fun onSurfacesDestroyed(vout: IVLCVout) {
+            // The surface died (rotation, background, HDMI switch). The
+            // Controller re-attaches a fresh surface via attachSurface().
+            if (_state.value is EngineState.Playing) {
+                _state.value = EngineState.Buffering
+            }
+        }
+
+        override fun onHardwareAccelerationError(vout: IVLCVout) {
+            // HW decode failed for this item; the next Media gets software
+            // decode (the current one cannot be fixed). Report as a decoder
+            // failure so the ladder can move on.
+            _state.value = EngineState.Error(PlaybackError.Decoder("vlc-hwaccel"))
+        }
+    }
+
+    override fun attachSurface(surface: Surface?) {
+        pendingSurface = surface
+        val mp = player ?: return
+        attachGeneration++
+        val generation = attachGeneration
+        runOnMain {
+            if (generation != attachGeneration || released) return@runOnMain
+            attachVout(mp)
+        }
+    }
+
+    override fun prepare(item: PlaybackItem, startPositionMs: Long) {
+        check(!released) { "VlcEngine used after release()" }
+        currentItem = item
+        playingSignalled = false
+        pendingSeekMs = if (item.isLive) 0L else startPositionMs
+        lastTimeMs = 0L
+        durationMs = 0L
+        _state.value = EngineState.Preparing
+
+        val vlc = LibVlcHolder.get(appContext)
+        stopPlayer() // clean slate: never two players alive (P-05)
+        val mp = MediaPlayer(vlc)
+        player = mp
+        eventJob?.cancel()
+        eventJob = scope.launch { collectEvents() }
+        mp.setEventListener { event ->
+            // P-02: never call libvlc inside onEvent. Forward only.
+            eventChannel.trySend(event)
+        }
+        attachGeneration++
+        val generation = attachGeneration
+        runOnMain {
+            if (generation != attachGeneration || released) return@runOnMain
+            attachVout(mp)
+        }
+        // P-01: Media from a Uri, never from a raw String URL.
+        val media = Media(vlc, Uri.parse(item.url))
+        media.addOption(":network-caching=1500")
+        if (item.isLive) media.addOption(":live-caching=1000")
+        // HW decode with software fallback (P-09).
+        media.setHWDecoderEnabled(true, true)
+        mp.media = media
+        media.release() // the player holds its own reference now
+        mp.play()
+    }
+
+    override fun play() {
+        player?.play()
+    }
+
+    override fun pause() {
+        player?.pause()
+    }
+
+    override fun seekTo(positionMs: Long) {
+        if (currentItem?.isLive == true) return // live-only: no DVR window
+        player?.setTime(positionMs.coerceAtLeast(0))
+    }
+
+    override fun setVolumeGain(percent: Int) {
+        // VLC's own volume scale, 0..200 (android-volume-boost §2.3).
+        // VERIFY AT USE: if the linked libVLC clamps at 100, the boost
+        // above 100% is fake on this path and must be reported, not hidden.
+        player?.setVolume(percent.coerceIn(0, 200))
+    }
+
+    override fun positionMs(): Long = lastTimeMs
+
+    override fun durationMs(): Long = durationMs
+
+    override fun release() {
+        if (released) return
+        released = true
+        attachGeneration++
+        eventJob?.cancel()
+        eventChannel.close()
+        stopPlayer()
+        scope.cancel()
+        _state.value = EngineState.Released
+    }
+
+    // ---- internals ----
+
+    /**
+     * Manual surface wiring (skill §5): the Controller hands us a raw
+     * Surface, not a VLCVideoLayout, so we go through `vlcVout`.
+     * Must run on Main.
+     */
+    private fun attachVout(mp: MediaPlayer) {
+        val surface = pendingSurface
+        val vout = mp.vlcVout
+        if (surface == null) {
+            runCatching { vout.detachViews() }
+            return
+        }
+        vout.setVideoSurface(surface, voutCallback)
+        vout.attachViews()
+    }
+
+    /** Fixed release order (skill §3): stop → detachViews → release. */
+    private fun stopPlayer() {
+        val mp = player ?: return
+        player = null
+        runOnMain {
+            runCatching { mp.stop() }
+            runCatching { mp.vlcVout.detachViews() }
+            // release() may block on native teardown: off Main, on the
+            // teardown scope (never cancelled mid-release).
+            teardownScope.launch {
+                runCatching { mp.release() }
+            }
+        }
+    }
+
+    /**
+     * The only place libvlc state is read as a consequence of an event.
+     * Runs in a coroutine, never inside `onEvent` (P-02).
+     */
+    private suspend fun collectEvents() {
+        for (event in eventChannel) {
+            if (released) return
+            when (event.type) {
+                MediaPlayer.Event.Opening -> {
+                    _state.value = EngineState.Buffering
+                }
+                MediaPlayer.Event.Buffering -> {
+                    if (_state.value !is EngineState.Playing) {
+                        _state.value = EngineState.Buffering
+                    }
+                }
+                MediaPlayer.Event.Playing -> {
+                    playingSignalled = true
+                    if (pendingSeekMs > 0) {
+                        player?.setTime(pendingSeekMs)
+                        pendingSeekMs = 0L
+                    }
+                    // Do NOT emit Playing yet: no frame is proven. The
+                    // first advancing TimeChanged below is the proof.
+                    if (_state.value !is EngineState.Playing) {
+                        _state.value = EngineState.Buffering
+                    }
+                }
+                MediaPlayer.Event.TimeChanged -> {
+                    lastTimeMs = event.timeChanged
+                    if (playingSignalled && _state.value !is EngineState.Playing) {
+                        // Playing + position advancing = video rendering.
+                        _state.value = EngineState.Playing
+                    }
+                }
+                MediaPlayer.Event.LengthChanged -> {
+                    durationMs = event.lengthChanged
+                }
+                MediaPlayer.Event.Paused -> {
+                    _state.value = EngineState.Paused
+                }
+                MediaPlayer.Event.Stopped -> {
+                    _state.value = EngineState.Idle
+                }
+                MediaPlayer.Event.EndReached -> {
+                    // For live, end-of-media is a source failure, not "finished".
+                    _state.value = if (currentItem?.isLive == true) {
+                        EngineState.Error(PlaybackError.SourceDead("vlc-end-reached-live"))
+                    } else {
+                        EngineState.Ended
+                    }
+                }
+                MediaPlayer.Event.EncounteredError -> {
+                    // libVLC attaches no reason code. Classification by
+                    // context only: unknown → the ladder switches once.
+                    // (HTTP 884 cannot be seen from libvlc events; the
+                    // app's HTTP client owns 884 detection.)
+                    _state.value = EngineState.Error(PlaybackError.Unknown("vlc-error"))
+                }
+            }
+        }
+    }
+
+    private fun runOnMain(action: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) action() else mainHandler.post(action)
+    }
+}
+
+/**
+ * One LibVLC per process (skill §3 rule 1), application context only
+ * (P-06), created lazily on first VLC use — never at app start
+ * (multi-engine-coordination §6 rule 5). It is intentionally never
+ * released: releasing it while a player lives is a crash source, and
+ * the main + preview controllers share it (two MediaPlayers on one
+ * LibVLC is supported; each has its own Surface).
+ */
+private object LibVlcHolder {
+    @Volatile
+    private var instance: LibVLC? = null
+
+    @Synchronized
+    fun get(appContext: Context): LibVLC {
+        return instance ?: LibVLC(
+            appContext,
+            arrayListOf(
+                "--network-caching=1000",
+                "--file-caching=1000",
+                "--live-caching=1000",
+                "--avcodec-hw=any",
+                "--vout=android-display",
+                "--clock-jitter=0",
+            ),
+        ).also { instance = it }
+    }
+}

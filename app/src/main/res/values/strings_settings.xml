@@ -1,0 +1,205 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  AURUM TV — strings for the Settings / Equalizer / PIN / self-test / update
+  screens (default language: French). Full translations in values-en and
+  values-ar. There is NO "Qualité" setting anywhere (decision 38): the
+  player always gives the highest possible picture quality.
+-->
+<resources>
+    <!-- Sections (8) -->
+    <string name="section_playback">Lecture</string>
+    <string name="section_live">Tampon &amp; stabilité du direct</string>
+    <string name="section_network">Réseau</string>
+    <string name="section_audio_subs">Audio &amp; sous-titres</string>
+    <string name="section_image">Traitement d'image</string>
+    <string name="section_lists_parental">Listes &amp; contrôle parental</string>
+    <string name="section_interface">Interface</string>
+    <string name="section_updates">Mises à jour &amp; diagnostics</string>
+
+    <!-- 1. Lecture — titles -->
+    <string name="setting_engine">Moteur de lecture</string>
+    <string name="setting_hw_decode">Décodage matériel (HW)</string>
+    <string name="setting_buffer">Tampon</string>
+    <string name="setting_auto_reconnect">Reconnexion automatique</string>
+    <string name="setting_resume_network">Reprise après coupure réseau</string>
+    <string name="setting_skip_intro">Saut automatique de l’intro</string>
+    <string name="setting_skip_credits">Saut automatique du générique</string>
+    <string name="setting_autoplay_next">Lecture automatique de l’épisode suivant</string>
+    <string name="setting_background">Lecture en arrière-plan</string>
+    <string name="setting_pip">Picture-in-Picture automatique</string>
+    <string name="setting_sleep_timer">Minuteur d’arrêt</string>
+    <string name="setting_volume_boost">Amplification du volume (jusqu’à 200 %)</string>
+    <string name="setting_equalizer">Égaliseur (10 bandes)</string>
+    <string name="setting_chromecast">Chromecast</string>
+    <!-- 1. Lecture — summaries -->
+    <string name="summary_engine">Auto (Exo → VLC → mpv), ExoPlayer, VLC ou mpv. Le changement s’applique à la prochaine lecture.</string>
+    <string name="summary_hw_decode">Utilise le décodeur matériel de l’appareil quand il est disponible.</string>
+    <string name="summary_buffer">Taille du tampon de lecture : plus grand = plus stable, plus lent à démarrer.</string>
+    <string name="summary_auto_reconnect">Reprend la lecture tout seul quand le flux coupe brièvement.</string>
+    <string name="summary_resume_network">Reprend la lecture là où elle s’était arrêtée après une coupure réseau.</string>
+    <string name="summary_skip_intro">Saute automatiquement le générique d’ouverture des séries.</string>
+    <string name="summary_skip_credits">Saute automatiquement le générique de fin.</string>
+    <string name="summary_autoplay_next">Lance l’épisode suivant tout seul à la fin de l’épisode.</string>
+    <string name="summary_background">Continue la lecture quand vous quittez l’application.</string>
+    <string name="summary_pip">Passe en petite fenêtre quand vous appuyez sur Accueil pendant une vidéo.</string>
+    <string name="summary_sleep_timer">Arrête la lecture après la durée choisie — à la fin de l’épisode en cours pour les films et séries, jamais au milieu.</string>
+    <string name="summary_volume_boost">Augmente le volume au-delà du maximum du système (jusqu’à 200 %).</string>
+    <string name="summary_equalizer">Ouvre l’égaliseur 10 bandes pour régler le son.</string>
+    <string name="summary_chromecast">Envoie la lecture vers un appareil Chromecast.</string>
+
+    <!-- 2. Direct & stabilité — titles -->
+    <string name="setting_live_latency">Latence du direct (délai cible)</string>
+    <string name="setting_low_latency">Mode faible latence (sport)</string>
+    <string name="setting_live_catchup">Rattrapage automatique du direct</string>
+    <string name="setting_preload">Préchargement des chaînes voisines (zapping rapide)</string>
+    <string name="setting_timeshift">Timeshift (retour en arrière sur le direct)</string>
+    <string name="setting_reconnect_attempts">Tentatives de reconnexion</string>
+    <string name="setting_lower_quality">Baisser la qualité après 3 coupures</string>
+    <!-- 2. Direct & stabilité — summaries -->
+    <string name="summary_live_latency">Délai entre le direct réel et ce que vous voyez : plus court = plus proche du live, plus long = plus stable.</string>
+    <string name="summary_low_latency">Réduit le délai au minimum pour le sport en direct ; un peu moins stable si le réseau faiblit.</string>
+    <string name="summary_live_catchup">Accélère légèrement la lecture (1,02–1,04×) pour revenir au bord du direct quand vous êtes en retard.</string>
+    <string name="summary_preload">Prépare la chaîne suivante et précédente pendant que vous naviguez pour zapper plus vite.</string>
+    <string name="summary_timeshift">Permet de revenir en arrière pendant le direct (pause et −10 s) grâce à une mémoire tampon de 30 minutes.</string>
+    <string name="summary_reconnect_attempts">Nombre d’essais silencieux avant d’afficher une erreur quand le flux coupe.</string>
+    <string name="summary_lower_quality">Si le flux coupe 3 fois de suite, descend d’un cran de qualité pour stabiliser, puis remonte seul. Désactivé par défaut : la qualité maximale reste la règle.</string>
+
+    <!-- 3. Réseau -->
+    <string name="setting_dns">DNS</string>
+    <string name="summary_dns">Serveur DNS utilisé pour résoudre les adresses des flux.</string>
+
+    <!-- 4. Audio & sous-titres — titles -->
+    <string name="setting_audio_delay">Délai audio</string>
+    <string name="setting_dual_subtitles">Double sous-titres</string>
+    <string name="setting_subtitle_offset">Décalage des sous-titres</string>
+    <string name="setting_online_subtitles">Recherche de sous-titres en ligne (OpenSubtitles)</string>
+    <!-- 4. Audio & sous-titres — summaries -->
+    <string name="summary_audio_delay">Décale le son par rapport à l’image (utile aussi pour le Bluetooth).</string>
+    <string name="summary_dual_subtitles">Affiche deux langues de sous-titres en même temps.</string>
+    <string name="summary_subtitle_offset">Avance ou retarde les sous-titres par rapport à l’image.</string>
+    <string name="summary_online_subtitles">Cherche des sous-titres en ligne (nécessite votre clé OpenSubtitles). Optionnel, désactivé par défaut.</string>
+
+    <!-- 5. Image — titles -->
+    <string name="setting_refresh_rate">Adapter la fréquence d’affichage au contenu</string>
+    <string name="setting_deinterlace">Désentrelacement (1080i)</string>
+    <!-- 5. Image — summaries -->
+    <string name="summary_refresh_rate">Change la fréquence de l’écran (50/60 Hz) selon la vidéo pour une image plus fluide.</string>
+    <string name="summary_deinterlace">Supprime l’entrelacement des chaînes 1080i/576i.</string>
+
+    <!-- 6. Listes & contrôle parental — titles -->
+    <string name="setting_manage_lists">Gestion des listes</string>
+    <string name="setting_parental_adult">Code parental pour les catégories adultes</string>
+    <string name="setting_auto_update_lists">Mise à jour automatique des listes au démarrage</string>
+    <string name="setting_kids_lock">Verrouillage enfants (Kids Lock)</string>
+    <string name="setting_parental_code">Code parental</string>
+    <string name="setting_new_packages">Les nouvelles catégories restent visibles</string>
+    <string name="setting_reset_lists">Réinitialiser les listes</string>
+    <!-- 6. Listes & contrôle parental — summaries -->
+    <string name="summary_manage_lists">Ajouter une liste / actualiser la liste.</string>
+    <string name="summary_parental_adult">Demande le code parental pour ouvrir les catégories adultes.</string>
+    <string name="summary_auto_update_lists">Actualise vos listes automatiquement à chaque démarrage.</string>
+    <string name="summary_kids_lock">Verrouille les catégories et les réglages avec le code parental.</string>
+    <string name="summary_parental_code">Définir ou changer le code à 4 chiffres, activer ou désactiver le verrouillage. Le code reste enregistré quand le verrouillage est désactivé.</string>
+    <string name="summary_new_packages">Quand le fournisseur ajoute des catégories, elles apparaissent à la fin de la liste et restent visibles.</string>
+    <string name="summary_reset_lists">Tout revenir comme à la source : ordre, masquage, verrouillage, déplacements et renommages.</string>
+
+    <!-- 7. Interface — titles -->
+    <string name="setting_language">Langue</string>
+    <string name="setting_gold_theme">Thème Or complet</string>
+    <string name="setting_tmdb">Métadonnées TMDB (affiches et infos)</string>
+    <!-- 7. Interface — summaries -->
+    <string name="summary_language">Français / English / العربية. Toute l’interface change d’un coup.</string>
+    <string name="summary_gold_theme">L’identité dorée complète d’AURUM TV sur toute l’interface.</string>
+    <string name="summary_tmdb">Récupère affiches et infos des films/séries depuis TMDB (nécessite votre clé). Optionnel, désactivé par défaut.</string>
+
+    <!-- 8. Mises à jour & diagnostics — titles -->
+    <string name="setting_error_reports">Rapports d’erreurs</string>
+    <string name="setting_check_updates">Vérifier les mises à jour au démarrage</string>
+    <string name="setting_stats">Statistiques de lecture (Stats for Nerds)</string>
+    <!-- 8. Mises à jour & diagnostics — summaries -->
+    <string name="summary_error_reports">Envoie un rapport anonyme en cas de plantage (aucune donnée personnelle, aucun lien).</string>
+    <string name="summary_check_updates">Vérifie s’il y a une nouvelle version au démarrage (téléchargement depuis GitHub).</string>
+    <string name="summary_stats">Affiche pendant la lecture : vitesse, tampon, images perdues, résolution.</string>
+
+    <string name="setting_unknown">Réglage</string>
+    <string name="summary_unknown"></string>
+
+    <!-- Segmented value labels -->
+    <string name="engine_auto">Auto (Exo → VLC → mpv)</string>
+    <string name="buffer_low">Faible</string>
+    <string name="buffer_balanced">Équilibré</string>
+    <string name="buffer_high">Élevé</string>
+    <string name="buffer_max">Maximum</string>
+    <string name="value_seconds">%1$s s</string>
+    <string name="value_minutes">%1$s min</string>
+    <string name="value_off">Désactivé</string>
+    <string name="value_on">Activé</string>
+    <string name="value_auto">Auto</string>
+    <string name="action_open">Ouvrir</string>
+
+    <!-- Self-test row (not a setting) -->
+    <string name="selftest_running">Test en cours…</string>
+    <string name="selftest_rerun">Relancer le test</string>
+    <string name="selftest_never_run">Test automatique : pas encore exécuté.</string>
+    <string name="selftest_green">Vert</string>
+    <string name="selftest_red">Rouge</string>
+    <string name="selftest_status_line">Test automatique : %1$s — %2$d réussis / %3$d échoués / %4$d ignorés (%5$d ms). Toucher pour relancer.</string>
+
+    <!-- PIN pad / parental code -->
+    <string name="pin_title_unlock">Entrez le code parental pour ouvrir cette liste.</string>
+    <string name="pin_title_set">Définir le code parental</string>
+    <string name="pin_title_confirm">Confirmez le code parental</string>
+    <string name="pin_title_old_code">Entrez l’ancien code</string>
+    <string name="pin_title_new_code">Entrez le nouveau code</string>
+    <string name="pin_enter_code">Entrez le code à 4 chiffres</string>
+    <string name="pin_confirm_code">Confirmez le code</string>
+    <string name="pin_wrong_code">Code incorrect.</string>
+    <string name="pin_digit_entered">Chiffre saisi</string>
+    <string name="pin_key_clear">Effacer</string>
+    <string name="pin_key_back">Retour</string>
+    <string name="pin_lockout_min">Trop de tentatives — réessayez dans %1$d min %2$d s.</string>
+    <string name="pin_lockout_sec">Trop de tentatives — réessayez dans %1$d s.</string>
+    <string name="pin_no_recovery_warning">Si vous oubliez le code, la seule façon de le récupérer est d’effacer les données de l’application (listes et profils seront perdus aussi). Il n’y a pas de code de secours.</string>
+    <string name="pin_change_code">Changer le code</string>
+    <string name="pin_enable">Activer le verrouillage</string>
+    <string name="pin_disable">Désactiver le verrouillage</string>
+    <string name="pin_enabled">Verrouillage activé</string>
+    <string name="pin_disabled">Verrouillage désactivé</string>
+    <string name="pin_set_done">Code parental défini</string>
+    <string name="pin_changed_done">Code parental modifié</string>
+    <string name="pin_mismatch_retry">Les codes ne correspondent pas — recommencez.</string>
+    <string name="pin_no_code">Aucun code</string>
+    <string name="pin_code_set_on">Code défini — actif</string>
+    <string name="pin_code_set_off">Code défini — inactif</string>
+
+    <!-- Reset lists -->
+    <string name="reset_lists_confirm">Tout revenir comme à la source : ordre, masquage, verrouillage, déplacements, renommages, et les listes ajoutées seront supprimées. Le code parental, lui, reste défini.</string>
+    <string name="confirm">Confirmer</string>
+    <string name="cancel">Annuler</string>
+
+    <!-- Exit flow (decision 46) -->
+    <string name="exit_press_again">Appuyez une nouvelle fois pour quitter</string>
+    <string name="exit_cancel">Annuler</string>
+
+    <!-- Single-engine failure message (decision 48) -->
+    <string name="lecture_impossible">Lecture impossible</string>
+
+    <!-- Equalizer -->
+    <string name="eq_enabled">Égaliseur activé</string>
+    <string name="eq_not_probed">Égaliseur pas encore vérifié — lancez une lecture, puis revenez ici.</string>
+    <string name="eq_not_supported">Égaliseur non pris en charge sur cet appareil.</string>
+    <string name="eq_preset_flat">Plat</string>
+    <string name="eq_preset_music">Musique</string>
+    <string name="eq_preset_movie">Cinéma</string>
+    <string name="eq_preset_voice">Voix</string>
+    <string name="eq_reset">↺ Réinitialiser</string>
+    <string name="eq_preset_custom">Personnalisé</string>
+    <string name="eq_title">Égaliseur audio</string>
+    <string name="eq_back">← Retour aux réglages</string>
+
+    <!-- Update -->
+    <string name="update_none">Vous avez déjà la dernière version.</string>
+    <string name="update_error">Impossible de vérifier la mise à jour.</string>
+    <string name="update_installed">Mise à jour installée.</string>
+    <string name="update_install_failed">Échec de l’installation de la mise à jour</string>
+</resources>

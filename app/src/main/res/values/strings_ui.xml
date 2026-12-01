@@ -1,0 +1,317 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AURUM TV — UI strings, default language: French.
+     Wording is verbatim from prototype v47 (fr dictionary, index.html).
+     No hardcoded strings anywhere else in the UI code. -->
+<resources>
+    <!-- App -->
+    <string name="app_name">AURUM TV</string>
+
+    <!-- Splash -->
+    <string name="splash_loading">Chargement d\'AURUM TV</string>
+    <string name="splash_step_init">Initialisation de l\'application…</string>
+    <string name="splash_step_ui">Chargement de l\'interface Or…</string>
+    <string name="splash_step_content">Préparation des chaînes, films et séries…</string>
+    <string name="splash_step_final">Finalisation…</string>
+    <string name="splash_promise_live">Chaînes en direct</string>
+    <string name="splash_promise_vod">Films &amp; Séries</string>
+    <string name="splash_promise_m3u">Lecture M3U / M3U8</string>
+    <string name="splash_skip">Passer l\'intro →</string>
+
+    <!-- Login -->
+    <string name="login_title">Connexion à votre liste</string>
+    <string name="login_lead">Entrez le lien de votre liste M3U / M3U8 pour charger vos chaînes, films et séries. Vos données restent sur votre appareil.</string>
+    <string name="login_url_label">Lien M3U / M3U8</string>
+    <string name="login_url_hint">https://exemple.com/liste.m3u8</string>
+    <string name="login_name_label">Nom de la liste</string>
+    <string name="login_name_hint">Ex. Ma liste principale</string>
+    <string name="login_submit">Se connecter</string>
+    <string name="login_file">📁 Fichier M3U local</string>
+
+    <!-- Loading (from the server) -->
+    <string name="load_title">Chargement depuis le serveur</string>
+    <string name="load_lead">« %1$s » · l\'application récupère les liens de vos chaînes, films et séries depuis le serveur de votre liste.</string>
+    <string name="load_total">Progression totale</string>
+    <string name="load_chan">Chaînes en direct</string>
+    <string name="load_chan_small">Récupération des liens M3U8 des chaînes depuis le serveur</string>
+    <string name="load_mov">Films</string>
+    <string name="load_mov_small">Récupération des liens des films depuis le serveur</string>
+    <string name="load_ser">Séries</string>
+    <string name="load_ser_small">Récupération des liens des séries et épisodes depuis le serveur</string>
+    <string name="load_status_wait">En attente</string>
+    <string name="load_status_doing">En cours…</string>
+    <string name="load_status_done">Terminé ✔</string>
+    <string name="load_srv_conn">Connexion au serveur…</string>
+    <string name="load_srv_chans">Téléchargement des liens des chaînes…</string>
+    <string name="load_srv_movies">Téléchargement des liens des films…</string>
+    <string name="load_srv_series">Téléchargement des liens des séries…</string>
+    <string name="load_srv_final">Finalisation…</string>
+    <string name="load_srv_done">Chargement terminé ✔</string>
+    <string name="load_step_conn">Connexion au serveur</string>
+    <string name="load_step_dl">Téléchargement de la liste M3U / M3U8</string>
+    <string name="load_step_ui">Préparation de l\'interface</string>
+    <string name="load_step_final">Finalisation</string>
+    <string name="load_note">Merci de patienter pendant le chargement — l\'écran d\'accueil s\'ouvrira dès que tous les liens seront prêts.</string>
+    <string name="load_cancel">Annuler le chargement</string>
+    <plurals name="load_count_chans">
+        <item quantity="one">%1$d chaîne</item>
+        <item quantity="other">%1$d chaînes</item>
+    </plurals>
+    <plurals name="load_count_movies">
+        <item quantity="one">%1$d film</item>
+        <item quantity="other">%1$d films</item>
+    </plurals>
+    <plurals name="load_count_series">
+        <item quantity="one">%1$d série</item>
+        <item quantity="other">%1$d séries</item>
+    </plurals>
+    <string name="load_unit_chans">chaînes</string>
+    <string name="load_unit_movies">films</string>
+    <string name="load_unit_series">séries</string>
+
+    <!-- Sidebar / titles -->
+    <string name="nav_search">Recherche</string>
+    <string name="nav_live">Live TV</string>
+    <string name="nav_movies">Movies</string>
+    <string name="nav_series">Séries</string>
+    <string name="nav_fav">Favoris</string>
+    <string name="nav_settings">Paramètres</string>
+    <string name="nav_profile">Profil</string>
+    <string name="expiry_label">Fin d\'abonnement</string>
+    <string name="title_search">Recherche</string>
+    <string name="title_live">Live TV</string>
+    <string name="title_movies">Movies</string>
+    <string name="title_series">Séries</string>
+    <string name="title_fav">Favoris</string>
+    <string name="title_settings">Paramètres</string>
+    <string name="title_profile">Profil</string>
+    <string name="search_hint_live">Rechercher une chaîne…</string>
+
+    <!-- Live TV -->
+    <string name="col_cats">Catégories</string>
+    <string name="col_chans">Chaînes</string>
+    <string name="col_preview">Aperçu</string>
+    <string name="all_channels">Toutes les chaînes</string>
+    <string name="live_badge">EN DIRECT</string>
+    <string name="play_full">▶ Lire en plein écran</string>
+    <string name="no_chan">Aucune chaîne trouvée.</string>
+    <string name="no_element">Aucun élément</string>
+
+    <!-- Movies / Séries -->
+    <string name="col_pkgs">Paquets</string>
+    <string name="col_movies">Films</string>
+    <string name="all_movies">Tous</string>
+    <string name="col_series">Séries</string>
+    <string name="all_series">Toutes</string>
+    <string name="watch">▶ Regarder</string>
+    <string name="add_fav">☆ Ajouter aux favoris</string>
+    <string name="in_favs">★ Dans vos favoris</string>
+    <string name="season">Saison</string>
+    <string name="episode">Épisode</string>
+    <string name="episodes">Épisodes</string>
+    <string name="casting">Casting</string>
+    <string name="no_movie_pkg">Aucun film dans ce paquet.</string>
+    <string name="no_serie_pkg">Aucune série dans ce paquet.</string>
+    <string name="episodes_btn">🎞 Épisodes · %1$s · %2$s ▾</string>
+    <string name="play_episode">▶ Lire %1$s · %2$s</string>
+    <string name="fav_label">Favori</string>
+
+    <!-- Detail -->
+    <string name="play_movie_full">▶ Regarder le film</string>
+    <string name="back_movies">← Retour aux films</string>
+    <string name="back_series">← Retour aux séries</string>
+    <string name="grid_director">Réalisateur</string>
+    <string name="grid_creator">Créateur</string>
+    <string name="grid_year">Année</string>
+    <string name="grid_duration">Durée</string>
+    <string name="grid_country">Pays</string>
+    <string name="grid_language">Langue</string>
+    <string name="grid_package">Paquet</string>
+    <string name="grid_seasons">Saisons</string>
+    <string name="season_label">Saison %1$d</string>
+    <string name="episode_label">Épisode %1$d</string>
+    <string name="episode_duration">%1$s</string>
+
+    <!-- Favorites -->
+    <string name="fav_chans">★ Chaînes favorites</string>
+    <string name="fav_movies">★ Films favoris</string>
+    <string name="fav_series">★ Séries favorites</string>
+    <string name="no_fav">Aucun favori pour le moment.</string>
+    <string name="browse">Parcourir →</string>
+    <string name="add_fav_chan">＋ Ajouter une chaîne</string>
+    <string name="add_fav_movie">＋ Ajouter un film</string>
+    <string name="add_fav_serie">＋ Ajouter une série</string>
+    <string name="fav_added">Ajouté aux favoris ★</string>
+    <string name="fav_removed">Retiré des favoris</string>
+
+    <!-- Search -->
+    <string name="srch_hint">Rechercher une chaîne, un film, une série…</string>
+    <string name="srch_continue">Continuer à regarder</string>
+    <string name="srch_recent">Récents</string>
+    <string name="srch_none">Aucun résultat</string>
+    <string name="srch_res_chans">Chaînes</string>
+    <string name="srch_res_movies">Films</string>
+    <string name="srch_res_series">Séries</string>
+
+    <!-- Profile -->
+    <string name="prof_head">Tous vos profils au même endroit : ajoutez un profil ici ou depuis l\'écran de connexion, activez ceux dont le contenu doit apparaître (jusqu\'à 10 profils en même temps), modifiez-les ou supprimez-les.</string>
+    <string name="btn_new_profile">＋ Nouveau profil</string>
+    <string name="prof_active">Actif — contenu affiché dans Live TV, Movies et Séries</string>
+    <string name="prof_inactive">Inactif — contenu masqué</string>
+    <string name="prof_activate">Activer</string>
+    <string name="prof_deactivate">Désactiver</string>
+    <string name="prof_edit">✎ Modifier</string>
+    <string name="prof_delete">Supprimer</string>
+    <string name="prof_expiry_meta">Fin d\'abonnement : </string>
+    <string name="prof_new_card">Nouveau profil</string>
+    <string name="prof_type_url">Lien distant (URL)</string>
+    <string name="prof_type_file">Fichier M3U local</string>
+    <string name="prof_type_direct">Lien direct M3U8 (chaîne unique)</string>
+    <string name="prof_limit">Maximum 10 profils — impossible d\'en ajouter un 11ᵉ.</string>
+    <string name="prof_none">Aucun profil actif</string>
+
+    <!-- Add / edit sheet -->
+    <string name="add_title">Ajouter une liste M3U / M3U8</string>
+    <string name="add_title_profile">Ajouter un profil</string>
+    <string name="edit_title">Modifier le profil</string>
+    <string name="add_lead">Collez un lien de liste, ou chargez un fichier M3U depuis l\'appareil. La liste s\'ajoute aux listes existantes, sans rien supprimer.</string>
+    <string name="add_lead_profile">Collez un lien de liste, ou chargez un fichier M3U depuis l\'appareil. Le profil s\'ajoute aux profils existants, sans rien supprimer.</string>
+    <string name="edit_lead">Modifiez le nom, le lien ou la source de ce profil. Les modifications s\'appliquent immédiatement, sans toucher aux autres profils.</string>
+    <string name="lbl_pl_name">Nom de la liste</string>
+    <string name="lbl_pl_url">Lien M3U / M3U8</string>
+    <string name="lbl_pl_type">Source</string>
+    <string name="btn_cancel">Annuler</string>
+    <string name="btn_add_list">Ajouter la liste</string>
+    <string name="btn_add_profile">Ajouter le profil</string>
+    <string name="btn_save">Enregistrer</string>
+    <string name="name_required">Le nom ne peut pas être vide</string>
+    <string name="name_pkg_required">Donnez un nom au paquet</string>
+
+    <!-- Delete / quit confirmations -->
+    <string name="del_title">Supprimer le profil</string>
+    <string name="del_msg">Supprimer ce profil ? Ses chaînes, films et séries ne seront plus chargés.</string>
+    <string name="btn_delete">Supprimer</string>
+    <string name="quit_title">Quitter AURUM TV ?</string>
+    <string name="quit_msg">Vous allez quitter l\'application.</string>
+    <string name="btn_quit">Quitter</string>
+    <string name="press_again_exit">انقر مرة أخرى للخروج</string>
+    <string name="goodbye">À bientôt — AURUM TV</string>
+
+    <!-- Player -->
+    <string name="player_aria">Lecteur plein écran</string>
+    <string name="live_time">En direct</string>
+    <string name="sub_btn_off">Sous-titres · Désactivés</string>
+    <string name="sub_btn_on">Sous-titres · Activés</string>
+    <string name="audio_btn">Audio · %1$s</string>
+    <string name="aria_rewind">Reculer de 10 secondes</string>
+    <string name="aria_forward">Avancer de 10 secondes</string>
+    <string name="aria_play_pause">Pause / Lecture</string>
+    <string name="aria_back">Retour à l\'écran précédent</string>
+    <string name="seek_f">⏩ Avance +10 s</string>
+    <string name="seek_b">⏪ Retour −10 s</string>
+    <string name="seek_f60">⏩ Avance +60 s</string>
+    <string name="seek_b60">⏪ Retour −60 s</string>
+    <string name="menu_audio">Audio</string>
+    <string name="menu_subs">Sous-titres</string>
+    <string name="info_title">Informations</string>
+    <string name="info_num">Numéro</string>
+    <string name="info_btn">ℹ Infos</string>
+    <string name="green_key_aria">Sous-titres oui/non (bouton vert)</string>
+    <string name="blue_key_aria">Piste audio suivante (bouton bleu)</string>
+    <string name="player_error_title">Lecture impossible</string>
+    <string name="player_retry">Réessayer</string>
+    <string name="volume_label">VOLUME</string>
+
+    <!-- Management panel (§41) -->
+    <string name="mgmt_aria">Gestion des paquets et des chaînes</string>
+    <string name="mgmt_close">Fermer</string>
+    <string name="mgmt_ok">OK</string>
+    <string name="mgmt_pkg">Paquet</string>
+    <string name="mgmt_chan">Chaîne</string>
+    <string name="mgmt_created_by"> · créé par vous</string>
+    <string name="mgmt_films">Films</string>
+    <string name="mgmt_series">Séries</string>
+    <string name="m_hide_pkgs">Masquer les paquets</string>
+    <string name="m_reorder_pkgs">Réorganiser les paquets</string>
+    <string name="m_lock">Verrouiller le paquet</string>
+    <string name="m_unlock">Déverrouiller le paquet</string>
+    <string name="m_show_hidden_pkgs">Afficher les paquets masqués</string>
+    <string name="m_hide_hidden_pkgs">Masquer les paquets masqués</string>
+    <string name="m_rename_pkg">Renommer le paquet</string>
+    <string name="m_new_pkg">＋ Nouvelle liste</string>
+    <string name="m_delete_pkg">Supprimer le paquet</string>
+    <string name="m_fav_add">Ajouter aux favoris</string>
+    <string name="m_fav_remove">Retirer des favoris</string>
+    <string name="m_move_chan">Déplacer vers un autre paquet</string>
+    <string name="m_rename_chan">Renommer la chaîne</string>
+    <string name="m_hide_chans">Masquer les chaînes</string>
+    <string name="m_reorder_chans">Réorganiser les chaînes</string>
+    <string name="m_show_hidden_chans">Afficher les chaînes masquées</string>
+    <string name="m_hide_hidden_chans">Masquer les chaînes masquées</string>
+    <string name="hint_hide_pkg">Cochez les paquets à masquer, décochez ceux qui doivent rester visibles. OK applique à tous d\'un coup.</string>
+    <string name="hint_hide_chan">Cochez les chaînes à masquer, décochez celles qui doivent rester visibles. OK applique à tous d\'un coup.</string>
+    <string name="hint_move">Cochez les chaînes à déplacer ensemble. OK ouvre ensuite le choix du paquet de destination.</string>
+    <string name="select_all">Tout sélectionner</string>
+    <string name="btn_move_here">Déplacer ici</string>
+    <string name="btn_up">▲ Monter</string>
+    <string name="btn_down">▼ Descendre</string>
+    <string name="order_saved">Ordre enregistré</string>
+    <string name="reorder_hint">L\'élément sur lequel vous avez appuyé longuement est déjà saisi : Haut / Bas le déplacent. Cliquez un élément pour le saisir ou le libérer ; plusieurs éléments saisis se déplacent ensemble, en bloc, dans le même ordre relatif. OK enregistre l\'ordre.</string>
+    <string name="rename_hint">Saisissez le nouveau nom, puis validez : il remplace l\'ancien partout dans l\'application.</string>
+    <string name="create_hint">Le nouveau paquet apparaîtra vide, à la fin de la liste des paquets. Vous pourrez ensuite y déplacer des chaînes : appui long sur une chaîne → « Déplacer vers un autre paquet ».</string>
+    <string name="lbl_new_name">Nouveau nom</string>
+    <string name="lbl_pkg_name">Nom du paquet</string>
+    <string name="ph_pkg_name">Ex. : Mes chaînes favorites</string>
+    <string name="btn_rename">Renommer</string>
+    <string name="btn_create_pkg">Créer le paquet</string>
+    <string name="reset_title">Réinitialiser les listes</string>
+    <string name="reset_msg">Réinitialiser les listes ? Tous les changements (paquets masqués, verrouillés, créés, renommés, déplacements et ordre) seront annulés et les listes reviendront exactement à leur état d\'origine.</string>
+    <string name="btn_reset_c">Réinitialiser</string>
+    <string name="vis_pkg_updated">Visibilité des paquets mise à jour</string>
+    <string name="vis_chan_updated">Visibilité des chaînes mise à jour</string>
+    <string name="hidden_pkgs_shown">Paquets masqués affichés en bas de la liste</string>
+    <string name="hidden_pkgs_hidden">Paquets masqués à nouveau cachés</string>
+    <string name="hidden_chans_shown">Chaînes masquées affichées en bas de la liste</string>
+    <string name="hidden_chans_hidden">Chaînes masquées à nouveau cachées</string>
+    <string name="pkg_deleted_toast">Paquet supprimé — ses chaînes sont revenues à leurs paquets d\'origine</string>
+    <string name="lists_reset">Listes réinitialisées — retour à l\'état d\'origine</string>
+    <string name="select_one">Sélectionnez au moins une chaîne</string>
+    <string name="unlocked">Paquet déverrouillé</string>
+    <string name="locked_toast">Paquet verrouillé — le code sera demandé à l\'ouverture</string>
+
+    <!-- Parental PIN -->
+    <string name="pin_title">🔒 Paquet verrouillé</string>
+    <string name="pin_hint">Ce paquet est verrouillé par le contrôle parental. Entrez le code à 4 chiffres pour l\'ouvrir.</string>
+    <string name="btn_validate">Valider</string>
+    <string name="pin_err_len">Le code contient 4 chiffres</string>
+    <string name="pin_err_wrong">Code incorrect — réessayez</string>
+    <string name="code_digits">Le code parental doit contenir exactement 4 chiffres</string>
+    <string name="code_set">Code parental défini</string>
+    <string name="code_first">Définissez d\'abord un code à 4 chiffres</string>
+    <string name="parental_on">Code parental activé</string>
+    <string name="parental_off">Code parental désactivé — le code reste enregistré</string>
+
+    <!-- Equalizer -->
+    <string name="eq_title">Égaliseur audio</string>
+    <string name="eq_sub">10 bandes · 31 Hz – 16 kHz · réglage de −12 à +12 dB par bande</string>
+    <string name="eq_master">Égaliseur</string>
+    <string name="eq_back">← Retour aux réglages</string>
+    <string name="eq_open">Ouvrir l\'égaliseur · 10 bandes</string>
+    <string name="eq_flat">Plat</string>
+    <string name="eq_cinema">Cinéma</string>
+    <string name="eq_voice">Voix</string>
+    <string name="eq_music">Musique</string>
+    <string name="eq_custom">Personnalisé</string>
+    <string name="eq_preamp">Préamplification</string>
+    <string name="eq_bass">Renforcement des basses</string>
+    <string name="eq_virt">Virtualiseur</string>
+    <string name="eq_reset">↺ Réinitialiser</string>
+    <string name="eq_note">Les réglages s\'appliquent à toutes les lectures — chaînes, films et séries.</string>
+    <string name="eq_applied">Égaliseur : </string>
+    <string name="eq_reset_done">Égaliseur réinitialisé — courbe plate</string>
+
+    <!-- Generic -->
+    <string name="loading_error">Erreur de chargement</string>
+    <string name="retry">Réessayer</string>
+    <string name="error_empty_list">La liste est vide.</string>
+    <string name="list_load_error">Impossible de charger la liste. Vérifiez le lien puis réessayez.</string>
+</resources>

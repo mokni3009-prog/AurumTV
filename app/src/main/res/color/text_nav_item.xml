@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sidebar item label: ink-dim by default, ink on hover, dark on focus. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true" android:color="@color/aurum_on_gold" />
+    <item android:state_hovered="true" android:color="@color/aurum_ink" />
+    <item android:state_pressed="true" android:color="@color/aurum_ink" />
+    <item android:color="@color/aurum_ink_dim" />
+</selector>

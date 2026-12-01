@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Gold gradient, 135deg. Android XML gradients support 3 stops only;
+     the prototype's 4-stop gradient (#fff0a6 0%, #f5c542 38%, #d99a06 68%,
+     #ffe27a 100%) is approximated here (deep #d99a06 band blended out).
+     Named renderer drift — see report. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="135"
+        android:startColor="@color/aurum_gold_grad_start"
+        android:centerColor="@color/aurum_gold"
+        android:endColor="@color/aurum_gold2"
+        android:type="linear" />
+</shape>

@@ -1,0 +1,809 @@
+package com.aurumtv.app.ui
+
+import android.content.Context
+import android.media.AudioManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.SurfaceHolder
+import android.view.View
+import android.widget.Button
+import android.widget.ImageView
+import android.widget.ProgressBar
+import android.widget.SeekBar
+import android.widget.TextView
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.aurumtv.app.R
+import com.aurumtv.app.data.ChannelEntity
+import com.aurumtv.app.data.ContentStore
+import com.aurumtv.app.data.M3uParser
+import com.aurumtv.app.player.EngineMode
+import com.aurumtv.app.player.PlaybackItem
+import com.aurumtv.app.player.PlayerController
+import com.aurumtv.app.player.PlayerState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Player (prototype #player): picture 100% x 100%, controls overlay,
+ * ONE merged play/pause button CENTER, −10 s left / +10 s right with
+ * the 56 px gap, back arrow next to the channel name, auto-hide ALL
+ * controls after 3 s, bottom row [Sous-titres · …] [ℹ Infos] [Audio · …]
+ * [blue] [green] [time] + progress bar above it.
+ *
+ * Keys (plan §3.12, decisions 20–33): OK = play/pause when controls
+ * are visible, popup lists when hidden (live only); long-press OK =
+ * last watched channel (D23); ↑/↓ = next/previous channel (live) or
+ * show controls (VOD, D44); ←/→ = ∓10 s, long-press ←/→ = ±60 s
+ * (D26); digits 0–9 = per-package numbering (D24); MENU = audio +
+ * subtitles menu (D25); INFO = info panel (D32); Blue = next audio
+ * track, Green = subtitles toggle (D33); BACK = return to the list
+ * (D20 — focus memory restores the same element). NO double-tap
+ * anywhere (D27 — cancelled). Phone: horizontal swipe ±10 s,
+ * left-half vertical swipe = zap, right-half = volume, long-press
+ * centre (controls hidden) = popup lists (D31).
+ *
+ * Track model (prototype): audio FR/EN/AR, subtitles Off/FR/EN/AR —
+ * session-local preferences that drive the button labels exactly
+ * like the prototype. There is NO track-enumeration API in
+ * PlayerController / EngineContract, so these preferences do not
+ * (yet) switch real stream tracks — surfaced in the final report.
+ */
+class PlayerActivity : AurumActivity() {
+
+    private lateinit var controller: PlayerController
+    private lateinit var surfaceView: View
+    private lateinit var controlsRoot: View
+    private lateinit var btnPlayPause: ImageView
+    private lateinit var playerProgress: ProgressBar
+    private lateinit var timeCur: TextView
+    private lateinit var timeTotal: TextView
+    private lateinit var playerTime: TextView
+    private lateinit var pbtnSubtitles: Button
+    private lateinit var pbtnAudio: Button
+    private lateinit var playerBuffering: View
+    private lateinit var volHud: View
+    private lateinit var digitHud: TextView
+    private lateinit var popupListsRoot: View
+    private lateinit var rvPopupCats: RecyclerView
+    private lateinit var rvPopupLists: RecyclerView
+    private lateinit var trackMenuRoot: View
+    private lateinit var rvTracks: RecyclerView
+    private lateinit var rvSubs: RecyclerView
+    private lateinit var infoPanelRoot: View
+    private lateinit var playerErrorRoot: View
+    private lateinit var playerErrorMsg: TextView
+
+    private var url: String = ""
+    private var title: String = ""
+    private var isLive: Boolean = true
+    private var contentKind: String = M3uParser.ContentKind.CHANNEL.name
+    private var contentId: String = ""
+    private var profileId: String = ""
+    private var resumePositionMs: Long = 0L
+    private var resumed = false
+
+    private var packageChannels: List<ChannelEntity> = emptyList()
+    private var currentPackageId: String = ""
+    private var currentIndex: Int = -1
+    private var packageName: String = ""
+
+    private var audioPref: String = "FR"
+    private var subPref: String = "Off"
+    private val audioTracks = listOf("FR", "EN", "AR")
+    private val subTracks = listOf("Off", "FR", "EN", "AR")
+
+    private val hideHandler = Handler(Looper.getMainLooper())
+    private val hideRunnable = Runnable { hideControls() }
+    private var controlsVisible = true
+
+    private var digitBuffer: String = ""
+    private var digitJob: Job? = null
+    private var tickerJob: Job? = null
+
+    private var leftDownAt = 0L
+    private var leftLongFired = false
+    private var rightDownAt = 0L
+    private var rightLongFired = false
+
+    private val popupCatAdapter = ListRowAdapter(
+        onFocus = { item, _ -> onPopupCatFocused(item) },
+        onClick = { item, _ -> onPopupCatFocused(item) },
+    )
+    private val popupListAdapter = ListRowAdapter(
+        onFocus = { _, _ -> },
+        onClick = { item, _ -> onPopupChannelClicked(item) },
+    )
+    private val trackAdapter = MgmtAdapter { row -> onTrackRow(row) }
+    private val subAdapter = MgmtAdapter { row -> onSubRow(row) }
+
+    private val audioManager by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_player)
+        url = intent.getStringExtra(NavArgs.EXTRA_URL).orEmpty()
+        title = intent.getStringExtra(NavArgs.EXTRA_TITLE).orEmpty()
+        isLive = intent.getBooleanExtra(NavArgs.EXTRA_IS_LIVE, true)
+        contentKind = intent.getStringExtra(NavArgs.EXTRA_CONTENT_KIND)
+            ?: M3uParser.ContentKind.CHANNEL.name
+        contentId = intent.getStringExtra(NavArgs.EXTRA_CHANNEL_ID).orEmpty()
+        profileId = intent.getStringExtra(NavArgs.EXTRA_PROFILE_ID).orEmpty()
+        resumePositionMs = intent.getLongExtra(NavArgs.EXTRA_POSITION_MS, 0L)
+
+        surfaceView = findViewById(R.id.playerSurface)
+        controlsRoot = findViewById(R.id.controlsRoot)
+        btnPlayPause = findViewById(R.id.btnPlayPause)
+        playerProgress = findViewById(R.id.playerProgress)
+        timeCur = findViewById(R.id.timeCur)
+        timeTotal = findViewById(R.id.timeTotal)
+        playerTime = findViewById(R.id.playerTime)
+        pbtnSubtitles = findViewById(R.id.pbtnSubtitles)
+        pbtnAudio = findViewById(R.id.pbtnAudio)
+        playerBuffering = findViewById(R.id.playerBuffering)
+        volHud = findViewById(R.id.volHud)
+        digitHud = findViewById(R.id.digitHud)
+        popupListsRoot = findViewById(R.id.popupListsRoot)
+        rvPopupCats = findViewById(R.id.rvPopupCats)
+        rvPopupLists = findViewById(R.id.rvPopupLists)
+        trackMenuRoot = findViewById(R.id.trackMenuRoot)
+        rvTracks = findViewById(R.id.rvTracks)
+        rvSubs = findViewById(R.id.rvSubs)
+        infoPanelRoot = findViewById(R.id.infoPanelRoot)
+        playerErrorRoot = findViewById(R.id.playerErrorRoot)
+        playerErrorMsg = findViewById(R.id.playerErrorMsg)
+
+        findViewById<TextView>(R.id.playerTitle).text = title
+        findViewById<ImageView>(R.id.btnPlayerBack).setOnClickListener { finish() }
+        findViewById<ImageView>(R.id.btnRewind).setOnClickListener { seekBy(-10) }
+        findViewById<ImageView>(R.id.btnForward).setOnClickListener { seekBy(10) }
+        btnPlayPause.setOnClickListener { onPlayPausePressed() }
+        findViewById<Button>(R.id.pbtnInfo).setOnClickListener { toggleInfoPanel() }
+        pbtnSubtitles.setOnClickListener { openTrackMenu() }
+        pbtnAudio.setOnClickListener { openTrackMenu() }
+        findViewById<View>(R.id.pbtnBlue).setOnClickListener { cycleAudioTrack() }
+        findViewById<View>(R.id.pbtnGreen).setOnClickListener { toggleSubtitles() }
+        findViewById<Button>(R.id.btnPlayerRetry).setOnClickListener { retryPlayback() }
+
+        rvPopupCats.layoutManager = LinearLayoutManager(this)
+        rvPopupCats.adapter = popupCatAdapter
+        rvPopupLists.layoutManager = LinearLayoutManager(this)
+        rvPopupLists.adapter = popupListAdapter
+        rvTracks.layoutManager = LinearLayoutManager(this)
+        rvTracks.adapter = trackAdapter
+        rvSubs.layoutManager = LinearLayoutManager(this)
+        rvSubs.adapter = subAdapter
+
+        // Long-press OK = last watched channel (D23) — on the centre controls.
+        registerLongPress(btnPlayPause) { openLastWatched(); true }
+        registerLongPress(findViewById(R.id.btnRewind)) { openLastWatched(); true }
+        registerLongPress(findViewById(R.id.btnForward)) { openLastWatched(); true }
+
+        setupTouchGestures(findViewById(R.id.tapArea))
+        syncTrackButtons()
+
+        // Engine from the settings (engine #1), volume gain from the boost setting.
+        val settings = UiData.settings(this)
+        val engineMode = when (settings.engineMode) {
+            "exo" -> EngineMode.EXO
+            "vlc" -> EngineMode.VLC
+            "mpv" -> EngineMode.MPV
+            else -> EngineMode.AUTO
+        }
+        controller = PlayerController(this)
+        controller.setEngine(engineMode)
+        controller.setVolumeGain(if (settings.getBoolean("volume_boost_200")) 200 else 100)
+        (surfaceView as android.view.SurfaceView).holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                controller.attachSurface(holder.surface)
+                startPlayback()
+            }
+
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+            override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
+        })
+        lifecycleScope.launch {
+            controller.state().collect { state -> onPlayerState(state) }
+        }
+        if (isLive) loadPackageChannels()
+        // Initial focus: play/pause (task rule).
+        focusSoon(btnPlayPause)
+        scheduleHide()
+    }
+
+    // ------------------------------------------------------------------
+    // Playback
+    // ------------------------------------------------------------------
+
+    private fun startPlayback() {
+        playerErrorRoot.visibility = View.GONE
+        controller.play(PlaybackItem(url, title, isLive))
+        tickerJob?.cancel()
+        tickerJob = lifecycleScope.launch {
+            while (true) {
+                delay(500)
+                updateProgress()
+            }
+        }
+    }
+
+    private fun retryPlayback() {
+        // User-initiated retry only — never an automatic retry loop
+        // (three-layer-recovery skill).
+        startPlayback()
+    }
+
+    private fun onPlayerState(state: PlayerState) {
+        when (state) {
+            is PlayerState.Playing -> {
+                playerBuffering.visibility = View.GONE
+                playerErrorRoot.visibility = View.GONE
+                btnPlayPause.setImageResource(R.drawable.ic_pause)
+                findViewById<TextView>(R.id.playerSub)?.text = ""
+                if (!resumed) {
+                    resumed = true
+                    maybeResume()
+                }
+                scheduleHide()
+            }
+            is PlayerState.Paused -> {
+                playerBuffering.visibility = View.GONE
+                btnPlayPause.setImageResource(R.drawable.ic_play)
+                showControls()
+            }
+            is PlayerState.Buffering -> {
+                playerBuffering.visibility = View.VISIBLE
+            }
+            is PlayerState.Error -> {
+                playerBuffering.visibility = View.GONE
+                playerErrorMsg.text = state.message
+                playerErrorRoot.visibility = View.VISIBLE
+                showControls()
+            }
+            is PlayerState.Ended -> {
+                playerBuffering.visibility = View.GONE
+                btnPlayPause.setImageResource(R.drawable.ic_play)
+                showControls()
+            }
+        }
+    }
+
+    /** Resume a VOD where it stopped (saved position or the intent extra). */
+    private fun maybeResume() {
+        if (isLive) return
+        lifecycleScope.launch {
+            val target = if (resumePositionMs > 0) {
+                resumePositionMs
+            } else {
+                withContext(Dispatchers.IO) {
+                    UiData.content(this@PlayerActivity).continueWatching()
+                        .firstOrNull { it.contentKey == contentId }?.positionMs ?: 0L
+                }
+            }
+            if (target > 0) controller.seekTo(target)
+        }
+    }
+
+    private fun updateProgress() {
+        if (isLive) {
+            timeCur.text = getString(R.string.live_time)
+            timeTotal.text = ""
+            playerTime.text = ""
+            playerProgress.progress = 0
+            return
+        }
+        val pos = controller.positionMs()
+        val dur = controller.durationMs()
+        timeCur.text = formatTime(pos)
+        timeTotal.text = formatTime(dur)
+        playerTime.text = "${formatTime(pos)} / ${formatTime(dur)}"
+        if (dur > 0) {
+            playerProgress.max = 1000
+            playerProgress.progress = ((pos * 1000) / dur).toInt().coerceIn(0, 1000)
+        }
+    }
+
+    private fun formatTime(ms: Long): String {
+        val total = (ms / 1000).toInt()
+        val h = total / 3600
+        val m = (total % 3600) / 60
+        val s = total % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+    }
+
+    private fun seekBy(seconds: Long) {
+        controller.seekBy(seconds)
+        showControls()
+        updateProgress()
+    }
+
+    private fun onPlayPausePressed() {
+        if (!controlsVisible) {
+            // OK with hidden controls: popup lists (live) or show controls (VOD).
+            if (isLive) openPopupLists() else showControls()
+            return
+        }
+        controller.togglePlayPause()
+        scheduleHide()
+    }
+
+    // ------------------------------------------------------------------
+    // Controls auto-hide (3 s)
+    // ------------------------------------------------------------------
+
+    private fun showControls() {
+        controlsVisible = true
+        controlsRoot.visibility = View.VISIBLE
+        hideHandler.removeCallbacks(hideRunnable)
+        scheduleHide()
+    }
+
+    private fun hideControls() {
+        if (popupListsRoot.visibility == View.VISIBLE ||
+            trackMenuRoot.visibility == View.VISIBLE ||
+            infoPanelRoot.visibility == View.VISIBLE
+        ) {
+            return
+        }
+        controlsVisible = false
+        controlsRoot.visibility = View.GONE
+    }
+
+    private fun scheduleHide() {
+        hideHandler.removeCallbacks(hideRunnable)
+        hideHandler.postDelayed(hideRunnable, UiConstants.CONTROLS_HIDE_MS)
+    }
+
+    // ------------------------------------------------------------------
+    // Channels: zap, digits, popup lists
+    // ------------------------------------------------------------------
+
+    private fun loadPackageChannels() {
+        lifecycleScope.launch {
+            val data = withContext(Dispatchers.IO) {
+                val store = UiData.content(this@PlayerActivity)
+                val channel = store.channelById(contentId)
+                val pkgId = channel?.packageId ?: ContentStore.ALL_PACKAGES_ID
+                val pkg = store.packageById(pkgId)
+                val all = mutableListOf<ChannelEntity>()
+                var page = 0
+                while (true) {
+                    val batch = store.channelsByPackage(pkgId, page)
+                    if (batch.isEmpty()) break
+                    all += batch
+                    if (batch.size < ContentStore.PAGE_SIZE) break
+                    page++
+                }
+                Triple(all, pkgId, pkg?.let { it.displayNameOverride ?: it.name } ?: "")
+            }
+            packageChannels = data.first
+            currentPackageId = data.second
+            packageName = data.third
+            currentIndex = packageChannels.indexOfFirst { it.id == contentId }
+            findViewById<TextView>(R.id.playerSub)?.text = packageName
+            findViewById<View>(R.id.playerLivePill)?.visibility =
+                if (isLive) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun zap(delta: Int) {
+        if (!isLive || packageChannels.isEmpty()) {
+            if (!isLive) showControls()
+            return
+        }
+        val size = packageChannels.size
+        val next = ((currentIndex + delta) % size + size) % size
+        playChannel(packageChannels[next])
+    }
+
+    private fun playChannel(channel: ChannelEntity) {
+        contentId = channel.id
+        url = channel.url
+        title = channel.displayNameOverride ?: channel.name
+        currentIndex = packageChannels.indexOfFirst { it.id == channel.id }
+        findViewById<TextView>(R.id.playerTitle).text = title
+        resumed = false
+        startPlayback()
+        refreshPopupSelection()
+    }
+
+    private fun openLastWatched() {
+        if (!isLive) return
+        lifecycleScope.launch {
+            val last = withContext(Dispatchers.IO) {
+                val store = UiData.content(this@PlayerActivity)
+                store.recentlyWatched()
+                    .firstOrNull { it.kind == M3uParser.ContentKind.CHANNEL.name }
+                    ?.let { store.channelById(it.contentKey) }
+            } ?: return@launch
+            if (last.id != contentId) playChannel(last)
+        }
+    }
+
+    private fun onDigit(digit: Int) {
+        digitBuffer += digit.toString()
+        digitHud.text = digitBuffer
+        digitHud.visibility = View.VISIBLE
+        showControls()
+        digitJob?.cancel()
+        digitJob = lifecycleScope.launch {
+            delay(UiConstants.DIGIT_TIMEOUT_MS)
+            val number = digitBuffer.toIntOrNull()
+            digitBuffer = ""
+            digitHud.visibility = View.GONE
+            if (number != null && isLive) {
+                val channel = packageChannels.getOrNull(number - 1)
+                if (channel != null) playChannel(channel)
+            }
+        }
+    }
+
+    private fun openPopupLists() {
+        if (!isLive) return
+        popupListsRoot.visibility = View.VISIBLE
+        showControls()
+        lifecycleScope.launch {
+            val cats = withContext(Dispatchers.IO) {
+                val store = UiData.content(this@PlayerActivity)
+                store.mergedPackages(M3uParser.ContentKind.CHANNEL)
+            }
+            val rows = listOf(
+                ListRowAdapter.RowItem(ContentStore.ALL_PACKAGES_ID, getString(R.string.all_channels)),
+            ) + cats.map {
+                ListRowAdapter.RowItem(it.id, it.displayNameOverride ?: it.name)
+            }
+            popupCatAdapter.setItems(rows)
+            showPopupChannels(currentPackageId)
+            rvPopupCats.post { rvPopupCats.getChildAt(0)?.requestFocus() }
+        }
+    }
+
+    private fun onPopupCatFocused(item: ListRowAdapter.RowItem) {
+        showPopupChannels(item.stableId)
+    }
+
+    private fun showPopupChannels(packageId: String) {
+        lifecycleScope.launch {
+            val channels = withContext(Dispatchers.IO) {
+                val store = UiData.content(this@PlayerActivity)
+                val all = mutableListOf<ChannelEntity>()
+                var page = 0
+                while (true) {
+                    val batch = store.channelsByPackage(packageId, page)
+                    if (batch.isEmpty()) break
+                    all += batch
+                    if (batch.size < ContentStore.PAGE_SIZE) break
+                    page++
+                }
+                all
+            }
+            popupListAdapter.setItems(
+                channels.map {
+                    ListRowAdapter.RowItem(it.id, it.displayNameOverride ?: it.name)
+                },
+            )
+            refreshPopupSelection()
+        }
+    }
+
+    private fun refreshPopupSelection() {
+        // The playing channel is the selected row; D22 rules apply on click.
+    }
+
+    /** D22: first OK switches the channel (popup stays); second OK on the playing channel closes it. */
+    private fun onPopupChannelClicked(item: ListRowAdapter.RowItem) {
+        if (item.stableId == contentId) {
+            popupListsRoot.visibility = View.GONE
+            focusSoon(btnPlayPause)
+            return
+        }
+        lifecycleScope.launch {
+            val channel = withContext(Dispatchers.IO) {
+                UiData.content(this@PlayerActivity).channelById(item.stableId)
+            } ?: return@launch
+            // The channel may come from another package — reload the package context.
+            if (channel.packageId != currentPackageId) loadPackageChannels()
+            playChannel(channel)
+        }
+    }
+
+    private fun closePopupLists() {
+        popupListsRoot.visibility = View.GONE
+        focusSoon(btnPlayPause)
+    }
+
+    // ------------------------------------------------------------------
+    // Audio / subtitles menu (D25) + INFO panel (D32)
+    // ------------------------------------------------------------------
+
+    private fun openTrackMenu() {
+        trackMenuRoot.visibility = View.VISIBLE
+        showControls()
+        trackAdapter.setItems(
+            audioTracks.map {
+                MgmtAdapter.MgmtRow.Check(it, it, it == audioPref)
+            },
+        )
+        subAdapter.setItems(
+            subTracks.map {
+                MgmtAdapter.MgmtRow.Check(it, if (it == "Off") getString(R.string.sub_btn_off) else it, it == subPref)
+            },
+        )
+        rvTracks.post { rvTracks.getChildAt(0)?.requestFocus() }
+    }
+
+    private fun closeTrackMenu() {
+        trackMenuRoot.visibility = View.GONE
+        focusSoon(btnPlayPause)
+    }
+
+    private fun onTrackRow(row: MgmtAdapter.MgmtRow) {
+        audioPref = row.id
+        syncTrackButtons()
+        openTrackMenu()
+    }
+
+    private fun onSubRow(row: MgmtAdapter.MgmtRow) {
+        subPref = row.id
+        syncTrackButtons()
+        openTrackMenu()
+    }
+
+    /** Blue: next audio track FR → EN → AR → FR (D33, prototype). */
+    private fun cycleAudioTrack() {
+        val i = audioTracks.indexOf(audioPref)
+        audioPref = audioTracks[(i + 1) % audioTracks.size]
+        syncTrackButtons()
+        if (trackMenuRoot.visibility == View.VISIBLE) openTrackMenu()
+        android.widget.Toast.makeText(this, pbtnAudio.text, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /** Green: subtitles Off ↔ FR (D33, prototype). */
+    private fun toggleSubtitles() {
+        subPref = if (subPref == "Off") "FR" else "Off"
+        syncTrackButtons()
+        if (trackMenuRoot.visibility == View.VISIBLE) openTrackMenu()
+    }
+
+    private fun syncTrackButtons() {
+        pbtnAudio.text = getString(R.string.audio_btn, audioPref)
+        pbtnSubtitles.text = if (subPref == "Off") {
+            getString(R.string.sub_btn_off)
+        } else {
+            getString(R.string.sub_btn_off).substringBefore("·").trim() + " · $subPref"
+        }
+    }
+
+    private fun toggleInfoPanel() {
+        if (infoPanelRoot.visibility == View.VISIBLE) {
+            infoPanelRoot.visibility = View.GONE
+            focusSoon(btnPlayPause)
+            return
+        }
+        findViewById<TextView>(R.id.infoName).text = title
+        findViewById<TextView>(R.id.infoDesc).text = packageName
+        findViewById<TextView>(R.id.infoPackage).text = packageName
+        val numberView = findViewById<TextView>(R.id.infoNumber)
+        if (isLive && currentIndex >= 0) {
+            numberView.text = (currentIndex + 1).toString()
+            numberView.visibility = View.VISIBLE
+        } else {
+            numberView.visibility = View.GONE
+        }
+        infoPanelRoot.visibility = View.VISIBLE
+        showControls()
+        infoPanelRoot.post { infoPanelRoot.requestFocus() }
+    }
+
+    // ------------------------------------------------------------------
+    // Volume HUD (device volume keys)
+    // ------------------------------------------------------------------
+
+    private fun adjustVolume(up: Boolean) {
+        val direction = if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+        audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val cur = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val pct = if (max > 0) (cur * 100 / max) else 0
+        findViewById<TextView>(R.id.volHudPct).text = "$pct%"
+        findViewById<ProgressBar>(R.id.volHudBar).progress = pct
+        volHud.visibility = View.VISIBLE
+        showControls()
+        volHud.postDelayed({ volHud.visibility = View.GONE }, 1500)
+    }
+
+    // ------------------------------------------------------------------
+    // Touch gestures (D31, phone): swipe ±10 s, vertical zap / volume,
+    // tap toggles controls, long-press centre (hidden) = popup lists.
+    // ------------------------------------------------------------------
+
+    private fun setupTouchGestures(view: View) {
+        var downX = 0f
+        var downY = 0f
+        var downAt = 0L
+        var moved = false
+        val longPressRunnable = Runnable {
+            if (!moved && !controlsVisible && isLive) openPopupLists()
+        }
+        view.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    downAt = System.currentTimeMillis()
+                    moved = false
+                    view.postDelayed(longPressRunnable, UiConstants.LONG_PRESS_MS)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (Math.abs(event.x - downX) > 24 || Math.abs(event.y - downY) > 24) {
+                        moved = true
+                        view.removeCallbacks(longPressRunnable)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    view.removeCallbacks(longPressRunnable)
+                    val dx = event.x - downX
+                    val dy = event.y - downY
+                    val dt = System.currentTimeMillis() - downAt
+                    when {
+                        Math.abs(dx) > 120 && Math.abs(dx) > Math.abs(dy) -> {
+                            seekBy(if (dx > 0) 10 else -10)
+                        }
+                        Math.abs(dy) > 120 && Math.abs(dy) > Math.abs(dx) -> {
+                            if (downX < view.width / 2) zap(if (dy < 0) 1 else -1)
+                            else adjustVolume(dy < 0)
+                        }
+                        dt < 300 && !moved -> {
+                            if (controlsVisible) hideControls() else showControls()
+                        }
+                    }
+                    view.performClick()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    view.removeCallbacks(longPressRunnable)
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Keys
+    // ------------------------------------------------------------------
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val overlayOpen = popupListsRoot.visibility == View.VISIBLE ||
+            trackMenuRoot.visibility == View.VISIBLE ||
+            infoPanelRoot.visibility == View.VISIBLE
+        if (!overlayOpen) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (event.repeatCount == 0) {
+                        leftDownAt = System.currentTimeMillis()
+                        leftLongFired = false
+                    } else if (!leftLongFired &&
+                        System.currentTimeMillis() - leftDownAt >= UiConstants.LONG_PRESS_MS
+                    ) {
+                        leftLongFired = true
+                        seekBy(-60)
+                    }
+                    if (!leftLongFired && event.repeatCount == 0) seekBy(-10)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (event.repeatCount == 0) {
+                        rightDownAt = System.currentTimeMillis()
+                        rightLongFired = false
+                    } else if (!rightLongFired &&
+                        System.currentTimeMillis() - rightDownAt >= UiConstants.LONG_PRESS_MS
+                    ) {
+                        rightLongFired = true
+                        seekBy(60)
+                    }
+                    if (!rightLongFired && event.repeatCount == 0) seekBy(10)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (!controlsVisible) {
+                        zap(1)
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (!controlsVisible) {
+                        zap(-1)
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_MENU -> {
+                    openTrackMenu()
+                    return true
+                }
+                KeyEvent.KEYCODE_INFO -> {
+                    toggleInfoPanel()
+                    return true
+                }
+                KeyEvent.KEYCODE_VOLUME_UP -> {
+                    adjustVolume(true)
+                    return true
+                }
+                KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                    adjustVolume(false)
+                    return true
+                }
+                else -> {
+                    if (keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
+                        onDigit(keyCode - KeyEvent.KEYCODE_0)
+                        return true
+                    }
+                    if (keyCode in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9) {
+                        onDigit(keyCode - KeyEvent.KEYCODE_NUMPAD_0)
+                        return true
+                    }
+                }
+            }
+        }
+        if (keyCode == KeyEvent.KEYCODE_MENU && overlayOpen) {
+            closeTrackMenu()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) leftLongFired = false
+        if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) rightLongFired = false
+        return super.onKeyUp(keyCode, event)
+    }
+
+    /** BACK closes one layer at a time, then returns to the list (D20). */
+    override fun onAurumBack() {
+        when {
+            trackMenuRoot.visibility == View.VISIBLE -> closeTrackMenu()
+            infoPanelRoot.visibility == View.VISIBLE -> {
+                infoPanelRoot.visibility = View.GONE
+                focusSoon(btnPlayPause)
+            }
+            popupListsRoot.visibility == View.VISIBLE -> closePopupLists()
+            else -> finish()
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Save the VOD position so «Continuer à regarder» works.
+        if (!isLive && contentId.isNotEmpty()) {
+            val pos = controller.positionMs()
+            val dur = controller.durationMs()
+            if (pos > 0) {
+                lifecycleScope.launch(Dispatchers.IO) {
+                    UiData.content(this@PlayerActivity).savePosition(
+                        profileId, contentKind, contentId, pos, dur,
+                    )
+                }
+            }
+        }
+        hideHandler.removeCallbacks(hideRunnable)
+        tickerJob?.cancel()
+    }
+
+    override fun onDestroy() {
+        hideHandler.removeCallbacksAndMessages(null)
+        tickerJob?.cancel()
+        digitJob?.cancel()
+        controller.release()
+        super.onDestroy()
+    }
+}

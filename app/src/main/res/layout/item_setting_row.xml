@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One settings row. One focusable unit (decision 15 — one highlight
+     only, the focused element). The Switch is display-only; the row
+     itself handles input (OK activates, LEFT/RIGHT cycles a segmented
+     setting). -->
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/setting_row_background"
+    android:focusable="true"
+    android:focusableInTouchMode="true"
+    android:orientation="horizontal"
+    android:paddingStart="16dp"
+    android:paddingEnd="16dp"
+    android:paddingTop="9dp"
+    android:paddingBottom="9dp">
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/rowTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@color/setting_row_title"
+            android:textSize="14.5sp" />
+
+        <TextView
+            android:id="@+id/rowSummary"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingTop="2dp"
+            android:textColor="@color/setting_row_summary"
+            android:textSize="12.5sp" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/rowValue"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_vertical"
+        android:paddingStart="16dp"
+        android:textColor="@color/setting_row_value"
+        android:textSize="13.5sp"
+        android:visibility="gone" />
+
+    <!-- Prototype .tgl pill (56x30dp): shared track/thumb selectors.
+         Display-only; the row handles input. -->
+    <Switch
+        android:id="@+id/rowToggle"
+        android:layout_width="56dp"
+        android:layout_height="30dp"
+        android:layout_gravity="center_vertical"
+        android:clickable="false"
+        android:focusable="false"
+        android:switchMinWidth="56dp"
+        android:thumb="@drawable/toggle_thumb_selector"
+        android:track="@drawable/toggle_track_selector"
+        android:visibility="gone" />
+</LinearLayout>

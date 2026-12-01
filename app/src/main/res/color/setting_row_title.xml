@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings row title: ink normally, dark-on-gold when the row is focused
+     (prototype .seg button:focus text #241a00). -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true" android:color="@color/aurum_on_gold" />
+    <item android:color="@color/aurum_ink" />
+</selector>

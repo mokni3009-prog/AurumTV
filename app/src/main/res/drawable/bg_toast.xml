@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Toast (prototype #toast): gold gradient pill, dark text. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="135"
+        android:startColor="@color/aurum_gold_grad_start"
+        android:centerColor="@color/aurum_gold"
+        android:endColor="@color/aurum_gold2"
+        android:type="linear" />
+    <corners android:radius="@dimen/aurum_radius_pill" />
+</shape>

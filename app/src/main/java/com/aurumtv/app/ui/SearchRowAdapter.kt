@@ -1,0 +1,107 @@
+package com.aurumtv.app.ui
+
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
+import coil.load
+import com.aurumtv.app.R
+
+/**
+ * Search result / continue-watching row (prototype .sr-row): thumb +
+ * name + sub + optional progress + percent + lock. A locked item shows
+ * name + poster; its synopsis stays hidden (kids-lock, decision 35).
+ */
+class SearchRowAdapter(
+    private val onClick: ((SearchRowItem, Int) -> Unit)? = null,
+    private val onFocus: ((SearchRowItem, Int) -> Unit)? = null,
+) : RecyclerView.Adapter<SearchRowAdapter.Holder>() {
+
+    data class SearchRowItem(
+        val stableId: String,
+        val kind: String, // CHANNEL / MOVIE / SERIES
+        val name: String,
+        val sub: String,
+        val thumbUrl: String?,
+        val wideThumb: Boolean = false,
+        val progress01: Float? = null,
+        val pctText: String? = null,
+        val isLocked: Boolean = false,
+    )
+
+    private var items: List<SearchRowItem> = emptyList()
+
+    init {
+        setHasStableIds(true)
+    }
+
+    override fun getItemId(position: Int): Long = items[position].stableId.hashCode().toLong()
+
+    fun setItems(newItems: List<SearchRowItem>) {
+        items = newItems
+        notifyDataSetChanged()
+    }
+
+    fun positionOf(stableId: String): Int = items.indexOfFirst { it.stableId == stableId }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+        val view = LayoutInflater.from(parent.context)
+            .inflate(R.layout.item_search_row, parent, false)
+        return Holder(view)
+    }
+
+    override fun getItemCount(): Int = items.size
+
+    override fun onBindViewHolder(holder: Holder, position: Int) {
+        holder.bind(items[position], position)
+    }
+
+    inner class Holder(view: View) : RecyclerView.ViewHolder(view) {
+        private val thumb: ImageView = view.findViewById(R.id.srThumb)
+        private val name: MarqueeTextView = view.findViewById(R.id.srName)
+        private val sub: TextView = view.findViewById(R.id.srSub)
+        private val progress: ProgressBar = view.findViewById(R.id.srProgress)
+        private val pct: TextView = view.findViewById(R.id.srPct)
+        private val lock: ImageView = view.findViewById(R.id.srLock)
+
+        fun bind(item: SearchRowItem, position: Int) {
+            val density = itemView.resources.displayMetrics.density
+            thumb.layoutParams = thumb.layoutParams.apply {
+                width = if (item.wideThumb) (64 * density).toInt() else (48 * density).toInt()
+                height = if (item.wideThumb) (40 * density).toInt() else (64 * density).toInt()
+            }
+            if (item.thumbUrl.isNullOrBlank()) {
+                thumb.setImageDrawable(null)
+                thumb.setBackgroundResource(R.drawable.bg_art)
+            } else {
+                thumb.load(item.thumbUrl) {
+                    placeholder(R.drawable.bg_art)
+                    error(R.drawable.bg_art)
+                }
+            }
+            name.text = item.name
+            // Locked: synopsis hidden (kids-lock).
+            sub.text = if (item.isLocked) "" else item.sub
+            sub.visibility = if (item.isLocked || item.sub.isBlank()) View.GONE else View.VISIBLE
+            if (item.progress01 != null) {
+                progress.visibility = View.VISIBLE
+                progress.progress = (item.progress01 * 100).toInt().coerceIn(0, 100)
+                pct.visibility = if (item.pctText.isNullOrBlank()) View.GONE else View.VISIBLE
+                pct.text = item.pctText
+            } else {
+                progress.visibility = View.GONE
+                pct.visibility = View.GONE
+            }
+            lock.visibility = if (item.isLocked) View.VISIBLE else View.GONE
+            FocusFx.attach(itemView)
+            itemView.setOnFocusChangeListener { _, focused ->
+                name.setRowFocused(focused)
+                if (focused) onFocus?.invoke(item, bindingAdapterPosition)
+            }
+            itemView.setOnClickListener { onClick?.invoke(item, bindingAdapterPosition) }
+        }
+    }
+}

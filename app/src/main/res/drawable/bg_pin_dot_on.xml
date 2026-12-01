@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PIN dot, filled (prototype .mgmt-pin-dots i.on): gold gradient. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <gradient
+        android:angle="135"
+        android:startColor="@color/aurum_gold_grad_start"
+        android:centerColor="@color/aurum_gold"
+        android:endColor="@color/aurum_gold2"
+        android:type="linear" />
+</shape>

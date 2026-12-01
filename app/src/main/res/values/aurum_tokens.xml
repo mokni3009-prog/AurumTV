@@ -1,0 +1,356 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  AURUM TOKENS — extracted 2026-12-01 from prototype v47
+  (~/workspace/ts-spaces/m3u8-player/index.html, <style> block).
+  Design viewport: landscape. Prototype px map 1:1 to dp, text px to sp
+  (prototype-fidelity §3.2). Every value on every screen traces to a token
+  here; no literal hex/dp lives in a layout or a component.
+
+  COLOR
+    aurum.navy.bg        #0c0800  (app background — prototype bg variable; the
+                                   fidelity skill's #08122D note predates
+                                   the live prototype, the CSS wins)
+    aurum.gold.start     #fff0a6  (gradient stop 1)
+    aurum.gold.mid1      #f5c542  (gradient stop 2, 38%)
+    aurum.gold.mid2      #d99a06  (gradient stop 3, 68%)
+    aurum.gold.end       #ffe27a  (gradient stop 4, 100%)
+    aurum.gold.angle     135 deg
+  TYPE
+    display  Cinzel 700/900 (headings, titles, counters)
+    body     Outfit 400–800 (everything else)
+    arabic   Noto Kufi Arabic (per-glyph fallback inside both families)
+  TIME
+    splash ~2.2 s · controls auto-hide 3 s · long-press 500 ms
+    focus move 120 ms · player fade 350 ms · mgmt slide 220 ms
+-->
+<resources>
+
+    <!-- ============ COLOR — primitives ============ -->
+    <color name="aurum_bg">#0C0800</color>
+    <color name="aurum_bg2">#171006</color>
+    <color name="aurum_panel">#1E1503</color>
+    <color name="aurum_panel2">#2A1D05</color>
+    <color name="aurum_gold">#F5C542</color>
+    <color name="aurum_gold2">#FFE27A</color>
+    <color name="aurum_gold3">#B97F06</color>
+    <color name="aurum_gold_deep">#7A5200</color>
+    <color name="aurum_gold_grad_start">#FFF0A6</color>
+    <color name="aurum_gold_grad_mid">#D99A06</color>
+    <color name="aurum_ink">#FFF7DD</color>
+    <color name="aurum_ink_dim">#D8C491</color>
+    <color name="aurum_ink_faint">#A68D55</color>
+    <color name="aurum_line">#47F5C542</color>
+    <color name="aurum_line_soft">#24F5C542</color>
+    <color name="aurum_focus">#FFE27A</color>
+    <color name="aurum_on_gold">#241A00</color>
+    <color name="aurum_on_gold_dim">#5C4300</color>
+    <color name="aurum_toggle_off">#8A6D1F</color>
+    <color name="aurum_live_red">#C8001E</color>
+    <color name="aurum_danger">#FF6B7A</color>
+    <color name="aurum_danger_text">#FFB3BA</color>
+    <color name="aurum_error_text">#FF8F98</color>
+    <color name="aurum_cream">#FFF3C4</color>
+    <color name="aurum_art_text">#FFF8E2</color>
+    <color name="aurum_black">#000000</color>
+    <color name="aurum_white">#FFFFFF</color>
+
+    <!-- translucent surfaces (prototype rgba values, pre-multiplied) -->
+    <color name="aurum_gold_08">#14F5C542</color>
+    <color name="aurum_gold_09">#17F5C542</color>
+    <color name="aurum_gold_10">#1AF5C542</color>
+    <color name="aurum_gold_13">#21F5C542</color>
+    <color name="aurum_gold_14">#24F5C542</color>
+    <color name="aurum_gold_15">#26F5C542</color>
+    <color name="aurum_gold_18">#2EF5C542</color>
+    <color name="aurum_gold_22">#38F5C542</color>
+    <color name="aurum_gold_25">#40F5C542</color>
+    <color name="aurum_gold_35">#59F5C542</color>
+    <color name="aurum_gold_45">#73F5C542</color>
+    <color name="aurum_gold_55">#8CF5C542</color>
+    <color name="aurum_black_18">#2E000000</color>
+    <color name="aurum_black_25">#40000000</color>
+    <color name="aurum_black_35">#59000000</color>
+    <color name="aurum_black_40">#66000000</color>
+    <color name="aurum_black_55">#8C050300</color>
+    <color name="aurum_black_65">#A60C0800</color>
+    <color name="aurum_black_72">#B8050300</color>
+    <color name="aurum_black_80">#CC0C0800</color>
+    <color name="aurum_black_88">#E00C0800</color>
+    <color name="aurum_black_97">#F70C0800</color>
+    <color name="aurum_danger_border">#8CFF6B7A</color>
+    <color name="aurum_danger_bg">#59A31621</color>
+    <color name="aurum_focus_ring">#38F5C542</color>
+    <color name="aurum_glow">#73F5C542</color>
+
+    <!-- ============ DIMENS — spacing / sizes (prototype px = dp) ============ -->
+    <dimen name="aurum_radius_card">14dp</dimen>
+    <dimen name="aurum_pad_md">16dp</dimen>
+    <dimen name="aurum_pad_lg">24dp</dimen>
+    <dimen name="aurum_text_title">20sp</dimen>
+    <dimen name="aurum_radius_card_lg">20dp</dimen>
+    <dimen name="aurum_radius_sheet">18dp</dimen>
+    <dimen name="aurum_radius_small">10dp</dimen>
+    <dimen name="aurum_radius_btn">8dp</dimen>
+    <dimen name="aurum_radius_tiny">6dp</dimen>
+    <dimen name="aurum_radius_pill">99dp</dimen>
+
+    <dimen name="aurum_sidebar_expanded">216dp</dimen>
+    <dimen name="aurum_sidebar_collapsed">62dp</dimen>
+    <dimen name="aurum_sidebar_pad_h">14dp</dimen>
+    <dimen name="aurum_sidebar_pad_top">20dp</dimen>
+    <dimen name="aurum_sidebar_pad_bottom">16dp</dimen>
+    <dimen name="aurum_nav_item_pad">11dp</dimen>
+    <dimen name="aurum_nav_item_pad_h">12dp</dimen>
+    <dimen name="aurum_nav_icon">22dp</dimen>
+    <dimen name="aurum_nav_gap">12dp</dimen>
+    <dimen name="aurum_nav_text">16sp</dimen>
+
+    <dimen name="aurum_view_pad_h">22dp</dimen>
+    <dimen name="aurum_view_pad_bottom">20dp</dimen>
+    <dimen name="aurum_topbar_pad_top">16dp</dimen>
+    <dimen name="aurum_topbar_pad_bottom">10dp</dimen>
+    <dimen name="aurum_topbar_gap">14dp</dimen>
+    <dimen name="aurum_title_text">26sp</dimen>
+    <dimen name="aurum_col_gap">14dp</dimen>
+    <dimen name="aurum_col_header_text">12sp</dimen>
+    <dimen name="aurum_col_header_pad">12dp</dimen>
+    <dimen name="aurum_col_cats_width">200dp</dimen>
+    <dimen name="aurum_col_chans_width">280dp</dimen>
+    <dimen name="aurum_media_cats_width">180dp</dimen>
+
+    <dimen name="aurum_list_item_pad_v">10dp</dimen>
+    <dimen name="aurum_list_item_pad_h">12dp</dimen>
+    <dimen name="aurum_list_item_gap">10dp</dimen>
+    <dimen name="aurum_list_item_text">15sp</dimen>
+    <dimen name="aurum_list_dot">8dp</dimen>
+    <dimen name="aurum_list_star">17sp</dimen>
+
+    <dimen name="aurum_btn_min_height">40dp</dimen>
+    <dimen name="aurum_btn_gold_pad_v">11dp</dimen>
+    <dimen name="aurum_btn_gold_pad_h">18dp</dimen>
+    <dimen name="aurum_btn_text">14sp</dimen>
+    <dimen name="aurum_btn_play_pad_v">12dp</dimen>
+    <dimen name="aurum_btn_play_text">15sp</dimen>
+
+    <dimen name="aurum_field_height">48dp</dimen>
+    <dimen name="aurum_field_height_short">46dp</dimen>
+    <dimen name="aurum_field_text">15sp</dimen>
+    <dimen name="aurum_field_label_text">12.5sp</dimen>
+
+    <dimen name="aurum_splash_logo">252dp</dimen>
+    <dimen name="aurum_splash_bar_width">320dp</dimen>
+    <dimen name="aurum_splash_bar_height">7dp</dimen>
+    <dimen name="aurum_splash_meta_text">13.5sp</dimen>
+    <dimen name="aurum_splash_promises_text">13sp</dimen>
+    <dimen name="aurum_splash_promises_gap">22dp</dimen>
+
+    <dimen name="aurum_login_card_width">470dp</dimen>
+    <dimen name="aurum_login_logo">150dp</dimen>
+    <dimen name="aurum_login_title">19sp</dimen>
+    <dimen name="aurum_login_lead">13.5sp</dimen>
+    <dimen name="aurum_login_actions_gap">9dp</dimen>
+
+    <dimen name="aurum_load_card_width">600dp</dimen>
+    <dimen name="aurum_load_logo">104dp</dimen>
+    <dimen name="aurum_load_title">21sp</dimen>
+    <dimen name="aurum_load_cat_icon">34dp</dimen>
+    <dimen name="aurum_load_cat_count">20sp</dimen>
+    <dimen name="aurum_load_bar_height">10dp</dimen>
+    <dimen name="aurum_load_mini_height">6dp</dimen>
+
+    <dimen name="aurum_preview_play">62dp</dimen>
+    <dimen name="aurum_preview_title">21sp</dimen>
+    <dimen name="aurum_preview_now">19sp</dimen>
+    <dimen name="aurum_preview_desc">13.5sp</dimen>
+
+    <dimen name="aurum_detail_art">120dp</dimen>
+    <dimen name="aurum_detail_title">21sp</dimen>
+    <dimen name="aurum_detail_meta">13sp</dimen>
+    <dimen name="aurum_detail_desc">14sp</dimen>
+    <dimen name="aurum_fd_art">220dp</dimen>
+    <dimen name="aurum_fd_title">30sp</dimen>
+    <dimen name="aurum_fd_meta">14.5sp</dimen>
+    <dimen name="aurum_fd_desc">15sp</dimen>
+    <dimen name="aurum_fd_grid_label">11sp</dimen>
+    <dimen name="aurum_fd_grid_value">14.5sp</dimen>
+    <dimen name="aurum_cast_chip_text">13.5sp</dimen>
+    <dimen name="aurum_ep_num">34dp</dimen>
+
+    <dimen name="aurum_fav_thumb">48dp</dimen>
+    <dimen name="aurum_fav_thumb_wide">64dp</dimen>
+    <dimen name="aurum_fav_name">14sp</dimen>
+    <dimen name="aurum_fav_sub">12.5sp</dimen>
+
+    <dimen name="aurum_search_field_height">54dp</dimen>
+    <dimen name="aurum_search_field_text">17sp</dimen>
+    <dimen name="aurum_sr_name">14.5sp</dimen>
+    <dimen name="aurum_sr_sub">12.5sp</dimen>
+
+    <dimen name="aurum_player_center_gap">56dp</dimen>
+    <dimen name="aurum_player_center_btn">58dp</dimen>
+    <dimen name="aurum_player_main_btn">86dp</dimen>
+    <dimen name="aurum_player_main_icon">31sp</dimen>
+    <dimen name="aurum_player_back">46dp</dimen>
+    <dimen name="aurum_player_title">26sp</dimen>
+    <dimen name="aurum_player_progress">6dp</dimen>
+    <dimen name="aurum_player_pbtn_text">14sp</dimen>
+    <dimen name="aurum_player_time_text">13sp</dimen>
+    <dimen name="aurum_player_cbtn">30dp</dimen>
+    <dimen name="aurum_player_seek_label">10.5sp</dimen>
+    <dimen name="aurum_player_pad_h">26dp</dimen>
+    <dimen name="aurum_player_top_pad">20dp</dimen>
+    <dimen name="aurum_player_bar_pad_bottom">18dp</dimen>
+    <dimen name="aurum_digit_hud_text">42sp</dimen>
+
+    <dimen name="aurum_mgmt_min_width">330dp</dimen>
+    <dimen name="aurum_mgmt_opt_height">48dp</dimen>
+    <dimen name="aurum_mgmt_opt_text">15sp</dimen>
+    <dimen name="aurum_mgmt_check_box">20dp</dimen>
+    <dimen name="aurum_mgmt_pad_btn">44dp</dimen>
+
+    <dimen name="aurum_sheet_width">520dp</dimen>
+    <dimen name="aurum_sheet_title">22sp</dimen>
+    <dimen name="aurum_sheet_body">14sp</dimen>
+
+    <dimen name="aurum_pin_dot">16dp</dimen>
+    <dimen name="aurum_pin_field_width">118dp</dimen>
+
+    <dimen name="aurum_toggle_w">56dp</dimen>
+    <dimen name="aurum_toggle_h">30dp</dimen>
+    <dimen name="aurum_toggle_thumb">22dp</dimen>
+
+    <dimen name="aurum_prof_ava">46dp</dimen>
+    <dimen name="aurum_prof_name">17sp</dimen>
+    <dimen name="aurum_prof_ava_text">21sp</dimen>
+
+    <dimen name="aurum_eq_band_width">52dp</dimen>
+    <dimen name="aurum_eq_thumb">24dp</dimen>
+    <dimen name="aurum_eq_gain_text">12.5sp</dimen>
+    <dimen name="aurum_eq_freq_text">13sp</dimen>
+
+    <dimen name="aurum_toast_text">14.5sp</dimen>
+    <dimen name="aurum_focus_elevation">8dp</dimen>
+
+    <!-- ============ TYPE — sizes ============ -->
+    <dimen name="aurum_type_section">12sp</dimen>
+    <dimen name="aurum_type_body">14sp</dimen>
+    <dimen name="aurum_type_caption">12.5sp</dimen>
+
+    <!-- ============ STYLES ============ -->
+    <style name="Aurum.Button.Gold" parent="Widget.AppCompat.Button">
+        <item name="android:background">@drawable/bg_btn_gold</item>
+        <item name="android:textColor">@color/aurum_on_gold</item>
+        <item name="android:fontFamily">@font/font_body</item>
+        <item name="android:textSize">@dimen/aurum_btn_text</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:minHeight">@dimen/aurum_btn_min_height</item>
+        <item name="android:paddingTop">@dimen/aurum_btn_gold_pad_v</item>
+        <item name="android:paddingBottom">@dimen/aurum_btn_gold_pad_v</item>
+        <item name="android:paddingStart">@dimen/aurum_btn_gold_pad_h</item>
+        <item name="android:paddingEnd">@dimen/aurum_btn_gold_pad_h</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+    </style>
+
+    <style name="Aurum.Button.Ghost" parent="Widget.AppCompat.Button">
+        <item name="android:background">@drawable/bg_btn_ghost</item>
+        <item name="android:textColor">@color/text_ghost_button</item>
+        <item name="android:fontFamily">@font/font_body</item>
+        <item name="android:textSize">@dimen/aurum_btn_text</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:minHeight">@dimen/aurum_btn_min_height</item>
+        <item name="android:paddingTop">@dimen/aurum_btn_gold_pad_v</item>
+        <item name="android:paddingBottom">@dimen/aurum_btn_gold_pad_v</item>
+        <item name="android:paddingStart">@dimen/aurum_btn_gold_pad_h</item>
+        <item name="android:paddingEnd">@dimen/aurum_btn_gold_pad_h</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+    </style>
+
+    <style name="Aurum.Button.Danger" parent="Aurum.Button.Ghost">
+        <item name="android:background">@drawable/bg_btn_danger</item>
+        <item name="android:textColor">@color/text_danger_button</item>
+    </style>
+
+    <style name="Aurum.Button.PBtn" parent="Widget.AppCompat.Button">
+        <item name="android:background">@drawable/bg_pbtn</item>
+        <item name="android:textColor">@color/text_pbtn</item>
+        <item name="android:fontFamily">@font/font_body</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:minHeight">40dp</item>
+        <item name="android:paddingTop">10dp</item>
+        <item name="android:paddingBottom">10dp</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+    </style>
+
+    <style name="Aurum.Button.PinKey" parent="Widget.AppCompat.Button">
+        <item name="android:background">@drawable/bg_field</item>
+        <item name="android:textColor">@color/aurum_ink</item>
+        <item name="android:fontFamily">@font/font_body</item>
+        <item name="android:textSize">20sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:minWidth">54dp</item>
+        <item name="android:minHeight">54dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+    </style>
+
+    <!-- Segmented control button (seasons, presets): gold fill when selected. -->
+    <style name="Aurum.Button.Seg" parent="Widget.AppCompat.Button">
+        <item name="android:background">@drawable/bg_seg</item>
+        <item name="android:textColor">@color/aurum_ink_dim</item>
+        <item name="android:fontFamily">@font/font_body</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:minHeight">40dp</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+    </style>
+
+    <style name="Aurum.Text.SectionHeader">
+        <item name="android:textColor">@color/aurum_gold</item>
+        <item name="android:textSize">@dimen/aurum_type_section</item>
+        <item name="android:fontFamily">@font/font_body</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0.22</item>
+        <item name="android:textAllCaps">true</item>
+    </style>
+
+    <style name="Aurum.Text.ScreenTitle">
+        <item name="android:textColor">@color/aurum_gold2</item>
+        <item name="android:textSize">@dimen/aurum_title_text</item>
+        <item name="android:fontFamily">@font/font_display</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="Aurum.EditText" parent="Widget.AppCompat.EditText">
+        <item name="android:background">@drawable/bg_field</item>
+        <item name="android:textColor">@color/aurum_ink</item>
+        <item name="android:textColorHint">@color/aurum_ink_faint</item>
+        <item name="android:fontFamily">@font/font_body</item>
+        <item name="android:textSize">@dimen/aurum_field_text</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
+        <item name="android:minHeight">@dimen/aurum_field_height</item>
+    </style>
+
+    <style name="Aurum.Text.FieldLabel">
+        <item name="android:textColor">@color/aurum_gold</item>
+        <item name="android:textSize">@dimen/aurum_field_label_text</item>
+        <item name="android:fontFamily">@font/font_body</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0.08</item>
+        <item name="android:textAllCaps">true</item>
+    </style>
+</resources>

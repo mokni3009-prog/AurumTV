@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Profile card (prototype .prof-card): avatar + name + type badge, URL,
+     meta, status, actions (activate / edit / delete).
+     Focus: the card is one stop; → inside the card reaches the actions. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/profRoot"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_prof_card"
+    android:clickable="true"
+    android:focusable="true"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/profAva"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:background="@drawable/bg_ep_num"
+            android:fontFamily="@font/font_display"
+            android:gravity="center"
+            android:text="A"
+            android:textColor="@color/aurum_on_gold"
+            android:textSize="21sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/profName"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="@font/font_body"
+            android:maxLines="1"
+            android:textColor="@color/aurum_ink"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/profType"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_status_pill"
+        android:fontFamily="@font/font_body"
+        android:letterSpacing="0.08"
+        android:paddingStart="9dp"
+        android:paddingTop="3dp"
+        android:paddingEnd="9dp"
+        android:paddingBottom="3dp"
+        android:textAllCaps="true"
+        android:textColor="@color/aurum_gold"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/profUrl"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:ellipsize="end"
+        android:fontFamily="@font/font_body"
+        android:maxLines="1"
+        android:textColor="@color/aurum_ink_faint"
+        android:textSize="12.5sp" />
+
+    <TextView
+        android:id="@+id/profMeta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:fontFamily="@font/font_body"
+        android:textColor="@color/aurum_ink_dim"
+        android:textSize="13sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/profDot"
+            android:layout_width="9dp"
+            android:layout_height="9dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_dot"
+            android:tint="@color/aurum_toggle_off" />
+
+        <TextView
+            android:id="@+id/profStatus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:fontFamily="@font/font_body"
+            android:textColor="@color/aurum_ink_dim"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btnProfActivate"
+            style="@style/Aurum.Button.Ghost"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/prof_activate"
+            android:textSize="13.5sp" />
+
+        <Button
+            android:id="@+id/btnProfEdit"
+            style="@style/Aurum.Button.Ghost"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:text="@string/prof_edit"
+            android:textSize="13.5sp" />
+
+        <Button
+            android:id="@+id/btnProfDelete"
+            style="@style/Aurum.Button.Danger"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:text="@string/prof_delete"
+            android:textSize="13.5sp" />
+    </LinearLayout>
+</LinearLayout>

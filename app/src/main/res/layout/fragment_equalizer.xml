@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Equalizer screen: 10 bands (31 Hz – 16 kHz, ±15 dB) + presets.
+     Band rows are label + slider + value; the slider progress 0..30 maps
+     to −15..+15 dB (see EqualizerFragment). -->
+<ScrollView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/aurum_bg"
+    android:padding="22dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <!-- Prototype eq-head: title left, back button right. -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingBottom="12dp">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/eq_title"
+                android:textColor="@color/aurum_gold2"
+                android:textSize="30sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/eqBack"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_btn_ghost"
+                android:text="@string/eq_back"
+                android:textColor="@color/aurum_gold2"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/eqStatus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingBottom="12dp"
+            android:textColor="@color/aurum_ink_faint"
+            android:textSize="16sp"
+            android:visibility="gone" />
+
+        <!-- Prototype .tgl pill (56x30dp) for the master switch. -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingBottom="12dp">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/eq_enabled"
+                android:textColor="@color/aurum_ink"
+                android:textSize="14.5sp" />
+
+            <Switch
+                android:id="@+id/eqEnabled"
+                android:layout_width="56dp"
+                android:layout_height="30dp"
+                android:switchMinWidth="56dp"
+                android:thumb="@drawable/toggle_thumb_selector"
+                android:track="@drawable/toggle_track_selector" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/eqPresetFlat"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/bg_seg"
+                android:text="@string/eq_preset_flat"
+                android:textColor="@color/seg_button_text"
+                android:textSize="13.5sp" />
+
+            <Button
+                android:id="@+id/eqPresetMusic"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/bg_seg"
+                android:text="@string/eq_preset_music"
+                android:textColor="@color/seg_button_text"
+                android:textSize="13.5sp" />
+
+            <Button
+                android:id="@+id/eqPresetMovie"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/bg_seg"
+                android:text="@string/eq_preset_movie"
+                android:textColor="@color/seg_button_text"
+                android:textSize="13.5sp" />
+
+            <Button
+                android:id="@+id/eqPresetVoice"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/bg_seg"
+                android:text="@string/eq_preset_voice"
+                android:textColor="@color/seg_button_text"
+                android:textSize="13.5sp" />
+
+            <Button
+                android:id="@+id/eqPresetCustom"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/bg_seg"
+                android:text="@string/eq_preset_custom"
+                android:textColor="@color/seg_button_text"
+                android:textSize="13.5sp" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/eqReset"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_btn_ghost"
+            android:text="@string/eq_reset"
+            android:textColor="@color/aurum_gold2"
+            android:textSize="14sp" />
+
+        <!-- Band rows are generated by layout: label + SeekBar + value. -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:orientation="horizontal">
+            <TextView android:id="@+id/eqLabel0" android:layout_width="70dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:textColor="@color/aurum_ink" android:textSize="15sp" />
+            <SeekBar android:id="@+id/eqBand0" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:max="30" />
+            <TextView android:id="@+id/eqValue0" android:layout_width="70dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:gravity="end" android:textColor="@color/aurum_gold" android:textSize="15sp" />
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <TextView android:id="@+id/eqLabel1" android:layout_width="70dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:textColor="@color/aurum_ink" android:textSize="15sp" />
+            <SeekBar android:id="@+id/eqBand1" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:max="30" />
+            <TextView android:id="@+id/eqValue1" android:layout_width="70dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:gravity="end" android:textColor="@color/aurum_gold" android:textSize="15sp" />
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <TextView android:id="@+id/eqLabel2" android:layout_width="70dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:textColor="@color/aurum_ink" android:textSize="15sp" />
+            <SeekBar android:id="@+id/eqBand2" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:max="30" />
+            <TextView android:id="@+id/eqValue2" android:layout_width="70dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:gravity="end" android:textColor="@color/aurum_gold" android:textSize="15sp" />
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <TextView android:id="@+id/eqLabel3" android:layout_width="70dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:textColor="@color/aurum_ink" android:textSize="15sp" />
+            <SeekBar android:id="@+id/eqBand3" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:max="30" />
+            <TextView android:id="@+id/eqValue3" android:layout_width="70dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:gravity="end" android:textColor="@color/aurum_gold" android:textSize="15sp" />
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <TextView android:id="@+id/eqLabel4" android:layout_width="70dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:textColor="@color/aurum_ink" android:textSize="15sp" />
+            <SeekBar android:id="@+id/eqBand4" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:max="30" />
+            <TextView android:id="@+id/eqValue4" android:layout_width="70dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:gravity="end" android:textColor="@color/aurum_gold" android:textSize="15sp" />
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <TextView android:id="@+id/eqLabel5" android:layout_width="70dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:textColor="@color/aurum_ink" android:textSize="15sp" />
+            <SeekBar android:id="@+id/eqBand5" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:max="30" />
+            <TextView android:id="@+id/eqValue5" android:layout_width="70dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:gravity="end" android:textColor="@color/aurum_gold" android:textSize="15sp" />
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <TextView android:id="@+id/eqLabel6" android:layout_width="70dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:textColor="@color/aurum_ink" android:textSize="15sp" />
+            <SeekBar android:id="@+id/eqBand6" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:max="30" />
+            <TextView android:id="@+id/eqValue6" android:layout_width="70dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:gravity="end" android:textColor="@color/aurum_gold" android:textSize="15sp" />
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <TextView android:id="@+id/eqLabel7" android:layout_width="70dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:textColor="@color/aurum_ink" android:textSize="15sp" />
+            <SeekBar android:id="@+id/eqBand7" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:max="30" />
+            <TextView android:id="@+id/eqValue7" android:layout_width="70dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:gravity="end" android:textColor="@color/aurum_gold" android:textSize="15sp" />
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <TextView android:id="@+id/eqLabel8" android:layout_width="70dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:textColor="@color/aurum_ink" android:textSize="15sp" />
+            <SeekBar android:id="@+id/eqBand8" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:max="30" />
+            <TextView android:id="@+id/eqValue8" android:layout_width="70dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:gravity="end" android:textColor="@color/aurum_gold" android:textSize="15sp" />
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <TextView android:id="@+id/eqLabel9" android:layout_width="70dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:textColor="@color/aurum_ink" android:textSize="15sp" />
+            <SeekBar android:id="@+id/eqBand9" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:max="30" />
+            <TextView android:id="@+id/eqValue9" android:layout_width="70dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:gravity="end" android:textColor="@color/aurum_gold" android:textSize="15sp" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

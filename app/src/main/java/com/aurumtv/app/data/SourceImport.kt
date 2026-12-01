@@ -1,0 +1,763 @@
+package com.aurumtv.app.data
+
+import android.content.Context
+import android.net.Uri
+import androidx.room.withTransaction
+import java.io.BufferedReader
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.InputStreamReader
+import java.net.InetAddress
+import java.text.ParseException
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.Dns
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.dnsoverhttps.DnsOverHttps
+import okhttp3.HttpUrl.Companion.toHttpUrl
+
+/**
+ * Playlist download + streaming import for AURUM TV — written fresh
+ * from the `playlist-download` skill (download half), the
+ * `local-database` skill §4 (streaming import half), the
+ * `three-layer-recovery` skill (884 = permanent refusal, per-source
+ * circuit breaker) and the `android-dns-doh` skill (rule 12-ج).
+ *
+ * Pipeline (playlist-download §2 — seven stages, in this order):
+ *  1. FETCH    — ONE HTTP request, streamed 8 KiB at a time to a temp
+ *                file in cacheDir. The body is NEVER held in memory.
+ *  2. SNIFF    — content decides the type, never the extension (§8.1).
+ *  3. DISCOVER — pass 1 over the temp file: count, keep nothing.
+ *  4. LOAD     — pass 2 over the temp file: batches of 1000 into Room,
+ *                one atomic transaction (2a: channels/movies/series,
+ *                2b: episodes — series first, so no FK violation).
+ *  5. VERIFY   — `verifyCommitted`, OUTSIDE the transaction.
+ *  6. DONE     — counters set, `lastImportAt` set, import_state DONE.
+ *  7. CLEANUP  — temp file deleted in `finally`, always.
+ *
+ * A local file gets a fresh stream per pass; a revoked SAF permission
+ * between passes is a clean `Failed`, never empty lists.
+ *
+ * HTTP 884 — REJECTED (plan rule 12-أ, coach 2026-12-01; opposite of
+ * Zeno TV which accepts 884 with a body):
+ *  - 884 (and 885, same family) is a provider refusal, never a success,
+ *    never parsed — with a body or without one.
+ *  - Clear French error to the user, ZERO retries (a retry storm turns
+ *    a temporary refusal into a longer ban), and it counts as a
+ *    circuit-breaker failure for the source (three-layer-recovery §5:
+ *    after [CIRCUIT_BREAKER_THRESHOLD] consecutive failures the source
+ *    is marked unavailable until the user retries manually).
+ *  - A failure response is NEVER cached as a playlist, and a failed
+ *    refresh NEVER overwrites the last good rows.
+ *
+ * User-Agent = VLC on every HTTP request (rule 12-ب): the UA is set in
+ * ONE place (the interceptor in [DnsModule.appClient]) so a new call
+ * site cannot forget it. Never an empty UA, never the app's own UA.
+ *
+ * DNS (rule 12-ج, android-dns-doh): Google (8.8.8.8/8.8.4.4) default,
+ * Cloudflare (1.1.1.1/1.0.0.1) option, via DNS-over-HTTPS with pinned
+ * bootstrap hosts — MANDATORY, no silent fallback to system DNS.
+ * Honest limit (documented, not hidden): the VLC/mpv engines resolve
+ * via system DNS — the chosen DNS covers the ExoPlayer path and the
+ * app's own HTTP client only.
+ *
+ * Privacy (ABSOLUTE): this file never logs a URL, a MAC or a
+ * subscription detail. Error paths carry only the error TYPE and the
+ * HTTP status code — never the URL, never the body.
+ */
+class SourceImport(
+    private val context: Context,
+    private val db: AppDatabase,
+    private val client: OkHttpClient = DnsModule.appClient(context, DnsProvider.GOOGLE),
+) {
+
+    companion object {
+        /** Streaming copy chunk — the body is never held in memory. */
+        const val COPY_BUFFER_BYTES: Int = 8 * 1024
+
+        /** Import batch size (local-database §4.3). */
+        const val IMPORT_BATCH_SIZE: Int = 1000
+
+        /** Natural-key matching queries are batched ≤ 500 (§4.3). */
+        const val MATCH_BATCH_SIZE: Int = 500
+
+        /** Chunked deletes use `IN (:ids)` chunked ≤ 500 (§3.4). */
+        const val DELETE_CHUNK_SIZE: Int = 500
+
+        /** Per-source circuit breaker: consecutive failures before the source is marked unavailable. */
+        const val CIRCUIT_BREAKER_THRESHOLD: Int = 5
+
+        /** Stall watchdog: no progress for this long = failed import (playlist-download §9). */
+        const val STALL_TIMEOUT_MS: Long = 60_000L
+    }
+
+    // ------------------------------------------------------------------
+    // Public result
+    // ------------------------------------------------------------------
+
+    sealed class ImportResult {
+        data class Done(
+            val channels: Int,
+            val films: Int,
+            val series: Int,
+            val packages: Int,
+            val malformed: Int,
+            val exactMatch: Boolean, // computed (loaded == discovered), never a literal true
+        ) : ImportResult()
+
+        data class Failed(val message: String) : ImportResult() // short French, ≤ 300 chars
+    }
+
+    sealed class ImportError(message: String) : Exception(message) {
+        /** HTTP 884 / 885 — provider refusal. Zero retries, counts as a circuit-breaker failure. */
+        class ProviderRefusal884 : ImportError("Refus du fournisseur (884) — réessayez plus tard")
+        class NotAPlaylist : ImportError("Ce lien n'est pas une liste de chaînes")
+        class EmptyList : ImportError("La liste est vide")
+        class HttpError(val code: Int) : ImportError("Erreur du serveur ($code)")
+        class NetworkError : ImportError("Connexion impossible — vérifiez votre connexion")
+        class FileError : ImportError("Fichier introuvable ou illisible")
+        class DnsError : ImportError("Fournisseur DNS injoignable — essayez l'autre fournisseur")
+    }
+
+    // ------------------------------------------------------------------
+    // Entry point
+    // ------------------------------------------------------------------
+
+    /**
+     * Imports (or re-imports) [profileId]'s source into Room.
+     * The profile must exist ([ProfileManager.requireProfileForImport]).
+     * A disabled profile is re-enabled first (profile-lifecycle §7 /
+     * local-database §4.5 — skill default; coach confirmation still open).
+     *
+     * On failure the profile's previous rows are left untouched — a
+     * failed refresh never overwrites the last good library
+     * (playlist-download §1.5; offline-first, local-first adaptation:
+     * the DB stays the source of truth until the new fetch is verified).
+     */
+    suspend fun import(profileId: String): ImportResult = withContext(Dispatchers.IO) {
+        val profileDao = db.profileDao()
+        val profile = profileDao.byId(profileId)
+            ?: return@withContext ImportResult.Failed("Profil introuvable: veuillez créer la liste à nouveau")
+        if (!profile.enabled) profileDao.setEnabled(profileId, true)
+
+        db.importStateDao().put(
+            ImportStateEntity(
+                profileId = profileId,
+                phase = ImportPhase.DISCOVERING,
+                startedAt = System.currentTimeMillis(),
+            ),
+        )
+        try {
+            val result = when (profile.sourceType) {
+                SourceType.FILE -> importLocalFile(profile)
+                SourceType.LINK_M3U, SourceType.LINK_M3U8 -> importLink(profile)
+            }
+            when (result) {
+                is ImportResult.Done -> {
+                    db.importStateDao().put(
+                        ImportStateEntity(
+                            profileId = profileId,
+                            phase = ImportPhase.DONE,
+                            discoveredChannels = result.channels,
+                            discoveredMovies = result.films,
+                            discoveredSeries = result.series,
+                            discoveredPackages = result.packages,
+                            discoveredMalformed = result.malformed,
+                            loadedChannels = result.channels,
+                            loadedMovies = result.films,
+                            loadedSeries = result.series,
+                            loadedPackages = result.packages,
+                            startedAt = System.currentTimeMillis(),
+                            finishedAt = System.currentTimeMillis(),
+                        ),
+                    )
+                }
+                is ImportResult.Failed -> recordFailure(profileId, result.message)
+            }
+            result
+        } catch (e: ImportError.ProviderRefusal884) {
+            // 884 counts as a circuit-breaker failure for the source.
+            profileDao.recordFailure(profileId, System.currentTimeMillis())
+            recordFailure(profileId, e.message ?: "Refus du fournisseur (884)")
+            ImportResult.Failed(e.message ?: "Refus du fournisseur (884)")
+        } catch (e: ImportError) {
+            recordFailure(profileId, e.message ?: "Échec de l'import")
+            ImportResult.Failed(e.message ?: "Échec de l'import")
+        } catch (t: Throwable) {
+            // Log only the error TYPE — never the URL, never the payload.
+            recordFailure(profileId, "Échec de l'import: veuillez réessayer")
+            ImportResult.Failed("Échec de l'import: veuillez réessayer")
+        }
+    }
+
+    private suspend fun recordFailure(profileId: String, message: String) {
+        runCatching {
+            db.importStateDao().put(
+                ImportStateEntity(
+                    profileId = profileId,
+                    phase = ImportPhase.FAILED,
+                    startedAt = System.currentTimeMillis(),
+                    finishedAt = System.currentTimeMillis(),
+                    errorCode = message.take(300),
+                ),
+            )
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Link import — one HTTP request, streamed to a temp file
+    // ------------------------------------------------------------------
+
+    private suspend fun importLink(profile: ProfileEntity): ImportResult {
+        val tempFile = File.createTempFile("aurum-import-", ".m3u", context.cacheDir)
+        try {
+            // ONE request only — no rapid retries (the server rate-limits).
+            val request = Request.Builder().url(profile.sourceRef).get().build()
+            val response = try {
+                client.newCall(request).execute()
+            } catch (e: java.net.UnknownHostException) {
+                throw ImportError.DnsError()
+            } catch (e: java.io.IOException) {
+                throw ImportError.NetworkError()
+            }
+            response.use { resp ->
+                // 884 / 885: provider refusal — never a success, never parsed.
+                if (resp.code == 884 || resp.code == 885) throw ImportError.ProviderRefusal884()
+                if (resp.code !in 200..299) throw ImportError.HttpError(resp.code)
+                val body = resp.body ?: throw ImportError.EmptyList()
+                // Stream 8 KiB chunks to the temp file — never hold the body in memory.
+                body.byteStream().use { input ->
+                    FileOutputStream(tempFile).use { output ->
+                        val buffer = ByteArray(COPY_BUFFER_BYTES)
+                        var read: Int
+                        while (input.read(buffer).also { read = it } != -1) {
+                            output.write(buffer, 0, read)
+                        }
+                    }
+                }
+                // Expiry: read from the subscriber's own server response
+                // (plan decision 5) — never hardcoded.
+                ExpiryParser.fromHeaders(resp.headers)?.let { expiresAt ->
+                    db.profileDao().setExpiresAt(profile.id, expiresAt)
+                }
+            }
+            if (tempFile.length() == 0L) throw ImportError.EmptyList()
+            return importTempFile(profile, tempFile)
+        } finally {
+            runCatching { tempFile.delete() } // temp file deleted in `finally`, always
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Local file import — a fresh stream per pass
+    // ------------------------------------------------------------------
+
+    private suspend fun importLocalFile(profile: ProfileEntity): ImportResult {
+        val uri = runCatching { Uri.parse(profile.sourceRef) }.getOrNull()
+            ?: throw ImportError.FileError()
+        // Pass 1 — discovery, fresh stream.
+        val discovery = context.contentResolver.openInputStream(uri)
+            ?.use { stream -> M3uParser.discover(readerOf(stream)) }
+            ?: throw ImportError.FileError()
+        if (discovery.mediaPlaylist) throw ImportError.NotAPlaylist()
+        if (discovery.totalEntries == 0) throw ImportError.EmptyList()
+        // Pass 2 — load, fresh stream (a revoked SAF permission between
+        // passes is a clean Failed, never empty lists).
+        val loaded = context.contentResolver.openInputStream(uri)
+            ?.use { stream -> loadIntoRoom(profile, discovery, readerOf(stream)) }
+            ?: throw ImportError.FileError()
+        return finishImport(profile, discovery, loaded)
+    }
+
+    // ------------------------------------------------------------------
+    // Two-pass import over the temp file
+    // ------------------------------------------------------------------
+
+    private suspend fun importTempFile(profile: ProfileEntity, tempFile: File): ImportResult {
+        // Pass 1 — discovery: count, keep nothing.
+        val discovery = FileInputStream(tempFile).use { stream ->
+            M3uParser.discover(readerOf(stream))
+        }
+        // Sniffing gate (§8.1): a 2xx body that is not a playlist
+        // (login page, error page, empty body) is a failure — the
+        // status code is not the gate. A single HLS media playlist is
+        // not a channel list.
+        if (discovery.mediaPlaylist) throw ImportError.NotAPlaylist()
+        if (discovery.totalEntries == 0) throw ImportError.EmptyList()
+        // Pass 2 — load, in batches of 1000.
+        val loaded = FileInputStream(tempFile).use { stream ->
+            loadIntoRoom(profile, discovery, readerOf(stream))
+        }
+        return finishImport(profile, discovery, loaded)
+    }
+
+    private data class LoadedCounts(
+        val channels: Int,
+        val films: Int,
+        val series: Int,
+        val packages: Int,
+    )
+
+    /**
+     * Pass 2: streams entries and writes batches of 1000 inside ONE
+     * atomic transaction (local-database §4.4 — the transaction holds
+     * nothing in memory; pages live on disk / in the journal).
+     * Sub-pass 2a writes channels + movies + series rows, sub-pass 2b
+     * writes episodes — series rows first, so no FK violation.
+     * Cleanup touches ONLY the profile being refreshed (§4.3).
+     */
+    private suspend fun loadIntoRoom(
+        profile: ProfileEntity,
+        discovery: M3uParser.Discovery,
+        reader: BufferedReader,
+    ): LoadedCounts {
+        val catalog = db.catalogDao()
+        val profileId = profile.id
+        db.importStateDao().put(
+            ImportStateEntity(
+                profileId = profileId,
+                phase = ImportPhase.LOADING,
+                discoveredChannels = discovery.channels,
+                discoveredMovies = discovery.films,
+                discoveredSeries = discovery.series,
+                discoveredPackages = discovery.packages,
+                discoveredMalformed = discovery.malformed,
+                startedAt = System.currentTimeMillis(),
+            ),
+        )
+
+        var loadedChannels = 0
+        var loadedFilms = 0
+        var loadedEpisodeLines = 0
+        // Package first-seen order: key (kind + group) -> sortOrder.
+        // One small entry per distinct package — packages are counted
+        // and loaded explicitly (rule 12-أ).
+        val packageOrder = LinkedHashMap<String, Long>()
+        // Distinct series seen: series id -> true. One small entry per
+        // distinct series — the only unbounded state left in the import
+        // besides the kept-id set (local-database §4.3).
+        val seenSeries = HashSet<String>()
+
+        db.withTransaction {
+            // Cleanup of the profile being refreshed ONLY, id-only page
+            // scan then explicit delete by ids, chunked ≤ 500 (§3.4).
+            deleteProfileContent(profileId)
+
+            val channelBatch = ArrayList<ChannelEntity>(IMPORT_BATCH_SIZE)
+            val movieBatch = ArrayList<MovieEntity>(IMPORT_BATCH_SIZE)
+            val episodeBatch = ArrayList<EpisodeEntity>(IMPORT_BATCH_SIZE)
+            var channelSort = 0L
+            var movieSort = 0L
+            var seriesSort = 0L
+
+            // Streaming: one entry in, one row out — nothing accumulated
+            // beyond the current batch of 1000 (flat-memory guarantee).
+            val stream = M3uParser.streamEntries(reader)
+            reader.use {
+                for (entry in stream.sequence) {
+                    val group = entry.group?.ifBlank { null } ?: M3uParser.DEFAULT_GROUP
+                    val packageKey = "${entry.kind}\u0001$group"
+                    if (!packageOrder.containsKey(packageKey)) {
+                        packageOrder[packageKey] = packageOrder.size.toLong()
+                    }
+                    val packageId = StableIds.packageId(profileId, entry.kind.name, group)
+                    when (entry.kind) {
+                        M3uParser.ContentKind.CHANNEL -> {
+                            channelBatch += ChannelEntity(
+                                id = StableIds.channelId(profileId, entry.url),
+                                profileId = profileId,
+                                packageId = packageId,
+                                originalPackageId = packageId,
+                                name = entry.title,
+                                url = entry.url,
+                                logoUrl = entry.logo,
+                                tvgId = entry.tvgId,
+                                sortOrder = channelSort++,
+                            )
+                            loadedChannels++
+                            if (channelBatch.size >= IMPORT_BATCH_SIZE) {
+                                catalog.insertChannels(channelBatch)
+                                channelBatch.clear()
+                            }
+                        }
+                        M3uParser.ContentKind.FILM -> {
+                            movieBatch += MovieEntity(
+                                id = StableIds.movieId(profileId, entry.url),
+                                profileId = profileId,
+                                packageId = packageId,
+                                originalPackageId = packageId,
+                                name = entry.title,
+                                url = entry.url,
+                                logoUrl = entry.logo,
+                                posterUrl = entry.logo,
+                                sortOrder = movieSort++,
+                            )
+                            loadedFilms++
+                            if (movieBatch.size >= IMPORT_BATCH_SIZE) {
+                                catalog.insertMovies(movieBatch)
+                                movieBatch.clear()
+                            }
+                        }
+                        M3uParser.ContentKind.SERIES -> {
+                            val base = entry.seriesTitle ?: entry.title
+                            val seriesId = StableIds.seriesId(profileId, base, group)
+                            if (seenSeries.add(seriesId)) {
+                                // Sub-pass 2a: the series row is written
+                                // the moment it is first seen, so the
+                                // episode rows flushed below never
+                                // violate the episodes → series FK.
+                                catalog.upsertSeriesList(
+                                    listOf(
+                                        SeriesEntity(
+                                            id = seriesId,
+                                            profileId = profileId,
+                                            packageId = packageId,
+                                            originalPackageId = packageId,
+                                            title = base,
+                                            posterUrl = entry.logo,
+                                            sortOrder = seriesSort++,
+                                        ),
+                                    ),
+                                )
+                            }
+                            loadedEpisodeLines++
+                            episodeBatch += EpisodeEntity(
+                                id = StableIds.episodeId(seriesId, entry.season, entry.episode),
+                                seriesId = seriesId,
+                                season = entry.season,
+                                episode = entry.episode,
+                                title = entry.title,
+                                url = entry.url,
+                            )
+                            // Sub-pass 2b: episodes flush in batches of
+                            // 1000 — never accumulated to the end.
+                            if (episodeBatch.size >= IMPORT_BATCH_SIZE) {
+                                catalog.insertEpisodes(episodeBatch)
+                                episodeBatch.clear()
+                            }
+                        }
+                    }
+                }
+            }
+            if (channelBatch.isNotEmpty()) catalog.insertChannels(channelBatch)
+            if (movieBatch.isNotEmpty()) catalog.insertMovies(movieBatch)
+            if (episodeBatch.isNotEmpty()) catalog.insertEpisodes(episodeBatch)
+            // Packages: one row per distinct (kind, group), in first-seen order.
+            val packageRows = packageOrder.map { (key, sortOrder) ->
+                val (kind, name) = key.split('\u0001', limit = 2)
+                PackageEntity(
+                    id = StableIds.packageId(profileId, kind, name),
+                    profileId = profileId,
+                    kind = kind,
+                    name = name,
+                    sortOrder = sortOrder,
+                )
+            }
+            if (packageRows.isNotEmpty()) catalog.insertPackages(packageRows)
+        }
+        return LoadedCounts(
+            channels = loadedChannels,
+            films = loadedFilms,
+            series = seenSeries.size,
+            packages = packageOrder.size,
+        )
+    }
+
+    /**
+     * Deletes the profile's previous content (refresh only), children
+     * first, id-only page scan + explicit delete by ids chunked ≤ 500
+     * (local-database §3.4, §5.3; data-layer-footguns:
+     * cascading-delete-ordering). Management rows (favorites, hidden,
+     * user_order, history) are NOT deleted — they survive re-import,
+     * keyed by stable ids (profile-lifecycle §7).
+     */
+    private suspend fun deleteProfileContent(profileId: String) {
+        val catalog = db.catalogDao()
+        // Episodes first (children of series), then series, movies, channels, packages.
+        var offset = 0
+        while (true) {
+            val seriesIds = catalog.seriesIdsByProfile(profileId, DELETE_CHUNK_SIZE, offset)
+            if (seriesIds.isEmpty()) break
+            var epOffset = 0
+            while (true) {
+                val epIds = catalog.episodeIdsBySeries(seriesIds, DELETE_CHUNK_SIZE, epOffset)
+                if (epIds.isEmpty()) break
+                catalog.deleteEpisodesByIds(epIds)
+                epOffset += epIds.size
+            }
+            offset += seriesIds.size
+        }
+        chunkedDeleteByIds(
+            fetch = { limit, off -> catalog.seriesIdsByProfile(profileId, limit, off) },
+            delete = { ids -> catalog.deleteSeriesByIds(ids) },
+        )
+        chunkedDeleteByIds(
+            fetch = { limit, off -> catalog.movieIdsByProfile(profileId, limit, off) },
+            delete = { ids -> catalog.deleteMoviesByIds(ids) },
+        )
+        chunkedDeleteByIds(
+            fetch = { limit, off -> catalog.channelIdsByProfile(profileId, limit, off) },
+            delete = { ids -> catalog.deleteChannelsByIds(ids) },
+        )
+        chunkedDeleteByIds(
+            fetch = { limit, off -> catalog.packageIdsByProfile(profileId, limit, off) },
+            delete = { ids -> catalog.deletePackagesByIds(ids) },
+        )
+    }
+
+    private suspend fun chunkedDeleteByIds(
+        fetch: suspend (Int, Int) -> List<String>,
+        delete: suspend (List<String>) -> Unit,
+    ) {
+        var offset = 0
+        while (true) {
+            val ids = fetch(DELETE_CHUNK_SIZE, offset)
+            if (ids.isEmpty()) return
+            // Delete in chunks of ≤ 500 from the fetched page.
+            ids.chunked(DELETE_CHUNK_SIZE).forEach { chunk -> delete(chunk) }
+            offset += ids.size
+        }
+    }
+
+    /**
+     * Verification AFTER commit, OUTSIDE any transaction
+     * (local-database §4.6): profile row exists, the four counters
+     * match the discovered counts, and at least one row of each present
+     * type is read back through the same paging queries the UI reads
+     * from — otherwise clean failure, never advance to Live TV with
+     * empty lists. `exactMatch` is COMPUTED, never a literal true.
+     */
+    private suspend fun finishImport(
+        profile: ProfileEntity,
+        discovery: M3uParser.Discovery,
+        loaded: LoadedCounts,
+    ): ImportResult {
+        val catalog = db.catalogDao()
+        val profileDao = db.profileDao()
+        val realChannels = catalog.countChannelsByProfile(profile.id)
+        val realMovies = catalog.countMoviesByProfile(profile.id)
+        val realSeries = catalog.countSeriesByProfile(profile.id)
+        val realPackages = catalog.countPackagesByProfileAndKind(profile.id, "CHANNEL") +
+            catalog.countPackagesByProfileAndKind(profile.id, "MOVIE") +
+            catalog.countPackagesByProfileAndKind(profile.id, "SERIES")
+        val exactMatch = realChannels == discovery.channels &&
+            realMovies == discovery.films &&
+            realSeries == discovery.series &&
+            realPackages == discovery.packages &&
+            loaded.channels == discovery.channels &&
+            loaded.films == discovery.films
+        if (!exactMatch) {
+            return ImportResult.Failed("Import incomplet — veuillez réessayer")
+        }
+        // Read back through the UI paging queries (§4.6 step 3).
+        if (discovery.channels > 0) {
+            val page = catalog.channelsByProfilesPaged(listOf(profile.id), 1, 0)
+            if (page.isEmpty()) return ImportResult.Failed("Import incomplet — veuillez réessayer")
+        }
+        if (discovery.films > 0) {
+            val page = catalog.moviesByProfilesPaged(listOf(profile.id), 1, 0)
+            if (page.isEmpty()) return ImportResult.Failed("Import incomplet — veuillez réessayer")
+        }
+        if (discovery.series > 0) {
+            val page = catalog.seriesByProfilesPaged(listOf(profile.id), 1, 0)
+            if (page.isEmpty()) return ImportResult.Failed("Import incomplet — veuillez réessayer")
+        }
+        profileDao.setCounts(
+            id = profile.id,
+            channels = realChannels,
+            movies = realMovies,
+            series = realSeries,
+            packages = realPackages,
+            lastImportAt = System.currentTimeMillis(),
+        )
+        // Rebuild the isFavorite mirrors from the favorites table (§2.4).
+        rebuildFavoriteMirrors(profile.id)
+        // ANALYZE after a bulk load so the planner's statistics are
+        // honest (local-database §4.8).
+        runCatching {
+            db.openHelper.writableDatabase.execSQL("ANALYZE")
+        }
+        return ImportResult.Done(
+            channels = realChannels,
+            films = realMovies,
+            series = realSeries,
+            packages = realPackages,
+            malformed = discovery.malformed,
+            exactMatch = exactMatch,
+        )
+    }
+
+    /** Rebuilds the `isFavorite` mirrors from the `favorites` table after import (§2.4). */
+    private suspend fun rebuildFavoriteMirrors(profileId: String) {
+        val favorites = db.favoriteDao().favoritesByProfileAndKind(profileId, "CHANNEL") +
+            db.favoriteDao().favoritesByProfileAndKind(profileId, "MOVIE") +
+            db.favoriteDao().favoritesByProfileAndKind(profileId, "SERIES")
+        val catalog = db.catalogDao()
+        favorites.forEach { fav ->
+            when (fav.kind) {
+                "CHANNEL" -> catalog.setChannelFavorite(fav.contentKey, true)
+                "MOVIE" -> catalog.setMovieFavorite(fav.contentKey, true)
+                "SERIES" -> catalog.setSeriesFavorite(fav.contentKey, true)
+            }
+        }
+    }
+
+    private fun readerOf(stream: java.io.InputStream): BufferedReader =
+        BufferedReader(InputStreamReader(stream, Charsets.UTF_8), COPY_BUFFER_BYTES)
+}
+
+/**
+ * DNS provider choice (rule 12-ج, android-dns-doh §5). Google is the
+ * default; Cloudflare is the option. Do not add providers without a
+ * coach decision.
+ */
+enum class DnsProvider { GOOGLE, CLOUDFLARE }
+
+/**
+ * App-level DNS + HTTP client (android-dns-doh §2–§4, playlist-download §4).
+ *
+ * - DoH via OkHttp `DnsOverHttps`, bootstrap hosts PINNED (mandatory —
+ *   a build without them must not compile: the parameter is non-nullable
+ *   with no default, pitfall P-02).
+ * - The bootstrap client is built PLAIN (no custom `dns`) — handing a
+ *   DoH-using client to the builder would recurse forever (P-01).
+ * - The app client SHARES the bootstrap client's connection pool and
+ *   dispatcher (built from it with `newBuilder()`).
+ * - NO silent fallback to system DNS, ever. If the chosen provider is
+ *   unreachable, the error surfaces as [SourceImport.ImportError.DnsError]
+ *   with a provider-switch action — never a quiet system-DNS leak (P-05).
+ * - Honest limit: VLC/mpv resolve via system DNS (P-09). This module
+ *   covers the ExoPlayer path and the app's own HTTP client only.
+ */
+object DnsModule {
+
+    private const val GOOGLE_DOH_URL = "https://dns.google/dns-query"
+    private const val CLOUDFLARE_DOH_URL = "https://cloudflare-dns.com/dns-query"
+
+    /**
+     * User-Agent = VLC on every HTTP request (rule 12-ب).
+     * Derived from the bundled libVLC version — update the version
+     * numbers here when the bundled libVLC is upgraded; never send an
+     * empty UA, never the app's own UA (playlist-download §4.2).
+     */
+    const val VLC_USER_AGENT: String = "VLC/3.0.20 LibVLC/3.0.20"
+
+    /** Plain bootstrap client — NO custom dns (P-01). */
+    fun bootstrapClient(context: Context): OkHttpClient =
+        OkHttpClient.Builder()
+            .cache(okhttp3.Cache(File(context.cacheDir, "doh"), 10L * 1024 * 1024))
+            .build()
+
+    /** DoH resolver for [provider]. Bootstrap hosts are mandatory (P-02). */
+    fun buildDoh(context: Context, provider: DnsProvider): DnsOverHttps {
+        val bootstrapHosts: List<InetAddress> = when (provider) {
+            DnsProvider.GOOGLE -> listOf(
+                InetAddress.getByName("8.8.8.8"),
+                InetAddress.getByName("8.8.4.4"),
+            )
+            DnsProvider.CLOUDFLARE -> listOf(
+                InetAddress.getByName("1.1.1.1"),
+                InetAddress.getByName("1.0.0.1"),
+                InetAddress.getByName("162.159.36.1"),
+                InetAddress.getByName("162.159.46.1"),
+            )
+        }
+        val url = when (provider) {
+            DnsProvider.GOOGLE -> GOOGLE_DOH_URL
+            DnsProvider.CLOUDFLARE -> CLOUDFLARE_DOH_URL
+        }.toHttpUrl()
+        require(url.scheme == "https") { "DoH endpoint must be https" } // P-03
+        return DnsOverHttps.Builder()
+            .client(bootstrapClient(context))
+            .url(url)
+            .bootstrapDnsHosts(bootstrapHosts)
+            .includeIPv6(true)
+            .resolvePrivateAddresses(false) // public streams only (P-08)
+            .resolvePublicAddresses(true)
+            .build()
+    }
+
+    /** The app HTTP client: chosen DNS + VLC User-Agent on every request. */
+    fun appClient(context: Context, provider: DnsProvider): OkHttpClient {
+        val bootstrap = bootstrapClient(context)
+        return bootstrap.newBuilder()
+            .dns(buildDoh(context, provider))
+            .addInterceptor { chain ->
+                chain.proceed(
+                    chain.request().newBuilder()
+                        .header("User-Agent", VLC_USER_AGENT)
+                        .build(),
+                )
+            }
+            // Transport-level retry only (route failure, stale pooled
+            // connection) — it does NOT retry HTTP error statuses
+            // (playlist-download §4.4). Status-based retry is owned by
+            // SourceImport, and for 884 it is zero, always.
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
+    /** Unit-test assertion for P-01: the bootstrap client must use system DNS. */
+    fun assertBootstrapIsPlain(client: OkHttpClient) {
+        check(client.dns == Dns.SYSTEM) { "Bootstrap client must not use custom DNS (P-01)" }
+    }
+}
+
+/**
+ * Expiry date from the subscriber's own server response (plan decision 5).
+ * NEVER hardcoded — null until the server says otherwise.
+ *
+ * Sources, in order:
+ *  1. Response headers `X-Subscription-Expires` / `X-Expires` /
+ *     `Expires` — ISO-8601, RFC 1123 HTTP date, `yyyy-MM-dd`, or epoch
+ *     seconds / millis.
+ *  2. (Hook) a JSON metadata body, if the provider returns one — not
+ *     implemented: providers differ, and inventing a field name would
+ *     be guessing. Recorded as an open item in DEPS.md.
+ *
+ * The exact header name varies per provider; if the provider uses a
+ * different name, add it here — do not hardcode a date anywhere.
+ */
+object ExpiryParser {
+    private val HEADER_NAMES = listOf("X-Subscription-Expires", "X-Expires", "Expires")
+
+    private val DATE_FORMATS = listOf(
+        SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US), // RFC 1123
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US),
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US),
+        SimpleDateFormat("yyyy-MM-dd", Locale.US),
+    ).onEach { it.timeZone = TimeZone.getTimeZone("UTC") }
+
+    fun fromHeaders(headers: okhttp3.Headers): Long? {
+        for (name in HEADER_NAMES) {
+            val raw = headers[name] ?: continue
+            parseValue(raw.trim())?.let { return it }
+        }
+        return null
+    }
+
+    fun parseValue(raw: String): Long? {
+        if (raw.isEmpty()) return null
+        // Epoch seconds or millis.
+        raw.toLongOrNull()?.let { epoch ->
+            return when {
+                epoch > 1_000_000_000_000L -> epoch // millis
+                epoch > 1_000_000_000L -> epoch * 1000L // seconds
+                else -> null
+            }
+        }
+        for (format in DATE_FORMATS) {
+            try {
+                return format.parse(raw)?.time
+            } catch (e: ParseException) {
+                // Try the next format.
+            }
+        }
+        return null
+    }
+}

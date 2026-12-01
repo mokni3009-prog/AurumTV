@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generic list row: packages / channels / movie & series names
+     (prototype .list-item). Rows are names only: dot + marquee name +
+     optional lock / favourite star. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rowRoot"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_list_item"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center_vertical"
+    android:minHeight="40dp"
+    android:orientation="horizontal"
+    android:paddingTop="10dp"
+    android:paddingBottom="10dp"
+    android:paddingStart="12dp"
+    android:paddingEnd="12dp">
+
+    <ImageView
+        android:id="@+id/rowDot"
+        android:layout_width="8dp"
+        android:layout_height="8dp"
+        android:contentDescription="@null"
+        android:duplicateParentState="true"
+        android:src="@drawable/ic_dot"
+        android:tint="@color/dot_tint" />
+
+    <com.aurumtv.app.ui.MarqueeTextView
+        android:id="@+id/rowName"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:layout_weight="1"
+        android:duplicateParentState="true"
+        android:ellipsize="marquee"
+        android:fontFamily="@font/font_body"
+        android:marqueeRepeatLimit="marquee_forever"
+        android:singleLine="true"
+        android:textColor="@color/text_list_item"
+        android:textSize="15sp" />
+
+    <ImageView
+        android:id="@+id/rowLock"
+        android:layout_width="13dp"
+        android:layout_height="13dp"
+        android:layout_marginStart="8dp"
+        android:contentDescription="@string/pin_title"
+        android:duplicateParentState="true"
+        android:src="@drawable/ic_lock"
+        android:tint="@color/lock_tint"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/rowStar"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:duplicateParentState="true"
+        android:fontFamily="@font/font_body"
+        android:gravity="center"
+        android:text="☆"
+        android:textColor="@color/aurum_ink_faint"
+        android:textSize="17sp"
+        android:visibility="gone" />
+</LinearLayout>
