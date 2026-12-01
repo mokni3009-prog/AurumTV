@@ -3,9 +3,9 @@
 // mpv: midasvo AAR (owner-approved 2026-12-01); MpvEngine is real.
 plugins {
     id("com.android.application")
-    // NOTE (AGP 9.0+): 'org.jetbrains.kotlin.android' is built into AGP now —
-    // applying it throws InvalidPluginException (CI run 46761270447).
-    id("org.jetbrains.kotlin.kapt")
+    // NOTE (AGP 9.0+): kapt is incompatible with built-in Kotlin support —
+    // Room uses KSP instead (see root build file).
+    id("com.google.devtools.ksp")
 }
 
 android {
@@ -76,7 +76,7 @@ dependencies {
     implementation("io.github.midasvo:libmpv:1.4.0")
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
-    kapt("androidx.room:room-compiler:2.8.5")
+    ksp("androidx.room:room-compiler:2.8.5")
     implementation("com.squareup.okhttp3:okhttp:5.4.0")
     implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:5.4.0")
     implementation("io.coil-kt:coil:2.7.0")
