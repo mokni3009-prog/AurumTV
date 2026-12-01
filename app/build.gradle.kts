@@ -52,6 +52,16 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // NOTE: libVLC and libmpv BOTH ship libc++_shared.so per ABI — the APK
+    // merge refuses the duplicate (CI run 46766572682). libc++_shared is the
+    // NDK C++ STL, ABI-stable across NDK versions, so picking the first copy
+    // is the standard, safe resolution.
+    packaging {
+        jniLibs {
+            pickFirsts += "lib/**/libc++_shared.so"
+        }
+    }
+
     buildFeatures {
         viewBinding = true
     }
