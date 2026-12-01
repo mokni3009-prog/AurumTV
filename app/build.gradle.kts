@@ -3,7 +3,8 @@
 // mpv: midasvo AAR (owner-approved 2026-12-01); MpvEngine is real.
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    // NOTE (AGP 9.0+): 'org.jetbrains.kotlin.android' is built into AGP now —
+    // applying it throws InvalidPluginException (CI run 46761270447).
     id("org.jetbrains.kotlin.kapt")
 }
 
