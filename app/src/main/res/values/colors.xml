@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AURUM TV identity — EXACT prototype :root values (index.html:24-41).
+         Navy #020f2f · gold #ffc94d -> cyan #3fe3ff · 4-stop gradient
+         #ffc94d -> #ffe9a8 -> #7ef0d4 -> #3fe3ff. -->
+    <color name="aurum_bg">#020f2f</color>
+    <color name="aurum_navy">#020f2f</color>
+    <color name="aurum_navy2">#071026</color>
+    <color name="aurum_navy3">#0a1730</color>
+    <color name="aurum_panel">#0a1730</color>
+    <color name="aurum_panel2">#0e1e3d</color>
+    <color name="aurum_field">#060f24</color>
+    <color name="aurum_gold">#ffc94d</color>
+    <color name="aurum_gold_light">#ffe9a8</color>
+    <color name="aurum_gold2">#ffb52e</color>
+    <color name="aurum_cyan">#3fe3ff</color>
+    <color name="aurum_cyan_light">#7ef0d4</color>
+    <color name="aurum_cyan2">#19b8ff</color>
+    <color name="aurum_text">#ecf3ff</color>
+    <color name="aurum_text2">#93a7c9</color>
+    <color name="aurum_text3">#64769c</color>
+    <color name="aurum_red">#ff6b7a</color>
+    <color name="aurum_blue_badge">#1e90ff</color>
+    <!-- Adaptive-icon background: the tile navy sampled from the logo
+         artwork, so the launcher tile is full-bleed dark with no white square. -->
+    <color name="ic_launcher_background">#08122D</color>
+    <color name="aurum_white">#FFFFFF</color>
+    <color name="aurum_black">#000000</color>
+
+    <!-- Short aliases used by layouts and code -->
+    <color name="bg">#020f2f</color>
+    <color name="navy">#020f2f</color>
+    <color name="navy2">#071026</color>
+    <color name="navy3">#0a1730</color>
+    <color name="gold">#ffc94d</color>
+    <color name="cyan">#3fe3ff</color>
+    <color name="text_primary">#ecf3ff</color>
+    <color name="text_secondary">#93a7c9</color>
+    <color name="text_muted">#64769c</color>
+    <color name="black">#000000</color>
+</resources>
