@@ -1,6 +1,7 @@
 // AURUM TV — app module (greenfield, written fresh 2026-12-01).
 // Dependencies exactly as the feature agents' DEPS.md request, latest stable.
 // mpv: midasvo AAR (owner-approved 2026-12-01); MpvEngine is real.
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     id("com.android.application")
     // NOTE (AGP 9.0+): kapt is incompatible with built-in Kotlin support —
@@ -50,12 +51,17 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
 
     buildFeatures {
         viewBinding = true
+    }
+}
+
+// NOTE (AGP 9.0+): android.kotlinOptions{} no longer exists — the Kotlin JVM
+// target moves here (official AGP 9 migration guide).
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 
