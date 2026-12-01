@@ -11,7 +11,7 @@
     <string name="section_live">Tampon &amp; stabilité du direct</string>
     <string name="section_network">Réseau</string>
     <string name="section_audio_subs">Audio &amp; sous-titres</string>
-    <string name="section_image">Traitement d'image</string>
+    <string name="section_image">Traitement d\'image</string>
     <string name="section_lists_parental">Listes &amp; contrôle parental</string>
     <string name="section_interface">Interface</string>
     <string name="section_updates">Mises à jour &amp; diagnostics</string>
