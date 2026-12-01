@@ -164,10 +164,7 @@
     <string name="eq_preset_music">موسيقى</string>
     <string name="eq_preset_movie">سينما</string>
     <string name="eq_preset_voice">صوت</string>
-    <string name="eq_reset">↺ إعادة تعيين</string>
     <string name="eq_preset_custom">مخصص</string>
-    <string name="eq_title">المعادل الصوتي</string>
-    <string name="eq_back">← عودة إلى الإعدادات</string>
 
     <string name="update_none">لديك أحدث نسخة بالفعل.</string>
     <string name="update_error">تعذر التحقق من التحديث.</string>

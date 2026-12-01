@@ -164,10 +164,7 @@
     <string name="eq_preset_music">Music</string>
     <string name="eq_preset_movie">Cinema</string>
     <string name="eq_preset_voice">Voice</string>
-    <string name="eq_reset">↺ Reset</string>
     <string name="eq_preset_custom">Custom</string>
-    <string name="eq_title">Audio equalizer</string>
-    <string name="eq_back">← Back to settings</string>
 
     <string name="update_none">You already have the latest version.</string>
     <string name="update_error">Could not check for an update.</string>

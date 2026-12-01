@@ -192,10 +192,7 @@
     <string name="eq_preset_music">Musique</string>
     <string name="eq_preset_movie">Cinéma</string>
     <string name="eq_preset_voice">Voix</string>
-    <string name="eq_reset">↺ Réinitialiser</string>
     <string name="eq_preset_custom">Personnalisé</string>
-    <string name="eq_title">Égaliseur audio</string>
-    <string name="eq_back">← Retour aux réglages</string>
 
     <!-- Update -->
     <string name="update_none">Vous avez déjà la dernière version.</string>
