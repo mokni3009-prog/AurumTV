@@ -34,10 +34,6 @@ class SettingsActivity : ListScreenBase(), SettingsStore.SettingsHost {
         setContentView(R.layout.activity_settings)
         setupSidebar(findViewById(R.id.sidebar))
         findViewById<TextView>(R.id.screenTitle).setText(R.string.title_settings)
-        findViewById<View>(R.id.searchPill).setOnClickListener {
-            startActivity(Intent(this, SearchActivity::class.java))
-            overridePendingTransition(0, 0)
-        }
         if (savedInstanceState == null) {
             supportFragmentManager.beginTransaction()
                 .replace(R.id.settingsContainer, SettingsFragment())

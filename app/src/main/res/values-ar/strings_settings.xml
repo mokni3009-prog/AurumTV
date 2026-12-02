@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- AURUM TV — Arabic strings for the Settings / Equalizer / PIN / self-test / update screens. -->
 <resources>
-    <string name="section_playback">التشغيل</string>
+    <string name="section_playback">محرك التشغيل</string>
     <string name="section_live">التخزين المؤقت واستقرار البث المباشر</string>
     <string name="section_network">الشبكة</string>
     <string name="section_audio_subs">الصوت والترجمة</string>
@@ -170,4 +170,12 @@
     <string name="update_error">تعذر التحقق من التحديث.</string>
     <string name="update_installed">تم تثبيت التحديث.</string>
     <string name="update_install_failed">فشل تثبيت التحديث</string>
+    <string name="section_playback_desc">محركان أصليان — ExoPlayer وVLC. في الوضع التلقائي، تتفعّل سلسلة الاحتياط عند الفشل: ExoPlayer ← VLC. إذا اخترت محركًا محددًا يُستخدم وحده.</string>
+    <string name="section_live_desc">تحميل مسبق للبث لتشغيل سلس بلا انقطاعات.</string>
+    <string name="section_interface_desc">اللغة والمظهر — السمة الذهبية مطبقة على كل الواجهات.</string>
+    <string name="section_lists_parental_desc">القوائم والتحديث والرمز الأبوي.</string>
+    <string name="section_network_desc">الاتصال المستخدم للبث — DNS وإعادة الاتصال.</string>
+    <string name="section_image_desc">تحسين الصورة — الحدة وسلاسة الحركة.</string>
+    <string name="section_audio_subs_desc">الصوت والترجمة والمعادل — تُطبق على كل تشغيل.</string>
+    <string name="section_updates_desc">صيانة التطبيق والفحص التلقائي للمشغل.</string>
 </resources>

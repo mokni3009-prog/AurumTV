@@ -138,8 +138,12 @@ class AurumSidebar @JvmOverloads constructor(
         if (collapsed == collapse) return
         collapsed = collapse
         val density = resources.displayMetrics.density
-        val expanded = resources.getDimensionPixelSize(R.dimen.aurum_sidebar_expanded)
-        val rail = resources.getDimensionPixelSize(R.dimen.aurum_sidebar_collapsed)
+        // Prototype: expanded clamp(168px,16.5vw,280px),
+        // mini clamp(58px,6vw,80px) — behaviour, not fixed dp.
+        val windowWidth = resources.displayMetrics.widthPixels
+        fun dp(v: Int) = (v * density).toInt()
+        val expanded = (windowWidth * 0.165f).toInt().coerceIn(dp(168), dp(280))
+        val rail = (windowWidth * 0.06f).toInt().coerceIn(dp(58), dp(80))
         root.layoutParams = root.layoutParams.apply { width = if (collapse) rail else expanded }
         val pad = (14 * density).toInt()
         root.setPadding(if (collapse) pad / 2 else pad, root.paddingTop, if (collapse) pad / 2 else pad, root.paddingBottom)

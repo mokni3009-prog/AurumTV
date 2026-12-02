@@ -1,5 +1,6 @@
 package com.aurumtv.app.player
 
+import com.aurumtv.app.settings.SettingsStore
 import android.content.Context
 import android.net.Uri
 import android.os.Handler
@@ -185,13 +186,29 @@ class VlcEngine(context: Context) : IPlayerEngine {
         // across a dropped connection instead of prepare-timeout.
         media.addOption(":http-user-agent=${com.aurumtv.app.VlcUserAgent.value}")
         media.addOption(":http-reconnect=true")
-        media.addOption(":network-caching=1500")
+        val vlcSettings = SettingsStore(appContext)
+        val cachingMs = when (vlcSettings.bufferProfile) {
+            "low" -> 500
+            "high" -> 3_000
+            "max" -> 6_000
+            else -> 1_500
+        }
+        media.addOption(":network-caching=$cachingMs")
+        when (vlcSettings.deinterlaceMode) {
+            "on" -> media.addOption(":deinterlace=1")
+            "off" -> media.addOption(":deinterlace=0")
+            else -> Unit
+        }
         // Max quality: never cap adaptive rendition below source.
         media.addOption(":adaptive-maxwidth=7680")
         media.addOption(":adaptive-maxheight=4320")
-        if (item.isLive) media.addOption(":live-caching=1000")
-        // HW decode with software fallback (P-09).
-        media.setHWDecoderEnabled(true, true)
+        if (item.isLive) {
+            media.addOption(
+                ":live-caching=${vlcSettings.liveLatencySeconds * 1_000}",
+            )
+        }
+        // HW decode with software fallback (P-09), per hw_decode.
+        media.setHWDecoderEnabled(vlcSettings.hwDecode, true)
         mp.media = media
         media.release() // the player holds its own reference now
         mp.play()

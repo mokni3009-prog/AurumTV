@@ -140,6 +140,8 @@ class PlayerActivity : AurumActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Technique 130: keep screen on during full playback.
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_player)
         url = intent.getStringExtra(NavArgs.EXTRA_URL).orEmpty()
         title = intent.getStringExtra(NavArgs.EXTRA_TITLE).orEmpty()

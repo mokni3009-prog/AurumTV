@@ -84,6 +84,7 @@
             android:orientation="horizontal">
 
             <LinearLayout
+                android:id="@+id/pkgColumn"
                 android:layout_width="240dp"
                 android:layout_height="match_parent"
                 android:orientation="vertical">
@@ -108,6 +109,7 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/chanColumn"
                 android:layout_width="280dp"
                 android:layout_height="match_parent"
                 android:layout_marginStart="12dp"
@@ -133,6 +135,7 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/previewColumn"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_marginStart="12dp"

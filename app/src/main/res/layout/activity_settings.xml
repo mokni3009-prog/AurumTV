@@ -32,8 +32,8 @@
                 android:layout_height="wrap_content"
                 android:fontFamily="@font/font_display"
                 android:text="@string/nav_settings"
-                android:textColor="@color/aurum_ink"
-                android:textSize="22sp"
+                android:textColor="@color/aurum_gold2"
+                android:textSize="26sp"
                 android:textStyle="bold" />
 
             <View
@@ -41,37 +41,6 @@
                 android:layout_height="0dp"
                 android:layout_weight="1" />
 
-            <LinearLayout
-                android:id="@+id/searchPill"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/bg_search_field"
-                android:clickable="true"
-                android:focusable="true"
-    android:focusableInTouchMode="true"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingTop="8dp"
-                android:paddingBottom="8dp"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp">
-
-                <ImageView
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_search"
-                    android:tint="@color/aurum_gold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:fontFamily="@font/font_body"
-                    android:text="@string/search_hint_live"
-                    android:textColor="@color/aurum_ink_faint"
-                    android:textSize="13.5sp" />
-            </LinearLayout>
         </LinearLayout>
 
         <androidx.fragment.app.FragmentContainerView

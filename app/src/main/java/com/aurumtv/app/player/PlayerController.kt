@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import com.aurumtv.app.report.ErrorReporter
+import com.aurumtv.app.report.LiveStabilityProbe
 import com.aurumtv.app.settings.SettingsStore
 import kotlin.coroutines.resume
 
@@ -84,6 +85,8 @@ sealed interface PlayerState {
 class PlayerController(
     context: Context,
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+    /** Preview playback must not claim the full-player phase/marker. */
+    private val previewMode: Boolean = false,
 ) {
     private val appContext: Context = context.applicationContext
 
@@ -155,10 +158,12 @@ class PlayerController(
         pausedByUser = false
         _state.value = PlayerState.Buffering
         playbackJob = scope.launch {
-            ErrorReporter.setPhase("playing")
-            ErrorReporter.markPlaybackStart(
-                appContext, engineMode.name.lowercase(), item.isLive,
-            )
+            if (!previewMode) {
+                ErrorReporter.setPhase("playing")
+                ErrorReporter.markPlaybackStart(
+                    appContext, engineMode.name.lowercase(), item.isLive,
+                )
+            }
             val firstEngine = coordinator.beginPlayback(item, engineMode)
             if (firstEngine == null) {
                 ErrorReporter.reportTechnical(
@@ -169,7 +174,7 @@ class PlayerController(
                         "isLive" to item.isLive.toString(),
                     ),
                 )
-                ErrorReporter.clearPlaybackMarker(appContext)
+                if (!previewMode) ErrorReporter.clearPlaybackMarker(appContext)
                 _state.value = PlayerState.Error(coordinator.breakerMessage(item))
                 return@launch
             }
@@ -306,6 +311,7 @@ class PlayerController(
             is EngineState.Ended -> AttemptOutcome.Ended
             null -> {
                 WatchdogSupervisor.record(WatchdogSupervisor.W4)
+                LiveStabilityProbe.onAudioOnly(appContext, engine.id.name)
                 // Playing requires a rendered video frame, never audio
                 // alone. This is the black-frame/audio-only anomaly.
                 ErrorReporter.reportTechnical(
@@ -358,7 +364,7 @@ class PlayerController(
                 }
                 is AttemptOutcome.Ended -> {
                     clearOfflineDefer()
-                    ErrorReporter.clearPlaybackMarker(appContext)
+                    if (!previewMode) ErrorReporter.clearPlaybackMarker(appContext)
                     _state.value = PlayerState.Ended
                     return
                 }
@@ -412,7 +418,7 @@ class PlayerController(
                             WatchdogSupervisor.record(WatchdogSupervisor.W5)
                             val alternateUrl = activeItem.alternateUrl
                             if (alternateUrl.isNullOrBlank()) {
-                                ErrorReporter.clearPlaybackMarker(appContext)
+                                if (!previewMode) ErrorReporter.clearPlaybackMarker(appContext)
                                 releaseActiveEngine()
                                 _state.value = PlayerState.Error(
                                     StabilityCoordinator.USER_MESSAGE_GENERIC,
@@ -448,7 +454,7 @@ class PlayerController(
                                         "isLive" to alternateItem.isLive.toString(),
                                     ),
                                 )
-                                ErrorReporter.clearPlaybackMarker(appContext)
+                                if (!previewMode) ErrorReporter.clearPlaybackMarker(appContext)
                                 releaseActiveEngine()
                                 _state.value = PlayerState.Error(
                                     coordinator.breakerMessage(alternateItem),
@@ -464,12 +470,13 @@ class PlayerController(
                             )
                         }
                         is StabilityCoordinator.LadderDecision.Fail -> {
+                            LiveStabilityProbe.onGiveUp(appContext, currentEngineId.name)
                             ErrorReporter.reportEngineGiveUp(
                                 appContext,
                                 "${currentEngineId.name}:${outcome.error.javaClass.simpleName}",
                                 engineMode != EngineMode.AUTO,
                             )
-                            ErrorReporter.clearPlaybackMarker(appContext)
+                            if (!previewMode) ErrorReporter.clearPlaybackMarker(appContext)
                             // Final failure: free the surface/audio now so a
                             // dead engine never holds them past the message.
                             releaseActiveEngine()
@@ -697,6 +704,7 @@ class PlayerController(
                         )
                         scope.launch {
                             if (activeEngine === engine) {
+                                LiveStabilityProbe.onStall(appContext, engineId.name)
                                 ErrorReporter.reportEngineHang(
                                     appContext, engineId.name,
                                     if (item.isLive) "live" else "vod",
@@ -713,6 +721,7 @@ class PlayerController(
                     StallDetector.Verdict.HEALTHY -> {
                         if (sampleState == StallDetector.SampleState.PLAYING) {
                             if (lastPositionMs >= 0 && position != lastPositionMs) {
+                                if (item.isLive) LiveStabilityProbe.onHealthyLiveSample()
                                 healthyMs += WATCHDOG_SAMPLE_MS
                                 savedPositionMs = position
                                 if (healthyMs >= HEALTHY_RESET_MS) {

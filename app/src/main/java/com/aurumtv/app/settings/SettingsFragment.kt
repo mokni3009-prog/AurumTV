@@ -11,7 +11,8 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.fragment.app.Fragment
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.GridLayoutManager
+import android.widget.LinearLayout
 import androidx.recyclerview.widget.RecyclerView
 import com.aurumtv.app.ui.AurumFullScreen
 import com.aurumtv.app.R
@@ -90,12 +91,24 @@ class SettingsFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         store = SettingsStore(requireContext())
-        adapter = SettingsAdapter(store, ::onRowActivated, ::onRowCycled, ::onSelfTestRerun)
+        adapter = SettingsAdapter(store, ::onRowActivated, ::onSegmentedSelected, ::onSelfTestRerun)
         val list: RecyclerView = view.findViewById(R.id.settingsList)
-        list.layoutManager = LinearLayoutManager(requireContext())
+        // Prototype .set-grid: two columns, collapsing to one on narrow
+        // widths (prototype breakpoint behavior, not nominal pixels).
+        val span = if (resources.configuration.screenWidthDp < 820) 1 else 2
+        list.layoutManager = GridLayoutManager(requireContext(), span)
         list.adapter = adapter
-        // Decision 16: initial focus is the first option of the first section.
-        list.post { list.getChildAt(0)?.requestFocus() }
+        // Initial focus: first control of the first card (engine Auto).
+        list.post {
+            fun firstFocusable(v: View): View? {
+                if (v.isFocusable && v.isShown) return v
+                if (v is ViewGroup) for (i in 0 until v.childCount) {
+                    firstFocusable(v.getChildAt(i))?.let { return it }
+                }
+                return null
+            }
+            list.getChildAt(0)?.let { firstFocusable(it)?.requestFocus() }
+        }
     }
 
     override fun onResume() {
@@ -124,10 +137,7 @@ class SettingsFragment : Fragment() {
                 host?.onLanguageChanged()
             }
             else -> when (def.type) {
-                SettingsStore.SettingType.TOGGLE -> {
-                    store.toggle(def.id)
-                    adapter.refresh()
-                }
+                SettingsStore.SettingType.TOGGLE -> store.toggle(def.id)
                 SettingsStore.SettingType.SEGMENTED -> {
                     store.cycle(def.id)
                     adapter.refresh()
@@ -137,15 +147,11 @@ class SettingsFragment : Fragment() {
         }
     }
 
-    private fun onRowCycled(def: SettingsStore.SettingDef, forward: Boolean) {
+    private fun onSegmentedSelected(def: SettingsStore.SettingDef, value: String) {
         if (def.type != SettingsStore.SettingType.SEGMENTED) return
-        store.cycle(def.id, forward)
-        if (def.id == "language") {
-            adapter.refresh()
-            host?.onLanguageChanged()
-            return
-        }
-        adapter.refresh()
+        if (store.getString(def.id) == value && def.id != "language") return
+        store.setString(def.id, value)
+        if (def.id == "language") host?.onLanguageChanged()
     }
 
     private fun onSelfTestRerun() {
@@ -328,31 +334,66 @@ class SettingsFragment : Fragment() {
     private class SettingsAdapter(
         private val store: SettingsStore,
         private val onActivate: (SettingsStore.SettingDef) -> Unit,
-        private val onCycle: (SettingsStore.SettingDef, Boolean) -> Unit,
+        private val onSelect: (SettingsStore.SettingDef, String) -> Unit,
         private val onSelfTestRerun: () -> Unit
-    ) : RecyclerView.Adapter<RecyclerView.ViewHolder>(), HighlightOwner {
+    ) : RecyclerView.Adapter<SettingsAdapter.CardHolder>(), HighlightOwner {
         private val highlight = SingleHighlightState()
         private val safeNotify = SafeHighlightNotifier(
-            { id -> items.indexOfFirst { idOf(it) == id } },
+            { id -> cardIndexOfControl(id) },
             { notifyItemChanged(it) },
         )
         override var onHighlighted: (() -> Unit)? = null
 
-        private fun idOf(item: Item): String? = when (item) {
-            is Item.Row -> item.def.id
-            Item.SelfTest -> "__selftest__"
-            is Item.Section -> null
+        // Prototype v49 card order. Registry sections are regrouped only
+        // where the prototype places the same setting in another card
+        // (buffer/reconnect in Live, reconnect attempts in Network,
+        // equalizer in Audio). All 41 registry settings remain present.
+        private val cards: List<Pair<Int, List<String>>> = listOf(
+            SettingsStore.SECTION_PLAYBACK to listOf(
+                "engine", "hw_decode", "sleep_timer", "skip_intro",
+                "skip_credits", "autoplay_next_episode", "background_playback",
+                "pip_auto", "volume_boost_200", "chromecast",
+            ),
+            SettingsStore.SECTION_LIVE to listOf(
+                "buffer_size", "auto_reconnect", "resume_after_network_cut",
+                "live_latency", "preload_neighbors", "timeshift",
+                "low_latency_mode", "live_catchup", "lower_quality_after_cuts",
+            ),
+            SettingsStore.SECTION_INTERFACE to listOf(
+                "language", "gold_theme", "tmdb_metadata",
+            ),
+            SettingsStore.SECTION_LISTS_PARENTAL to listOf(
+                "manage_lists", "parental_code", "parental_adult_categories",
+                "kids_lock", "auto_update_lists_startup", "new_packages_visible",
+                "reset_lists",
+            ),
+            SettingsStore.SECTION_NETWORK to listOf("dns", "reconnect_attempts"),
+            SettingsStore.SECTION_IMAGE to listOf("adapt_refresh_rate", "deinterlace"),
+            SettingsStore.SECTION_AUDIO_SUBS to listOf(
+                "audio_delay", "dual_subtitles", "subtitle_offset",
+                "online_subtitles", "equalizer_enabled",
+            ),
+            SettingsStore.SECTION_UPDATES to listOf(
+                "error_reports", "check_updates_startup", "stats_for_nerds",
+            ),
+        )
+
+        private fun cardIndexOfControl(controlId: String): Int {
+            val settingId = controlId.substringBefore(':')
+            return cards.indexOfFirst { (_, ids) -> settingId in ids }
+                .takeIf { it >= 0 } ?: cards.lastIndex
         }
 
         fun setHighlighted(id: String) {
-            val previous = highlight.claim(id)
-            safeNotify.notifyIds(listOfNotNull(previous?.takeIf { it != id }, id))
+            // No card rebind here: rebuilding a card would destroy the
+            // focused control. Focused/selected drawables carry the
+            // gold state synchronously on the control itself.
+            highlight.claim(id)
             onHighlighted?.invoke()
         }
 
         override fun clearHighlight() {
-            val previous = highlight.clear() ?: return
-            safeNotify.notifyIds(listOf(previous))
+            highlight.clear()
         }
 
         override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
@@ -365,206 +406,221 @@ class SettingsFragment : Fragment() {
             super.onDetachedFromRecyclerView(recyclerView)
         }
 
-        fun isHighlighted(id: String): Boolean = highlight.isHighlighted(id)
-
-        companion object {
-            private const val TYPE_SECTION = 0
-            private const val TYPE_ROW = 1
-            private const val TYPE_SELFTEST = 2
-        }
-
-        private sealed class Item {
-            data class Section(val section: Int) : Item()
-            data class Row(val def: SettingsStore.SettingDef) : Item()
-            object SelfTest : Item()
-        }
-
-        private var items: List<Item> = buildItems()
-
         fun refresh() {
-            safeNotify.runDataSetUpdate {
-                items = buildItems()
-                notifyDataSetChanged()
-            }
+            safeNotify.runDataSetUpdate { notifyDataSetChanged() }
         }
 
-        private fun buildItems(): List<Item> {
-            val out = mutableListOf<Item>()
-            for (section in 0..7) {
-                out.add(Item.Section(section))
-                for (def in SettingsStore.ALL_SETTINGS.filter { it.section == section }) {
-                    out.add(Item.Row(def))
-                }
-            }
-            out.add(Item.SelfTest)
-            return out
+        override fun getItemCount(): Int = cards.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CardHolder =
+            CardHolder(
+                LayoutInflater.from(parent.context)
+                    .inflate(R.layout.item_setting_card, parent, false)
+            )
+
+        override fun onBindViewHolder(holder: CardHolder, position: Int) {
+            val (section, ids) = cards[position]
+            holder.bind(section, ids)
         }
 
-        override fun getItemViewType(position: Int): Int = when (items[position]) {
-            is Item.Section -> TYPE_SECTION
-            is Item.Row -> TYPE_ROW
-            is Item.SelfTest -> TYPE_SELFTEST
-        }
+        inner class CardHolder(view: View) : RecyclerView.ViewHolder(view) {
+            private val title: TextView = view.findViewById(R.id.cardTitle)
+            private val desc: TextView = view.findViewById(R.id.cardDesc)
+            private val controls: LinearLayout = view.findViewById(R.id.cardControls)
 
-        override fun getItemCount(): Int = items.size
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-            val inflater = LayoutInflater.from(parent.context)
-            return when (viewType) {
-                TYPE_SECTION -> SectionHolder(
-                    inflater.inflate(R.layout.item_setting_section, parent, false)
-                )
-                TYPE_SELFTEST -> SelfTestHolder(
-                    inflater.inflate(R.layout.item_setting_selftest, parent, false)
-                )
-                else -> RowHolder(inflater.inflate(R.layout.item_setting_row, parent, false))
-            }
-        }
-
-        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-            when (val item = items[position]) {
-                is Item.Section -> (holder as SectionHolder).bind(item.section)
-                is Item.Row -> (holder as RowHolder).bind(
-                    item.def, store, onActivate, onCycle,
-                    highlighted = isHighlighted(item.def.id),
-                    onHighlighted = { setHighlighted(item.def.id) },
-                )
-                is Item.SelfTest -> (holder as SelfTestHolder).bind(
-                    holder.itemView.context, onSelfTestRerun,
-                    highlighted = isHighlighted("__selftest__"),
-                    onHighlighted = { setHighlighted("__selftest__") },
-                )
-            }
-        }
-
-        private class SectionHolder(view: View) : RecyclerView.ViewHolder(view) {
-            private val title: TextView = view.findViewById(R.id.sectionTitle)
-            fun bind(section: Int) {
-                title.setText(sectionTitleRes(section))
-            }
-        }
-
-        private class RowHolder(view: View) : RecyclerView.ViewHolder(view) {
-            private val title: TextView = view.findViewById(R.id.rowTitle)
-            private val summary: TextView = view.findViewById(R.id.rowSummary)
-            private val value: TextView = view.findViewById(R.id.rowValue)
-            private val toggle: Switch = view.findViewById(R.id.rowToggle)
-
-            fun bind(
-                def: SettingsStore.SettingDef,
-                store: SettingsStore,
-                onActivate: (SettingsStore.SettingDef) -> Unit,
-                onCycle: (SettingsStore.SettingDef, Boolean) -> Unit,
-                highlighted: Boolean,
-                onHighlighted: () -> Unit,
-            ) {
-                itemView.isActivated = highlighted
-                itemView.isSelected = highlighted
-                itemView.setOnFocusChangeListener { _, focused ->
-                    if (focused) onHighlighted()
-                }
+            fun bind(section: Int, ids: List<String>) {
                 val context = itemView.context
-                title.setText(settingTitleRes(def.id))
-                summary.setText(settingSummaryRes(def.id))
-                itemView.isFocusable = true
-                itemView.isFocusableInTouchMode = true
-                when (def.type) {
-                    SettingsStore.SettingType.TOGGLE -> {
-                        toggle.visibility = View.VISIBLE
-                        value.visibility = View.GONE
-                        toggle.isChecked = store.getBoolean(def.id)
-                        // The switch is display-only; the row handles input
-                        // (one focusable unit per row).
-                        toggle.isFocusable = false
-                        toggle.isClickable = false
-                    }
-                    SettingsStore.SettingType.SEGMENTED -> {
-                        toggle.visibility = View.GONE
-                        value.visibility = View.VISIBLE
-                        value.text = segmentedValueLabel(context, def.id, store.getString(def.id))
-                    }
-                    SettingsStore.SettingType.ACTION -> {
-                        toggle.visibility = View.GONE
-                        value.visibility = View.VISIBLE
-                        value.text = actionValueLabel(context, def.id, store)
+                title.setText(sectionTitleRes(section))
+                desc.setText(sectionDescRes(section))
+                controls.removeAllViews()
+                for (id in ids) {
+                    val def = SettingsStore.ALL_SETTINGS.firstOrNull { it.id == id } ?: continue
+                    when (def.type) {
+                        SettingsStore.SettingType.SEGMENTED -> addSegmented(context, def)
+                        SettingsStore.SettingType.TOGGLE -> addToggle(context, def)
+                        SettingsStore.SettingType.ACTION -> addAction(context, def)
                     }
                 }
-                if (def.id == "parental_code") {
-                    toggle.visibility = View.GONE
-                    value.visibility = View.VISIBLE
-                    val codeStore = KidsLock.store(context)
-                    value.text = when {
-                        !codeStore.hasCode -> context.getString(R.string.pin_no_code)
-                        codeStore.isEnabled -> context.getString(R.string.pin_code_set_on)
-                        else -> context.getString(R.string.pin_code_set_off)
-                    }
-                }
-                itemView.setOnClickListener {
-                    onHighlighted()
-                    itemView.requestFocus()
-                    onActivate(def)
-                }
-                itemView.setOnKeyListener { _, keyCode, event ->
-                    if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-                    when (keyCode) {
-                        KeyEvent.KEYCODE_DPAD_LEFT -> {
-                            onCycle(def, false)
-                            true
-                        }
-                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                            onCycle(def, true)
-                            true
-                        }
-                        else -> false
-                    }
+                if (section == SettingsStore.SECTION_UPDATES) addSelfTest(context)
+            }
+
+            private fun dp(value: Int): Int =
+                (value * itemView.resources.displayMetrics.density).toInt()
+
+            private fun claimOnFocus(view: View, controlId: String) {
+                view.isFocusable = true
+                view.isFocusableInTouchMode = true
+                view.setOnFocusChangeListener { v, focused ->
+                    com.aurumtv.app.ui.FocusFx.apply(v, focused, 1.03f)
+                    if (focused) setHighlighted(controlId)
                 }
             }
-        }
 
-        private class SelfTestHolder(view: View) : RecyclerView.ViewHolder(view) {
-            private val status: TextView = view.findViewById(R.id.selftestStatus)
-            private val rerun: TextView = view.findViewById(R.id.selftestRerun)
-
-            fun bind(
-                context: Context,
-                onRerun: () -> Unit,
-                highlighted: Boolean,
-                onHighlighted: () -> Unit,
-            ) {
-                itemView.isActivated = highlighted
-                itemView.isSelected = highlighted
-                itemView.setOnFocusChangeListener { _, focused ->
-                    if (focused) onHighlighted()
+            private fun addSegmented(context: Context, def: SettingsStore.SettingDef) {
+                val label = TextView(context).apply {
+                    setText(settingTitleRes(def.id))
+                    textSize = 13f
+                    setTextColor(context.getColor(R.color.aurum_ink_dim))
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ).apply { topMargin = dp(12); bottomMargin = dp(6) }
                 }
-                val result = SelfTestRunner.lastResult(context)
-                status.text = if (result == null) {
-                    context.getString(R.string.selftest_never_run)
-                } else {
-                    val verdict = if (result.green) {
-                        context.getString(R.string.selftest_green)
-                    } else {
-                        context.getString(R.string.selftest_red)
-                    }
-                    context.getString(
-                        R.string.selftest_status_line,
-                        verdict, result.passed, result.failed, result.skipped, result.durationMs
+                controls.addView(label)
+                val flow = SettingsFlowLayout(context).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
                     )
                 }
-                itemView.isFocusable = true
-                itemView.isFocusableInTouchMode = true
+                val buttons = mutableListOf<android.widget.Button>()
+                for (option in def.options) {
+                    val button = android.widget.Button(context).apply {
+                        text = segmentedValueLabel(context, def.id, option)
+                        isAllCaps = false
+                        textSize = 13.5f
+                        setBackgroundResource(R.drawable.bg_setting_seg_selector)
+                        setTextColor(context.getColorStateList(R.color.setting_seg_text))
+                        minHeight = 0
+                        minimumHeight = 0
+                        setPadding(dp(13), dp(9), dp(13), dp(9))
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        )
+                        isActivated = store.getString(def.id) == option
+                    }
+                    claimOnFocus(button, "${def.id}:$option")
+                    button.setOnClickListener {
+                        setHighlighted("${def.id}:$option")
+                        button.requestFocus()
+                        onSelect(def, option)
+                        buttons.forEach {
+                            it.isActivated = store.getString(def.id) ==
+                                def.options[buttons.indexOf(it)]
+                        }
+                    }
+                    buttons += button
+                    flow.addView(button)
+                }
+                controls.addView(flow)
+            }
+
+            private fun addToggle(context: Context, def: SettingsStore.SettingDef) {
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    )
+                    setPadding(0, dp(9), 0, dp(9))
+                }
+                val label = TextView(context).apply {
+                    setText(settingTitleRes(def.id))
+                    textSize = 14.5f
+                    setTextColor(context.getColor(R.color.aurum_ink))
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f,
+                    ).apply { marginEnd = dp(12) }
+                }
+                val toggle = Switch(context).apply {
+                    isChecked = store.getBoolean(def.id)
+                    showText = false
+                    switchMinWidth = dp(56)
+                    thumbDrawable = context.getDrawable(R.drawable.toggle_thumb_selector)
+                    trackDrawable = context.getDrawable(R.drawable.toggle_track_selector)
+                    layoutParams = LinearLayout.LayoutParams(dp(56), dp(30))
+                    contentDescription = context.getString(settingTitleRes(def.id))
+                }
+                claimOnFocus(toggle, def.id)
+                toggle.setOnClickListener {
+                    setHighlighted(def.id)
+                    toggle.requestFocus()
+                    onActivate(def)
+                    toggle.isChecked = store.getBoolean(def.id)
+                }
+                row.addView(label)
+                row.addView(toggle)
+                controls.addView(row)
+            }
+
+            private fun addAction(context: Context, def: SettingsStore.SettingDef) {
+                val button = android.widget.Button(context).apply {
+                    text = context.getString(settingTitleRes(def.id)) +
+                        " · " + actionValueLabel(context, def.id, store)
+                    isAllCaps = false
+                    textSize = 14f
+                    setBackgroundResource(R.drawable.bg_setting_seg_selector)
+                    setTextColor(context.getColorStateList(R.color.setting_seg_text))
+                    minHeight = 0
+                    minimumHeight = 0
+                    setPadding(dp(16), dp(11), dp(16), dp(11))
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ).apply { topMargin = dp(10) }
+                }
+                claimOnFocus(button, def.id)
+                button.setOnClickListener {
+                    setHighlighted(def.id)
+                    button.requestFocus()
+                    onActivate(def)
+                }
+                controls.addView(button)
+            }
+
+            private fun addSelfTest(context: Context) {
+                val result = SelfTestRunner.lastResult(context)
+                val status = TextView(context).apply {
+                    text = if (result == null) {
+                        context.getString(R.string.selftest_never_run)
+                    } else {
+                        val verdict = if (result.green) {
+                            context.getString(R.string.selftest_green)
+                        } else {
+                            context.getString(R.string.selftest_red)
+                        }
+                        context.getString(
+                            R.string.selftest_status_line,
+                            verdict, result.passed, result.failed,
+                            result.skipped, result.durationMs,
+                        )
+                    }
+                    textSize = 12.5f
+                    setTextColor(context.getColor(R.color.aurum_ink_faint))
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ).apply { topMargin = dp(12) }
+                }
+                controls.addView(status)
+                val rerun = android.widget.Button(context).apply {
+                    setText(R.string.selftest_rerun)
+                    isAllCaps = false
+                    textSize = 14f
+                    setBackgroundResource(R.drawable.bg_setting_seg_selector)
+                    setTextColor(context.getColorStateList(R.color.setting_seg_text))
+                    minHeight = 0
+                    minimumHeight = 0
+                    setPadding(dp(16), dp(11), dp(16), dp(11))
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ).apply { topMargin = dp(8) }
+                }
+                claimOnFocus(rerun, "__selftest__")
                 rerun.setOnClickListener {
-                    onHighlighted()
-                    itemView.requestFocus()
-                    onRerun()
+                    setHighlighted("__selftest__")
+                    rerun.requestFocus()
+                    onSelfTestRerun()
                 }
-                itemView.setOnClickListener {
-                    onHighlighted()
-                    itemView.requestFocus()
-                    onRerun()
-                }
+                controls.addView(rerun)
             }
         }
     }
+
 }
 
 /** Section titles — 8 sections, plan §13. */
@@ -577,6 +633,18 @@ private fun sectionTitleRes(section: Int): Int = when (section) {
     SettingsStore.SECTION_LISTS_PARENTAL -> R.string.section_lists_parental
     SettingsStore.SECTION_INTERFACE -> R.string.section_interface
     else -> R.string.section_updates
+}
+
+/** Card descriptions — prototype v49 card subtitles. */
+private fun sectionDescRes(section: Int): Int = when (section) {
+    SettingsStore.SECTION_PLAYBACK -> R.string.section_playback_desc
+    SettingsStore.SECTION_LIVE -> R.string.section_live_desc
+    SettingsStore.SECTION_NETWORK -> R.string.section_network_desc
+    SettingsStore.SECTION_AUDIO_SUBS -> R.string.section_audio_subs_desc
+    SettingsStore.SECTION_IMAGE -> R.string.section_image_desc
+    SettingsStore.SECTION_LISTS_PARENTAL -> R.string.section_lists_parental_desc
+    SettingsStore.SECTION_INTERFACE -> R.string.section_interface_desc
+    else -> R.string.section_updates_desc
 }
 
 /** Title string per setting id (compile-time safe mapping). */

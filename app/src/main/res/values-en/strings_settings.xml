@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- AURUM TV — English strings for the Settings / Equalizer / PIN / self-test / update screens. -->
 <resources>
-    <string name="section_playback">Playback</string>
+    <string name="section_playback">Playback engine</string>
     <string name="section_live">Live buffer &amp; stability</string>
     <string name="section_network">Network</string>
     <string name="section_audio_subs">Audio &amp; subtitles</string>
@@ -170,4 +170,12 @@
     <string name="update_error">Could not check for an update.</string>
     <string name="update_installed">Update installed.</string>
     <string name="update_install_failed">Update installation failed</string>
+    <string name="section_playback_desc">Two native engines — ExoPlayer and VLC. In Auto mode the fallback chain activates on failure: ExoPlayer → VLC. A chosen engine is used alone.</string>
+    <string name="section_live_desc">Pre-loading the stream for smooth playback without interruptions.</string>
+    <string name="section_interface_desc">Language and appearance — Gold theme applied to every screen.</string>
+    <string name="section_lists_parental_desc">Playlists, refresh and parental code.</string>
+    <string name="section_network_desc">Connection used for streams — DNS and reconnection.</string>
+    <string name="section_image_desc">Picture enhancement — sharpness and smoothness.</string>
+    <string name="section_audio_subs_desc">Audio, subtitles and equalizer — applied to every playback.</string>
+    <string name="section_updates_desc">App maintenance and automatic player checks.</string>
 </resources>

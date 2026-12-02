@@ -27,6 +27,7 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.audio.AudioSink
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -470,9 +471,24 @@ class ExoEngine(context: Context) : IPlayerEngine {
     // ---- construction (exactly one build path — skill §3 H1) ----
 
     private fun buildPlayer(): ExoPlayer {
+        val settings = SettingsStore(appContext)
         val renderersFactory = AurumRenderersFactory(appContext, gainProcessor)
-        renderersFactory.setEnableDecoderFallback(true)
+        // hw_decode setting: HW first with SW fallback when on.
+        renderersFactory.setEnableDecoderFallback(settings.hwDecode)
+        // buffer_size setting -> LoadControl durations (techniques 9/11).
+        val (minBuffer, maxBuffer) = when (settings.bufferProfile) {
+            "low" -> 5_000 to 15_000
+            "high" -> 30_000 to 90_000
+            "max" -> 60_000 to 180_000
+            else -> 15_000 to 50_000
+        }
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(minBuffer, maxBuffer, 1_000, 2_000)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
         return ExoPlayer.Builder(appContext, renderersFactory)
+            .setLoadControl(loadControl)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(dataSourceFactory())
                     .setLoadErrorHandlingPolicy(AurumLoadErrorHandlingPolicy()),
@@ -541,6 +557,17 @@ class ExoEngine(context: Context) : IPlayerEngine {
 
     private fun buildMediaItem(item: PlaybackItem): MediaItem {
         val builder = MediaItem.Builder().setUri(Uri.parse(item.url))
+        if (item.isLive) {
+            // live_latency setting -> target live offset (23-25).
+            val offsetMs = SettingsStore(appContext).liveLatencySeconds * 1_000L
+            builder.setLiveConfiguration(
+                MediaItem.LiveConfiguration.Builder()
+                    .setTargetOffsetMs(offsetMs)
+                    .setMinOffsetMs(offsetMs / 2)
+                    .setMaxOffsetMs(offsetMs * 2)
+                    .build(),
+            )
+        }
         // Explicit MIME routes extension-less live URLs (get.php?...)
         // to HlsMediaSource instead of progressive extraction (3003).
         when (playbackMimeKind(item.url, item.isLive)) {

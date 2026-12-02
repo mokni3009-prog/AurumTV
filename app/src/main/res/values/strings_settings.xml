@@ -7,7 +7,7 @@
 -->
 <resources>
     <!-- Sections (8) -->
-    <string name="section_playback">Lecture</string>
+    <string name="section_playback">Moteur de lecture</string>
     <string name="section_live">Tampon &amp; stabilité du direct</string>
     <string name="section_network">Réseau</string>
     <string name="section_audio_subs">Audio &amp; sous-titres</string>
@@ -199,4 +199,12 @@
     <string name="update_error">Impossible de vérifier la mise à jour.</string>
     <string name="update_installed">Mise à jour installée.</string>
     <string name="update_install_failed">Échec de l’installation de la mise à jour</string>
+    <string name="section_playback_desc">Deux moteurs natifs — ExoPlayer et VLC. En mode Auto, la chaîne de secours s'active en cas d'échec : ExoPlayer → VLC. Un moteur choisi seul est utilisé seul.</string>
+    <string name="section_live_desc">Pré-chargement du flux pour une lecture fluide sans coupures.</string>
+    <string name="section_interface_desc">Langue et apparence — thème Or appliqué à toutes les interfaces.</string>
+    <string name="section_lists_parental_desc">Listes, actualisation et code parental.</string>
+    <string name="section_network_desc">Connexion utilisée pour les flux — DNS et reconnexion.</string>
+    <string name="section_image_desc">Amélioration de l'image — netteté et fluidité.</string>
+    <string name="section_audio_subs_desc">Audio, sous-titres et égaliseur — appliqués à chaque lecture.</string>
+    <string name="section_updates_desc">Entretien de l'application et contrôle automatique du lecteur.</string>
 </resources>

@@ -2,6 +2,8 @@ package com.aurumtv.app.ui
 
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
 import android.widget.Button
 import android.widget.ImageView
@@ -14,6 +16,10 @@ import com.aurumtv.app.data.ChannelEntity
 import com.aurumtv.app.data.ContentStore
 import com.aurumtv.app.data.M3uParser
 import com.aurumtv.app.data.PackageEntity
+import com.aurumtv.app.player.EngineMode
+import com.aurumtv.app.player.PlaybackItem
+import com.aurumtv.app.player.PlayerController
+import com.aurumtv.app.player.PlayerState
 import com.aurumtv.app.report.ErrorReporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -71,6 +77,13 @@ class LiveTvActivity : ListScreenBase() {
     private var channelEndReached = false
     private var selectedChannel: ChannelEntity? = null
     private var loadChannelsJob: Job? = null
+    private var previewController: PlayerController? = null
+    private var previewSurfaceReady = false
+    private var previewChannelId: String? = null
+    private var resumePreviewChannelId: String? = null
+    private var previewSurfaceView: SurfaceView? = null
+    private var previewCollectorJob: Job? = null
+    private var previewState: PlayerState = PlayerState.Buffering
     private var packageLoadSeq = 0
     private var contentLoadSeq = 0
     private var loadedPackageId: String? = null
@@ -93,6 +106,8 @@ class LiveTvActivity : ListScreenBase() {
         previewChanName = findViewById(R.id.previewChanName)
         previewNow = findViewById(R.id.previewNow)
         previewDesc = findViewById(R.id.previewDesc)
+        setupPreviewSurface()
+        setupResponsiveColumns()
         findViewById<Button>(R.id.btnPreviewPlay).setOnClickListener {
             selectedChannel?.let { openChannel(it) }
         }
@@ -126,9 +141,164 @@ class LiveTvActivity : ListScreenBase() {
         loadPackages()
     }
 
+    override fun onStart() {
+        super.onStart()
+        ensurePreviewController()
+        // Restart only a preview that was playing before stop; entry
+        // and focus alone never start a stream (owner tap rule).
+        val resumeId = resumePreviewChannelId
+        if (resumeId != null) {
+            channels.firstOrNull { it.id == resumeId }?.let { startPreview(it) }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         loadPackages()
+    }
+
+    override fun onStop() {
+        releasePreview()
+        super.onStop()
+    }
+
+    /**
+     * Prototype column behaviour: packages clamp(148, 15vw, 250),
+     * channels clamp(208, 21vw, 350), preview takes all remaining
+     * width. Computed from the actual window width on every layout —
+     * never fixed dp copied from a nominal prototype size.
+     */
+    private fun setupResponsiveColumns() {
+        val root = findViewById<View>(R.id.liveRoot)
+        val pkgColumn = findViewById<View>(R.id.pkgColumn)
+        val chanColumn = findViewById<View>(R.id.chanColumn)
+        fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+        fun apply() {
+            if (root.width <= 0) return
+            val pkgWidth = (root.width * 0.15f).toInt().coerceIn(dp(148), dp(250))
+            val chanWidth = (root.width * 0.21f).toInt().coerceIn(dp(208), dp(350))
+            if (pkgColumn.layoutParams.width != pkgWidth) {
+                pkgColumn.layoutParams = pkgColumn.layoutParams.apply { width = pkgWidth }
+            }
+            if (chanColumn.layoutParams.width != chanWidth) {
+                chanColumn.layoutParams = chanColumn.layoutParams.apply { width = chanWidth }
+            }
+        }
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> apply() }
+        root.post { apply() }
+    }
+
+    private fun setupPreviewSurface() {
+        val container = findViewById<android.widget.FrameLayout>(R.id.previewSurfaceContainer)
+        val surfaceView = SurfaceView(this).apply {
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+            isFocusable = false
+            isClickable = false
+        }
+        previewSurfaceView = surfaceView
+        container.addView(surfaceView)
+        surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                previewSurfaceReady = true
+                ensurePreviewController()
+                previewController?.attachSurface(holder.surface)
+                val resumeId = resumePreviewChannelId
+                if (resumeId != null) {
+                    channels.firstOrNull { it.id == resumeId }
+                        ?.let { startPreview(it) }
+                }
+            }
+
+            override fun surfaceChanged(
+                holder: SurfaceHolder,
+                format: Int,
+                width: Int,
+                height: Int,
+            ) = Unit
+
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                previewSurfaceReady = false
+                previewController?.detachSurface(holder.surface)
+            }
+        })
+    }
+
+    private fun ensurePreviewController() {
+        if (previewController != null) return
+        val settings = UiData.settings(this)
+        val controller = PlayerController(this, previewMode = true)
+        controller.setEngine(
+            when (settings.engineMode) {
+                "exo" -> EngineMode.EXO
+                "vlc" -> EngineMode.VLC
+                else -> EngineMode.AUTO
+            },
+        )
+        // Preview is picture-only; full player owns audible playback.
+        controller.setVolumeGain(0)
+        previewController = controller
+        previewSurfaceView?.holder?.surface
+            ?.takeIf { it.isValid }
+            ?.let { controller.attachSurface(it) }
+        previewCollectorJob?.cancel()
+        previewCollectorJob = lifecycleScope.launch {
+            controller.state().collect { state ->
+                if (previewController !== controller) return@collect
+                previewState = state
+                val icon = findViewById<ImageView>(R.id.previewPlayIcon)
+                icon.visibility = if (state is PlayerState.Playing) {
+                    View.GONE
+                } else {
+                    View.VISIBLE
+                }
+                if (state is PlayerState.Error) {
+                    reportUiAnomaly(
+                        "preview-playback-error",
+                        mapOf(
+                            "action" to "preview",
+                            "expected" to "rendered-video-frame",
+                            "actual" to "preview-error",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun startPreview(channel: ChannelEntity, force: Boolean = false) {
+        if (!previewSurfaceReady) return
+        ensurePreviewController()
+        if (!force && previewChannelId == channel.id &&
+            (previewState is PlayerState.Playing || previewState is PlayerState.Buffering)
+        ) {
+            return
+        }
+        previewChannelId = channel.id
+        previewState = PlayerState.Buffering
+        findViewById<ImageView>(R.id.previewPlayIcon).visibility = View.VISIBLE
+        previewController?.play(
+            PlaybackItem(
+                url = channel.url,
+                title = channel.displayNameOverride ?: channel.name,
+                isLive = true,
+            ),
+        )
+    }
+
+    private fun releasePreview(keepResume: Boolean = true) {
+        if (keepResume && previewChannelId != null) {
+            resumePreviewChannelId = previewChannelId
+        }
+        if (!keepResume) resumePreviewChannelId = null
+        previewCollectorJob?.cancel()
+        previewCollectorJob = null
+        previewController?.release()
+        previewController = null
+        previewChannelId = null
+        previewState = PlayerState.Buffering
     }
 
     // ------------------------------------------------------------------
@@ -235,6 +405,8 @@ class LiveTvActivity : ListScreenBase() {
             return
         }
         if (changed || loadedPackageId != selectedPackageId) {
+            releasePreview(keepResume = false)
+            selectedChannel = null
             loadChannelsPage(0, force = true)
         }
     }
@@ -405,7 +577,9 @@ class LiveTvActivity : ListScreenBase() {
             return
         }
         selectedChannel = channel
-        showPreview(channel)
+        // First tap/OK on a channel plays it in the preview window;
+        // the adapter's second consecutive tap opens fullscreen.
+        showPreview(channel, play = true)
     }
 
     private fun openSelectedChannel(item: ListRowAdapter.RowItem) {
@@ -417,6 +591,8 @@ class LiveTvActivity : ListScreenBase() {
     }
 
     private fun openChannel(channel: ChannelEntity) {
+        // Never run preview + full player on the same source at once.
+        releasePreview()
         write {
             UiData.content(this).savePosition(
                 channel.profileId, M3uParser.ContentKind.CHANNEL.name, channel.id, 0L, 0L,
@@ -451,7 +627,7 @@ class LiveTvActivity : ListScreenBase() {
     // Preview
     // ------------------------------------------------------------------
 
-    private fun showPreview(channel: ChannelEntity) {
+    private fun showPreview(channel: ChannelEntity, play: Boolean = false) {
         previewEmpty.visibility = View.GONE
         previewPanel.visibility = View.VISIBLE
         findViewById<TextView>(R.id.previewBadge).setText(R.string.live_badge)
@@ -461,9 +637,11 @@ class LiveTvActivity : ListScreenBase() {
         previewNow.text = pkgName
         previewDesc.text = ""
         previewDesc.visibility = if (pkgName.isEmpty()) View.GONE else View.VISIBLE
+        if (play) startPreview(channel)
     }
 
     private fun showPreviewEmpty() {
+        releasePreview(keepResume = false)
         previewPanel.visibility = View.GONE
         previewEmpty.visibility = View.VISIBLE
     }
