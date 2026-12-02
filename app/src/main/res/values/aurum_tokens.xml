@@ -318,6 +318,11 @@
         <item name="android:clickable">true</item>
     </style>
 
+    <!-- Implicit parent of Aurum.Text (AAPT requires it to exist). -->
+    <style name="Aurum">
+        <item name="android:fontFamily">@font/font_body</item>
+    </style>
+
     <!-- Implicit parent of the Aurum.Text.* styles (AAPT requires it to exist). -->
     <style name="Aurum.Text">
         <item name="android:fontFamily">@font/font_body</item>
