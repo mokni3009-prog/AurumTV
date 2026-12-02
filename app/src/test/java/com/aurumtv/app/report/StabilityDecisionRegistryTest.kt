@@ -27,7 +27,7 @@ class StabilityDecisionRegistryTest {
         assertEquals(3, byKey.getValue("scripted-stream-alerts").size)
         assertTrue(
             StabilityDecisionRegistry.implementationKeys().size <
-                StabilityDecisionRegistry.ENTRIES.size,
+                StabilityDecisionRegistry.ALL_ENTRIES.size,
         )
     }
 

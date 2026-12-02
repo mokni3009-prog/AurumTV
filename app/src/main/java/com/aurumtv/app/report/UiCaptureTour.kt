@@ -36,7 +36,7 @@ object UiCaptureTour {
 
     private const val STEP_DELAY_MS = 1_400L
 
-    private val handler = Handler(Looper.getMainLooper())
+    private val handler by lazy { Handler(Looper.getMainLooper()) }
     private val capturedThisRun = HashSet<String>()
     @Volatile private var tourRunning = false
     @Volatile private var tourDone = false
