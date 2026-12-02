@@ -958,4 +958,20 @@ private class AurumMediaSourceFactory(
         }
 
     override fun getSupportedTypes(): IntArray = defaultFactory.supportedTypes
+
+    override fun setDrmSessionManagerProvider(
+        provider: androidx.media3.exoplayer.drm.DrmSessionManagerProvider,
+    ): MediaSource.Factory {
+        defaultFactory.setDrmSessionManagerProvider(provider)
+        hlsFactory.setDrmSessionManagerProvider(provider)
+        return this
+    }
+
+    override fun setLoadErrorHandlingPolicy(
+        loadErrorHandlingPolicy: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy,
+    ): MediaSource.Factory {
+        defaultFactory.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
+        hlsFactory.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
+        return this
+    }
 }
