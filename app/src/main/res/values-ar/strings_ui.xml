@@ -308,4 +308,6 @@
     <string name="retry">إعادة المحاولة</string>
     <string name="error_empty_list">القائمة فارغة.</string>
     <string name="list_load_error">تعذّر تحميل القائمة. تحقق من الرابط ثم حاول مجددًا.</string>
+    <string name="preview_playing">جارٍ التشغيل</string>
+    <string name="preview_hint">تشتغل القناة تلقائيًا في نافذة المعاينة بمجرد اختيارها. اضغط على المعاينة (أو ضغطة مزدوجة على القناة) لملء الشاشة.</string>
 </resources>

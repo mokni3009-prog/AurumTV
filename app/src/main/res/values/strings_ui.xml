@@ -314,4 +314,6 @@
     <string name="retry">Réessayer</string>
     <string name="error_empty_list">La liste est vide.</string>
     <string name="list_load_error">Impossible de charger la liste. Vérifiez le lien puis réessayez.</string>
+    <string name="preview_playing">EN LECTURE</string>
+    <string name="preview_hint">Lecture automatique dans l'aperçu dès qu'une chaîne est choisie. Cliquez l'aperçu (ou double-clic sur la chaîne) pour passer en plein écran.</string>
 </resources>

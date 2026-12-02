@@ -5,8 +5,6 @@ import android.view.KeyEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
-import android.widget.Button
-import android.widget.ImageView
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -28,11 +26,10 @@ import kotlinx.coroutines.withContext
 
 /**
  * Live TV (prototype #live): 3 columns — Paquets / Chaînes / Aperçu.
- * Preview panel: name + description + «▶ Lire en plein écran» ONLY.
- * Focus: first package (initial); package focus loads its channels
- * (page 0, then paging on scroll); channel focus updates the preview.
- * Single click selects; double-click opens the player immediately
- * (§43). MENU / long-press on a row opens the §41 management window.
+ * Preview panel: NO central play button and no fullscreen button
+ * (prototype owner correction 2026-12-02). Selecting/focusing a
+ * channel auto-plays it in the preview; clicking the preview or a
+ * second press on the channel opens fullscreen. MENU / long-press on a row opens the §41 management window.
  * A locked package shows name + lock and asks the code on selection
  * (kids-lock, D41). ↑ from the first channel reaches the search pill.
  * BACK: double-BACK exit (D46) — this is a root screen.
@@ -108,14 +105,8 @@ class LiveTvActivity : ListScreenBase() {
         previewDesc = findViewById(R.id.previewDesc)
         setupPreviewSurface()
         setupResponsiveColumns()
-        findViewById<Button>(R.id.btnPreviewPlay).setOnClickListener {
-            selectedChannel?.let { openChannel(it) }
-        }
-        findViewById<ImageView>(R.id.previewPlayIcon).setOnClickListener {
-            selectedChannel?.let { openChannel(it) }
-        }
-        // Tapping anywhere on the preview window plays the channel
-        // (owner defect 2026-12-02: only button/icon were clickable).
+        // No play button in the preview: tapping the preview itself
+        // opens fullscreen (prototype behaviour).
         val previewClick = View.OnClickListener {
             val channel = selectedChannel
             if (channel != null) openChannel(channel)
@@ -144,8 +135,7 @@ class LiveTvActivity : ListScreenBase() {
     override fun onStart() {
         super.onStart()
         ensurePreviewController()
-        // Restart only a preview that was playing before stop; entry
-        // and focus alone never start a stream (owner tap rule).
+        // Restart only a preview that was playing before stop.
         val resumeId = resumePreviewChannelId
         if (resumeId != null) {
             channels.firstOrNull { it.id == resumeId }?.let { startPreview(it) }
@@ -338,12 +328,8 @@ class LiveTvActivity : ListScreenBase() {
             controller.state().collect { state ->
                 if (previewController !== controller) return@collect
                 previewState = state
-                val icon = findViewById<ImageView>(R.id.previewPlayIcon)
-                icon.visibility = if (state is PlayerState.Playing) {
-                    View.GONE
-                } else {
-                    View.VISIBLE
-                }
+                findViewById<TextView>(R.id.previewStatus).visibility =
+                    if (state is PlayerState.Playing) View.VISIBLE else View.GONE
                 if (state is PlayerState.Error) {
                     reportUiAnomaly(
                         "preview-playback-error",
@@ -368,7 +354,7 @@ class LiveTvActivity : ListScreenBase() {
         }
         previewChannelId = channel.id
         previewState = PlayerState.Buffering
-        findViewById<ImageView>(R.id.previewPlayIcon).visibility = View.VISIBLE
+        findViewById<TextView>(R.id.previewStatus).visibility = View.GONE
         previewController?.play(
             PlaybackItem(
                 url = channel.url,
@@ -599,7 +585,7 @@ class LiveTvActivity : ListScreenBase() {
                 if (page == 0 && channels.isNotEmpty()) {
                     val first = channels[0]
                     selectedChannel = first
-                    showPreview(first)
+                    showPreview(first, play = true)
                     val currentFocus = currentFocus
                     if (currentFocus == null ||
                         (currentFocus !== rvPackages &&
@@ -671,7 +657,8 @@ class LiveTvActivity : ListScreenBase() {
             return
         }
         selectedChannel = channel
-        showPreview(channel)
+        // Selection auto-plays in the preview (owner correction).
+        showPreview(channel, play = true)
     }
 
     private fun onChannelClicked(item: ListRowAdapter.RowItem) {

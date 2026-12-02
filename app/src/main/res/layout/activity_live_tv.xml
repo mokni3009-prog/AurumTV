@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Live TV (prototype #liveScreen): 3 columns — packages, channels,
-     preview (screen with badge + play circle + channel name inside,
-     then now-title + description + full-width play button).
+     preview (screen with live badge + now-playing status + channel
+     name, then now-title + description + auto-preview hint).
+     NO central play button, NO fullscreen button.
      Sidebar auto-collapses to the icons rail in list screens (code). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/liveRoot"
@@ -167,7 +168,10 @@
                         android:id="@+id/previewBox"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:background="@drawable/bg_preview">
+                        android:background="@drawable/bg_preview"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:focusableInTouchMode="true">
 
                         <FrameLayout
                             android:id="@+id/previewSurfaceContainer"
@@ -192,16 +196,56 @@
                             android:textSize="11sp"
                             android:textStyle="bold" />
 
-                        <ImageView
-                            android:id="@+id/previewPlayIcon"
-                            android:layout_width="62dp"
-                            android:layout_height="62dp"
-                            android:layout_gravity="center"
-                            android:background="@drawable/bg_center_btn_main"
-                            android:contentDescription="@null"
-                            android:padding="19dp"
-                            android:src="@drawable/ic_play"
-                            android:tint="@color/aurum_on_gold" />
+                        <LinearLayout
+                            android:id="@+id/previewStatus"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="top|end"
+                            android:layout_margin="10dp"
+                            android:background="@drawable/bg_preview_status"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingStart="9dp"
+                            android:paddingTop="4dp"
+                            android:paddingEnd="9dp"
+                            android:paddingBottom="4dp"
+                            android:visibility="gone">
+
+                            <LinearLayout
+                                android:layout_width="wrap_content"
+                                android:layout_height="12dp"
+                                android:gravity="bottom"
+                                android:orientation="horizontal">
+
+                                <View
+                                    android:layout_width="3dp"
+                                    android:layout_height="5dp"
+                                    android:background="@drawable/bg_preview_progress" />
+
+                                <View
+                                    android:layout_width="3dp"
+                                    android:layout_height="10dp"
+                                    android:layout_marginStart="2dp"
+                                    android:background="@drawable/bg_preview_progress" />
+
+                                <View
+                                    android:layout_width="3dp"
+                                    android:layout_height="7dp"
+                                    android:layout_marginStart="2dp"
+                                    android:background="@drawable/bg_preview_progress" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="7dp"
+                                android:fontFamily="@font/font_body"
+                                android:letterSpacing="0.1"
+                                android:text="@string/preview_playing"
+                                android:textColor="@color/aurum_gold2"
+                                android:textSize="11sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
 
                         <com.aurumtv.app.ui.MarqueeTextView
                             android:id="@+id/previewChanName"
@@ -218,6 +262,13 @@
                             android:textColor="@color/aurum_cream"
                             android:textSize="21sp"
                             android:textStyle="bold" />
+
+                        <View
+                            android:id="@+id/previewProgress"
+                            android:layout_width="match_parent"
+                            android:layout_height="5dp"
+                            android:layout_gravity="bottom"
+                            android:background="@drawable/bg_preview_progress" />
                     </com.aurumtv.app.ui.AspectRatioFrameLayout>
 
                     <com.aurumtv.app.ui.MarqueeTextView
@@ -244,17 +295,15 @@
                         android:textColor="@color/aurum_ink_dim"
                         android:textSize="13.5sp" />
 
-                    <Button
-                        android:id="@+id/btnPreviewPlay"
-                        style="@style/Aurum.Button.Gold"
+                    <TextView
+                        android:id="@+id/previewHint"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:maxLines="1"
-                        android:paddingStart="8dp"
-                        android:paddingEnd="8dp"
-                        android:text="@string/play_full"
-                        android:textSize="14sp" />
+                        android:fontFamily="@font/font_body"
+                        android:text="@string/preview_hint"
+                        android:textColor="@color/aurum_ink_faint"
+                        android:textSize="12.5sp" />
 
                     <TextView
                         android:id="@+id/previewEmpty"

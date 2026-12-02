@@ -437,10 +437,9 @@ class PlayerController(
                         !outcome.error.isPermanent
                     ) {
                         alternateResolutionAttempted = true
+                        val provider = activeItem.alternateUrlProvider
                         val resolved = try {
-                            withTimeoutOrNull(3_000L) {
-                                activeItem.alternateUrlProvider.invoke()
-                            }
+                            withTimeoutOrNull(3_000L) { provider?.invoke() }
                         } catch (t: Throwable) {
                             if (t is kotlinx.coroutines.CancellationException) throw t
                             null

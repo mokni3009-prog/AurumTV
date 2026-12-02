@@ -9,7 +9,7 @@ import kotlin.math.abs
  * reported here; callers pass only shapes/counts/timings out.
  * Duplicated CDN-probe decisions share this one implementation.
  */
-internal object StabilityMissingPolicy {
+object StabilityMissingPolicy {
 
     /** #63: never prefetch/probe-prefetch on a metered network. */
     fun prefetchAllowed(metered: Boolean, lowMemory: Boolean): Boolean =

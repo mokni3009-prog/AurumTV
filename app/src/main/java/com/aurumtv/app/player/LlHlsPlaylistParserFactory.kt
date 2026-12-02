@@ -7,7 +7,7 @@ import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylistParserFactory
-import androidx.media3.exoplayer.source.chunk.ParsingLoadable
+import androidx.media3.exoplayer.upstream.ParsingLoadable
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import com.aurumtv.app.report.LiveStabilityProbe

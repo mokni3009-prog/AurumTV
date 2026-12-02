@@ -93,7 +93,7 @@ object ImageQualityMonitor {
                 } else {
                     1_000f + abs(mode.width - currentWidth) / 100f
                 }
-            val multiple = maxOf(1, kotlin.math.round(mode.refreshRate / streamFrameRate))
+            val multiple = maxOf(1f, kotlin.math.round(mode.refreshRate / streamFrameRate))
             resolutionPenalty + abs(mode.refreshRate - streamFrameRate * multiple)
         } ?: -1
     }
