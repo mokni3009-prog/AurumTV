@@ -30,14 +30,30 @@ internal object StabilityDecisionPolicy {
      * Protocols ExoPlayer cannot be trusted to open first. VLC gets
      * the first attempt in AUTO; ExoPlayer remains the fallback and
      * pinned engine modes are never rerouted by the coordinator.
-     * WebRTC/MoQ/HESP are honest attempts only — neither bundled
-     * engine guarantees them, so failure must surface normally.
+     * WebRTC is retained as a partial feature but is not attempted
+     * direct in this build: ICE/STUN can reveal IP candidates, so it
+     * waits for the owner's intermediary/VPN/proxy choice.
+     * MoQ/HESP are honest attempts only — neither bundled engine
+     * guarantees them, so failure must surface normally.
      */
     fun isVlcFirst(url: String): Boolean = when (protocolOf(url)) {
         Protocol.RTSP, Protocol.MMS, Protocol.RTMP, Protocol.SRT,
-        Protocol.WEBRTC, Protocol.MOQ, Protocol.HESP -> true
-        Protocol.HTTP, Protocol.OTHER -> false
+        Protocol.MOQ, Protocol.HESP -> true
+        Protocol.WEBRTC, Protocol.HTTP, Protocol.OTHER -> false
     }
+
+    /**
+     * A manifest/container parse failure will not heal by reloading
+     * the same bytes under the same interpretation. Stop L1 at once
+     * so reinterpretation/engine switch happens promptly instead of
+     * burning the first-frame deadline. Segment media parse errors
+     * keep bounded L1 retry (a later segment may be valid).
+     * dataType uses Media3 C.DATA_TYPE_* values (MEDIA = 1).
+     */
+    fun isTerminalLoadError(exceptionClass: String, dataType: Int): Boolean =
+        exceptionClass == "UnrecognizedInputFormatException" ||
+            exceptionClass == "PlaylistParserException" ||
+            (exceptionClass == "ParserException" && dataType != 1)
 
     /**
      * Video tunnelling (decision 27) only on TV and only when it

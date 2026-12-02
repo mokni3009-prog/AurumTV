@@ -559,6 +559,7 @@ object ErrorReporter {
         featureId: String,
         status: String,
         counts: Map<String, Int> = emptyMap(),
+        extraFields: Map<String, String> = emptyMap(),
     ) {
         val entry = FeatureCoverage.entry(featureId) ?: return
         val extra = LinkedHashMap<String, String>()
@@ -567,6 +568,7 @@ object ErrorReporter {
         extra["detector"] = entry.detector
         extra["uiRelated"] = entry.uiRelated.toString()
         counts.forEach { (k, v) -> extra["count_$k"] = v.toString() }
+        extra.putAll(extraFields)
         report(context, TYPE_FEATURE_ERROR, "feature:${entry.id}", extra)
     }
 

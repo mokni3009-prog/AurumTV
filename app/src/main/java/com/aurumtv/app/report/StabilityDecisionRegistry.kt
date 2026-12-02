@@ -61,7 +61,7 @@ object StabilityDecisionRegistry {
         e(119, 26, Mode.APP_PARTIAL, "vvc-support"),
         e(123, 27, Mode.APP_PARTIAL, "video-tunnelling-tv-conditional"),
         e(140, 28, Mode.REJECTED, "external-rum"),
-        e(141, 29, Mode.APP, "cdn-log-correlation-sid"),
+        e(141, 29, Mode.APP_PARTIAL, "cmcd-no-session-id-pending-proxy"),
         e(181, 30, Mode.APP, "decoder-prewarming"),
         e(184, 31, Mode.APP_PARTIAL, "disjoint-stream-progression"),
         e(185, 32, Mode.APP_PARTIAL, "dynamic-scheduling"),

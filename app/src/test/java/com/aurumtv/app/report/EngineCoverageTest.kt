@@ -41,5 +41,20 @@ class EngineCoverageTest {
                 "stats-download-buffer-dropped-resolution",
             ),
         )
+        // Optional direct egress suspended pending proxy: partial in
+        // both engines, retained — never rejected/cancelled.
+        for (key in listOf(
+            "adjacent-preload-fast-zap", "smart-prefetch-metered-gate",
+            "cdn-probe-fastest-edge", "key-reachability-refetch",
+            "cmcd-stream-server-only",
+            "protocol-routing-rtmp-srt-webrtc-moq-hesp",
+        )) {
+            for (engine in EngineCoverage.Engine.entries) {
+                assertEquals(
+                    key, EngineCoverage.Coverage.PARTIAL,
+                    EngineCoverage.coverage(engine, key),
+                )
+            }
+        }
     }
 }

@@ -99,8 +99,8 @@ object LiveStabilityProbe {
      * approved items are wired app-side where possible and remain
      * PARTIAL where server/device proof is still required.
      */
-    val PRESENT: Set<Int> = setOf(1,2,3,9,10,11,12,13,16,18,20,21,22,23,24,26,27,28,32,36,41,42,43,44,46,52,53,54,56,57,58,59,61,62,63,65,67,68,70,81,82,83,85,86,87,96,97,98,100,101,102,105,111,112,122,124,125,128,129,130,131,139,141,142,143,152,153,154,155,156,157,158,159,160,161,162,163,165,167,168,170,171,173,174,175,181,182,194,196,197,200,201,210,211)
-    val PARTIAL: Set<Int> = setOf(4,5,6,7,14,15,30,31,33,34,35,37,38,39,40,45,47,48,49,50,51,55,60,64,66,69,71,72,73,74,75,76,77,79,80,84,88,89,90,91,92,93,94,95,103,104,106,107,108,109,110,113,114,115,116,117,118,119,120,121,123,126,127,132,133,134,135,136,137,138,144,145,146,147,148,149,150,151,164,166,169,172,176,177,178,179,180,183,184,185,186,187,188,189,190,191,192,193,195,198,199,202,203,204,205,206,207,208,209,213,214,215,216,217,218)
+    val PRESENT: Set<Int> = setOf(1,2,3,9,10,11,12,13,16,18,20,21,22,23,24,26,27,28,32,36,41,42,43,44,46,52,53,54,56,57,58,59,61,62,63,65,67,68,70,81,82,83,85,86,87,96,97,98,100,101,102,105,111,112,122,124,125,128,129,130,131,139,142,143,152,153,154,155,156,157,158,159,160,161,162,163,165,167,168,170,171,173,174,175,181,182,194,196,197,200,201,210,211)
+    val PARTIAL: Set<Int> = setOf(4,5,6,7,14,15,30,31,33,34,35,37,38,39,40,45,47,48,49,50,51,55,60,64,66,69,71,72,73,74,75,76,77,79,80,84,88,89,90,91,92,93,94,95,103,104,106,107,108,109,110,113,114,115,116,117,118,119,120,121,123,126,127,132,133,134,135,136,137,138,141,144,145,146,147,148,149,150,151,164,166,169,172,176,177,178,179,180,183,184,185,186,187,188,189,190,191,192,193,195,198,199,202,203,204,205,206,207,208,209,213,214,215,216,217,218)
     val MISSING: Set<Int> = emptySet()
     val OWNER_REJECTED: Set<Int> =
         StabilityDecisionRegistry.techniques(StabilityDecisionRegistry.Mode.REJECTED)
@@ -280,6 +280,9 @@ object LiveStabilityProbe {
     ) {
         val id = "stability-%03d".format(technique)
         val counts = counts()
+        // One report per distinct technique failure. Previously the
+        // same failure was sent twice (feature-error plus a second
+        // playback-error), inflating every batch.
         ErrorReporter.reportFeatureFailure(
             context, id, status,
             mapOf(
@@ -287,13 +290,7 @@ object LiveStabilityProbe {
                 "active" to (counts[Status.ACTIVE] ?: 0),
                 "failed" to (counts[Status.FAILED] ?: 0),
             ),
-        )
-        ErrorReporter.reportTechnical(
-            context, ErrorReporter.TYPE_PLAYBACK_ERROR,
-            "playback", "stability-technique-failed",
             mapOf(
-                "featureId" to id,
-                "status" to status,
                 "engine" to engine,
                 "detail" to detail,
                 "eventTimeMs" to nowMs.toString(),

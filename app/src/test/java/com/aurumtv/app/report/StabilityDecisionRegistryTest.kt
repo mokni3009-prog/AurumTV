@@ -80,6 +80,15 @@ class StabilityDecisionRegistryTest {
         assertEquals(setOf(64, 66, 77, 89), cdn.map { it.technique }.toSet())
         assertTrue(StabilityDecisionRegistry.isOwnerRejected(25))
         assertTrue(14 in StabilityDecisionRegistry.forcedOnTechniques())
+        // No feature cancelled by the IP/MAC rule: optional-leak
+        // techniques are partial pending intermediary choice.
+        for (n in listOf(14, 15, 33, 64, 66, 77, 89, 90, 141, 147, 195, 214)) {
+            assertEquals(
+                n.toString(),
+                StabilityDecisionRegistry.Mode.APP_PARTIAL,
+                StabilityDecisionRegistry.entry(n)!!.mode,
+            )
+        }
         assertTrue(25 !in StabilityDecisionRegistry.forcedOnTechniques())
     }
 }

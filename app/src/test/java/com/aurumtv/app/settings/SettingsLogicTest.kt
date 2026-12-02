@@ -81,6 +81,8 @@ class SettingsLogicTest {
         assertFalse(CrashScrubber.containsUserData(cleaned!!))
         assertFalse(cleaned.contains("provider.example.com"))
         assertFalse(cleaned.contains("AA:BB"))
+        assertFalse(cleaned.contains("192.168.1.10"))
+        assertFalse(cleaned.contains("2001:db8"))
     }
 
     @Test

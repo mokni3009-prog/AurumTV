@@ -11,13 +11,15 @@ class StabilityDecisionPolicyTest {
         for (url in listOf(
             "rtmp://example.invalid/live",
             "srt://example.invalid:9000",
-            "whep://example.invalid/live",
             "moqt://example.invalid/live",
             "hesp://example.invalid/live",
         )) {
             assertTrue(url, StabilityDecisionPolicy.isVlcFirst(url))
         }
         assertFalse(StabilityDecisionPolicy.isVlcFirst("https://example.invalid/live.m3u8"))
+        // WebRTC retained but never attempted direct (ICE IP leak).
+        assertFalse(StabilityDecisionPolicy.isVlcFirst("whep://example.invalid/live"))
+        assertFalse(StabilityDecisionPolicy.isVlcFirst("webrtc://example.invalid/live"))
         assertEquals(
             StabilityDecisionPolicy.Protocol.HTTP,
             StabilityDecisionPolicy.protocolOf("https://example.invalid/live.ts"),
@@ -48,6 +50,20 @@ class StabilityDecisionPolicyTest {
         assertEquals(20_000L, StabilityDecisionPolicy.firstFrameDeadlineMs(true, 18_000, 17_500))
         assertEquals(15_000L, StabilityDecisionPolicy.firstFrameDeadlineMs(false, 15_000, -1))
         assertEquals(30_000L, StabilityDecisionPolicy.firstFrameDeadlineMs(false, 28_000, 27_500))
+    }
+
+    @Test
+    fun `manifest parser load errors are terminal, segment parse retries`() {
+        // Media3 C.DATA_TYPE_MEDIA = 1, MANIFEST = 4.
+        assertTrue(StabilityDecisionPolicy.isTerminalLoadError("ParserException", 4))
+        assertTrue(StabilityDecisionPolicy.isTerminalLoadError("PlaylistParserException", 4))
+        assertTrue(
+            StabilityDecisionPolicy.isTerminalLoadError(
+                "UnrecognizedInputFormatException", 1,
+            ),
+        )
+        assertFalse(StabilityDecisionPolicy.isTerminalLoadError("ParserException", 1))
+        assertFalse(StabilityDecisionPolicy.isTerminalLoadError("IOException", 4))
     }
 
     @Test

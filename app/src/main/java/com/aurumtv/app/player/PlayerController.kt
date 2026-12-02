@@ -263,8 +263,10 @@ class PlayerController(
         }
 
     /**
-     * Forced-on adjacent/fast-zap preload (#14/#15/#63/#147).
-     * Unmetered gate lives in StabilityNetworkSupport.
+     * Adjacent/fast-zap preload (#14/#15/#63/#147) is retained but
+     * its optional direct network egress is suspended until the
+     * owner chooses an intermediary/VPN/proxy. StabilityNetworkSupport
+     * therefore performs no request in this build.
      */
     fun preloadAdjacent(urls: List<String>) {
         if (previewMode || urls.isEmpty()) return
@@ -513,12 +515,30 @@ class PlayerController(
                         }
                         is StabilityCoordinator.LadderDecision.TryEngine -> {
                             WatchdogSupervisor.record(WatchdogSupervisor.W5)
-                            ErrorReporter.reportCoordSwitchFailed(
-                                appContext, currentEngineId.name, decision.engine.name,
-                                outcome.error.javaClass.simpleName,
-                            )
+                            // Initiating the approved EXO>VLC switch is
+                            // recovery, not a switch failure. Report
+                            // coord-switch-failed only if creating the
+                            // next engine actually fails.
+                            val nextEngine = try {
+                                createEngine(decision.engine)
+                            } catch (t: Throwable) {
+                                if (t is kotlinx.coroutines.CancellationException) throw t
+                                ErrorReporter.reportCoordSwitchFailed(
+                                    appContext, currentEngineId.name,
+                                    decision.engine.name,
+                                    t.javaClass.simpleName,
+                                )
+                                if (!previewMode) {
+                                    ErrorReporter.clearPlaybackMarker(appContext)
+                                }
+                                releaseActiveEngine()
+                                _state.value = PlayerState.Error(
+                                    StabilityCoordinator.USER_MESSAGE_GENERIC,
+                                )
+                                return
+                            }
                             currentEngineId = decision.engine
-                            currentEngine = createEngine(currentEngineId)
+                            currentEngine = nextEngine
                             outcome = attemptOn(
                                 currentEngine, activeItem, resumePositionFor(activeItem),
                             )
@@ -538,17 +558,10 @@ class PlayerController(
                                 )
                                 return
                             }
-                            // CDN probe/fastest-edge + alternate-kind
-                            // monitoring; inconclusive probe still
-                            // falls through to the real attempt.
-                            runCatching {
-                                kotlinx.coroutines.withContext(Dispatchers.IO) {
-                                    StabilityNetworkSupport.probeAlternates(
-                                        appContext, listOf(alternateUrl),
-                                        currentEngineId.name,
-                                    )
-                                }
-                            }
+                            // Privacy rule: no optional direct CDN
+                            // probe before L3. The approved alternate
+                            // feature itself is retained; probing is
+                            // suspended until an intermediary is chosen.
                             when (
                                 StabilityMissingPolicy.alternateKind(
                                     activeItem.url, alternateUrl,

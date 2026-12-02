@@ -2,7 +2,6 @@ package com.aurumtv.app.player
 
 import com.aurumtv.app.settings.SettingsStore
 import android.content.Context
-import java.util.UUID
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -216,15 +215,9 @@ class VlcEngine(context: Context) : IPlayerEngine {
         // across a dropped connection instead of prepare-timeout.
         media.addOption(":http-user-agent=${com.aurumtv.app.VlcUserAgent.value}")
         media.addOption(":http-reconnect=true")
-        // CMCD to the stream server only (owner decision). libVLC has
-        // no per-segment CMCD hook; this opaque per-item session id
-        // is the available equivalent for CDN log correlation
-        // (decision 29). It carries no user/content identity.
-        val cmcdSid = UUID.randomUUID().toString().replace("-", "")
-        media.addOption(
-            ":http-header=CMCD-Session: sid=\"$cmcdSid\",v=1," +
-                "st=" + if (item.isLive) "l" else "v",
-        )
+        // Privacy rule: no CMCD/session-correlation header. The
+        // CMCD feature is retained as partial pending the owner's
+        // intermediary choice; no session identifier is sent direct.
         val vlcSettings = SettingsStore(appContext)
         cachingMs = when (vlcSettings.bufferProfile) {
             "low" -> 500

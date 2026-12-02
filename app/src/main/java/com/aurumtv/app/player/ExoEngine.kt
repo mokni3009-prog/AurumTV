@@ -13,7 +13,6 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
-import androidx.media3.exoplayer.upstream.CmcdConfiguration
 import java.io.File
 import java.security.MessageDigest
 import android.net.Uri
@@ -366,7 +365,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
                     1280 to 720
                 }
                 ErrorReporter.reportTechnical(
-                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                    appContext, ErrorReporter.TYPE_STABILITY_STATUS,
                     "player", "decoder-rendition-fallback",
                     mapOf(
                         "engine" to "EXO",
@@ -378,6 +377,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
                         "capHeight" to capH.toString(),
                         "live" to (currentItem?.isLive == true).toString(),
                     ),
+                    attachScreenshot = false,
                 )
                 player?.trackSelectionParameters =
                     player!!.trackSelectionParameters.buildUpon()
@@ -1028,6 +1028,11 @@ private class AurumLoadErrorHandlingPolicy(
             )
         }
         if (httpCode == ExoEngine.HTTP_PROVIDER_REFUSAL_884) return C.TIME_UNSET
+        if (StabilityDecisionPolicy.isTerminalLoadError(
+                loadErrorInfo.exception.javaClass.simpleName,
+                loadErrorInfo.mediaLoadData.dataType,
+            )
+        ) return C.TIME_UNSET
         if (loadErrorInfo.errorCount > MAX_L1_ATTEMPTS) return C.TIME_UNSET
         if (httpCode == 408 || httpCode == 429) {
             // Technique 36: honour Retry-After when present, bounded;
@@ -1100,11 +1105,9 @@ private class AurumMediaSourceFactory(
     private val defaultFactory = DefaultMediaSourceFactory(dataSourceFactory)
         .setDrmSessionManagerProvider(drmProvider)
         .setLoadErrorHandlingPolicy(policy)
-        .setCmcdConfigurationFactory(CmcdConfiguration.Factory.DEFAULT)
     private val hlsFactory = HlsMediaSource.Factory(dataSourceFactory)
         .setDrmSessionManagerProvider(drmProvider)
         .setLoadErrorHandlingPolicy(policy)
-        .setCmcdConfigurationFactory(CmcdConfiguration.Factory.DEFAULT)
         .setAllowChunklessPreparation(true)
         // LL-HLS: blocking reload + delta updates on, partial
         // segments off (owner decisions 3/4/5, 2026-12-02).
