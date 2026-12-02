@@ -13,6 +13,7 @@ import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.aurumtv.app.ui.AurumFullScreen
 import com.aurumtv.app.R
 import com.aurumtv.app.selftest.SelfTestRunner
 import kotlinx.coroutines.CoroutineScope
@@ -166,6 +167,7 @@ class SettingsFragment : Fragment() {
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
+            .also { it.window?.let(AurumFullScreen::apply) }
     }
 
     // ------------------------------------------------------------------
@@ -184,6 +186,7 @@ class SettingsFragment : Fragment() {
                 }
                 .setNegativeButton(R.string.cancel, null)
                 .show()
+                .also { it.window?.let(AurumFullScreen::apply) }
             return
         }
         val items = arrayOf(
@@ -210,6 +213,7 @@ class SettingsFragment : Fragment() {
                 }
             }
             .show()
+            .also { it.window?.let(AurumFullScreen::apply) }
     }
 
     private fun showPinDialog(mode: PinPadDialog.Mode, titleRes: Int) {

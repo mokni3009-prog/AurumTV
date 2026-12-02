@@ -5,6 +5,11 @@
     <style name="Theme.AurumTv" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowNoTitle">true</item>
+        <!-- Full screen on every window: no opaque system-bar strips.
+             AurumFullScreen also hides the bars and sets the cutout
+             mode at runtime (API-guarded) for activities + dialogs. -->
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowBackground">@color/aurum_bg</item>
         <item name="colorPrimary">@color/aurum_gold</item>
         <item name="colorPrimaryDark">@color/aurum_bg</item>

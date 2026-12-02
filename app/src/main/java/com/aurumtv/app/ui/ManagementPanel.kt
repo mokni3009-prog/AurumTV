@@ -1,12 +1,10 @@
 package com.aurumtv.app.ui
 
-import android.app.Dialog
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.widget.Button
 import android.widget.TextView
 import androidx.fragment.app.DialogFragment
@@ -118,18 +116,18 @@ class ManagementPanel : DialogFragment() {
         }
     }
 
-    override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-        val dialog = super.onCreateDialog(savedInstanceState)
-        dialog.window?.setBackgroundDrawableResource(R.drawable.bg_mgmt_panel)
-        return dialog
-    }
-
     override fun onStart() {
         super.onStart()
-        // 50% of screen width (UiConstants.MGMT_WIDTH_FRACTION).
-        dialog?.window?.let { window ->
-            val width = (resources.displayMetrics.widthPixels * UiConstants.MGMT_WIDTH_FRACTION).toInt()
-            window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT)
+        // Prototype .mgmt-panel: full-height side panel, width 50%
+        // (min-width min(330px,94vw)), immersive dialog window.
+        val root = view ?: return
+        dialog?.let { AurumFullScreen.applyManagementPanel(it, root) }
+        if (resources.configuration.screenHeightDp <= 460) {
+            val density = resources.displayMetrics.density
+            root.setPaddingRelative(
+                (10 * density).toInt(), (9 * density).toInt(),
+                (10 * density).toInt(), (8 * density).toInt(),
+            )
         }
     }
 

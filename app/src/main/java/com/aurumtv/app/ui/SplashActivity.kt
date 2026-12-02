@@ -29,6 +29,7 @@ class SplashActivity : AurumActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_splash)
+        FirstScreenResponsive.bindSplash(findViewById(R.id.splashRoot))
         val status = findViewById<TextView>(R.id.splashStatus)
         val pct = findViewById<TextView>(R.id.splashPct)
         val progress = findViewById<ProgressBar>(R.id.splashProgress)

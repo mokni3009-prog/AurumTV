@@ -405,14 +405,21 @@
         android:background="#99000000"
         android:visibility="gone">
 
-        <LinearLayout
+        <com.aurumtv.app.ui.MaxHeightScrollView
             android:id="@+id/trackMenuPanel"
             android:layout_width="520dp"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:background="@drawable/bg_menu_panel"
-            android:orientation="vertical"
-            android:padding="20dp">
+            android:descendantFocusability="afterDescendants"
+            android:focusable="false"
+            android:overScrollMode="never">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="20dp">
 
             <TextView
                 android:layout_width="wrap_content"
@@ -444,7 +451,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp" />
-        </LinearLayout>
+            </LinearLayout>
+        </com.aurumtv.app.ui.MaxHeightScrollView>
     </FrameLayout>
 
     <FrameLayout
@@ -454,14 +462,21 @@
         android:background="#99000000"
         android:visibility="gone">
 
-        <LinearLayout
+        <com.aurumtv.app.ui.MaxHeightScrollView
             android:id="@+id/infoPanel"
             android:layout_width="520dp"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:background="@drawable/bg_menu_panel"
-            android:orientation="vertical"
-            android:padding="20dp">
+            android:descendantFocusability="afterDescendants"
+            android:focusable="false"
+            android:overScrollMode="never">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="20dp">
 
             <TextView
                 android:id="@+id/infoName"
@@ -498,7 +513,8 @@
                 android:fontFamily="@font/font_body"
                 android:textColor="@color/aurum_ink"
                 android:textSize="14sp" />
-        </LinearLayout>
+            </LinearLayout>
+        </com.aurumtv.app.ui.MaxHeightScrollView>
     </FrameLayout>
 
     <FrameLayout
@@ -508,13 +524,21 @@
         android:background="#99000000"
         android:visibility="gone">
 
-        <LinearLayout
+        <com.aurumtv.app.ui.MaxHeightScrollView
+            android:id="@+id/playerErrorPanel"
             android:layout_width="520dp"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:background="@drawable/bg_menu_panel"
-            android:orientation="vertical"
-            android:padding="24dp">
+            android:descendantFocusability="afterDescendants"
+            android:focusable="false"
+            android:overScrollMode="never">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="24dp">
 
             <TextView
                 android:id="@+id/playerErrorMsg"
@@ -532,6 +556,7 @@
                 android:layout_marginTop="18dp"
                 android:minWidth="160dp"
                 android:text="@string/player_retry" />
-        </LinearLayout>
+            </LinearLayout>
+        </com.aurumtv.app.ui.MaxHeightScrollView>
     </FrameLayout>
 </FrameLayout>

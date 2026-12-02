@@ -1,6 +1,5 @@
 package com.aurumtv.app.ui
 
-import android.app.Dialog
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -39,10 +38,12 @@ class ConfirmDialog : DialogFragment() {
         }
     }
 
-    override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-        val dialog = super.onCreateDialog(savedInstanceState)
-        dialog.window?.setBackgroundDrawableResource(R.drawable.bg_sheet)
-        return dialog
+    override fun onStart() {
+        super.onStart()
+        // Dialog windows are separate windows: full screen + sheet
+        // sizing (min(520px,92vw), max-height 100dvh-36) apply here.
+        val root = view ?: return
+        dialog?.let { AurumFullScreen.applySheet(it, root) }
     }
 
     override fun onCreateView(

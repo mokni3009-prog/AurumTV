@@ -160,6 +160,18 @@ class PlayerActivity : AurumActivity() {
         infoPanelRoot = findViewById(R.id.infoPanelRoot)
         playerErrorRoot = findViewById(R.id.playerErrorRoot)
         playerErrorMsg = findViewById(R.id.playerErrorMsg)
+        // Overlay panels: width capped by vw, max-height 88% of the
+        // viewport with internal scrolling (prototype .tm-panel /
+        // .info-card) — never clipped on short landscape phones.
+        FirstScreenResponsive.bindOverlayPanel(
+            window.decorView, findViewById(R.id.trackMenuPanel), 520f, 0.94f, 0.88f,
+        )
+        FirstScreenResponsive.bindOverlayPanel(
+            window.decorView, findViewById(R.id.infoPanel), 520f, 0.92f, 0.88f,
+        )
+        FirstScreenResponsive.bindOverlayPanel(
+            window.decorView, findViewById(R.id.playerErrorPanel), 520f, 0.94f, 0.88f,
+        )
 
         findViewById<TextView>(R.id.playerTitle).text = title
         findViewById<ImageView>(R.id.btnPlayerBack).setOnClickListener { finish() }

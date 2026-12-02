@@ -45,10 +45,12 @@ class AddListActivity : AurumActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_add_list)
+        FirstScreenResponsive.bindLogin(findViewById(R.id.loginRoot))
         val fieldUrl = findViewById<EditText>(R.id.fieldUrl)
         val fieldName = findViewById<EditText>(R.id.fieldName)
         loginError = findViewById<TextView>(R.id.loginError)
         loadingOverlay = findViewById(R.id.loadingOverlay)
+        FirstScreenResponsive.bindLoading(findViewById(R.id.loginRoot), loadingOverlay)
         loadLead = loadingOverlay.findViewById(R.id.loadLead)
         loadProgress = loadingOverlay.findViewById(R.id.loadProgress)
         loadPct = loadingOverlay.findViewById(R.id.loadPct)

@@ -2,7 +2,9 @@
 <!-- Loading overlay (prototype #loading): logo, title, lead (list name),
      server pill, total bar + meta, 3 VERTICAL category cards (icon +
      title + description + count + unit + status + mini bar), 4 steps,
-     note, centered cancel. Included (gone) inside AddListActivity. -->
+     note, centered cancel. Included (gone) inside AddListActivity.
+     Card width min(600px,94vw), max-height calc(100dvh - 36px),
+     internal scroll — FirstScreenResponsive, never fixed dp. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/loadingRoot"
     android:layout_width="match_parent"
@@ -10,23 +12,27 @@
     android:background="@drawable/bg_app"
     android:visibility="gone">
 
-    <ScrollView
+    <LinearLayout
+        android:id="@+id/loadingViewport"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:fillViewport="true">
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="18dp">
 
-        <LinearLayout
-            android:layout_width="match_parent"
+        <com.aurumtv.app.ui.MaxHeightScrollView
+            android:id="@+id/loadCard"
+            android:layout_width="600dp"
             android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:gravity="center"
-            android:orientation="vertical"
-            android:padding="18dp">
+            android:background="@drawable/bg_login_card"
+            android:descendantFocusability="afterDescendants"
+            android:focusable="false"
+            android:overScrollMode="never">
 
             <LinearLayout
-                android:layout_width="600dp"
+                android:id="@+id/loadCardContent"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_login_card"
                 android:orientation="vertical"
                 android:paddingStart="28dp"
                 android:paddingTop="24dp"
@@ -34,7 +40,8 @@
                 android:paddingBottom="22dp">
 
                 <ImageView
-                    android:layout_width="84dp"
+                    android:id="@+id/loadLogo"
+                    android:layout_width="104dp"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center_horizontal"
                     android:layout_marginBottom="10dp"
@@ -43,8 +50,10 @@
                     android:src="@drawable/aurum_tv_logo" />
 
                 <TextView
+                    android:id="@+id/loadTitle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginBottom="4dp"
                     android:fontFamily="@font/font_display"
                     android:gravity="center"
                     android:text="@string/load_title"
@@ -56,14 +65,16 @@
                     android:id="@+id/loadLead"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
+                    android:layout_gravity="center_horizontal"
                     android:layout_marginBottom="14dp"
+                    android:lineSpacingMultiplier="1.5"
                     android:fontFamily="@font/font_body"
                     android:gravity="center"
                     android:textColor="@color/aurum_ink_dim"
                     android:textSize="13.5sp" />
 
                 <LinearLayout
+                    android:id="@+id/loadServer"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center_horizontal"
@@ -132,8 +143,10 @@
                 </LinearLayout>
 
                 <LinearLayout
+                    android:id="@+id/loadCats"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginBottom="14dp"
                     android:orientation="vertical">
 
                     <LinearLayout
@@ -176,12 +189,13 @@
                                 android:orientation="vertical">
 
                                 <TextView
+                                    android:id="@+id/loadCatTitleChannels"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:fontFamily="@font/font_body"
                                     android:text="@string/load_chan"
                                     android:textColor="@color/aurum_ink"
-                                    android:textSize="14sp"
+                                    android:textSize="14.5sp"
                                     android:textStyle="bold" />
 
                                 <TextView
@@ -206,7 +220,7 @@
                                     android:fontFamily="@font/font_body"
                                     android:text="0"
                                     android:textColor="@color/aurum_ink"
-                                    android:textSize="18sp"
+                                    android:textSize="20sp"
                                     android:textStyle="bold" />
 
                                 <TextView
@@ -223,18 +237,23 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginStart="12dp"
+                                android:background="@drawable/bg_status_pill"
+                                android:paddingStart="9dp"
+                                android:paddingTop="4dp"
+                                android:paddingEnd="9dp"
+                                android:paddingBottom="4dp"
                                 android:fontFamily="@font/font_body"
                                 android:text="@string/load_status_wait"
                                 android:textColor="@color/aurum_ink_faint"
-                                android:textSize="12.5sp" />
+                                android:textSize="11.5sp" />
                         </LinearLayout>
 
                         <ProgressBar
                             android:id="@+id/loadBarChannels"
                             style="?android:attr/progressBarStyleHorizontal"
                             android:layout_width="match_parent"
-                            android:layout_height="5dp"
-                            android:layout_marginTop="8dp"
+                            android:layout_height="6dp"
+                            android:layout_marginTop="9dp"
                             android:max="100"
                             android:progress="0"
                             android:progressDrawable="@drawable/bg_progress" />
@@ -281,12 +300,13 @@
                                 android:orientation="vertical">
 
                                 <TextView
+                                    android:id="@+id/loadCatTitleMovies"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:fontFamily="@font/font_body"
                                     android:text="@string/load_mov"
                                     android:textColor="@color/aurum_ink"
-                                    android:textSize="14sp"
+                                    android:textSize="14.5sp"
                                     android:textStyle="bold" />
 
                                 <TextView
@@ -311,7 +331,7 @@
                                     android:fontFamily="@font/font_body"
                                     android:text="0"
                                     android:textColor="@color/aurum_ink"
-                                    android:textSize="18sp"
+                                    android:textSize="20sp"
                                     android:textStyle="bold" />
 
                                 <TextView
@@ -328,18 +348,23 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginStart="12dp"
+                                android:background="@drawable/bg_status_pill"
+                                android:paddingStart="9dp"
+                                android:paddingTop="4dp"
+                                android:paddingEnd="9dp"
+                                android:paddingBottom="4dp"
                                 android:fontFamily="@font/font_body"
                                 android:text="@string/load_status_wait"
                                 android:textColor="@color/aurum_ink_faint"
-                                android:textSize="12.5sp" />
+                                android:textSize="11.5sp" />
                         </LinearLayout>
 
                         <ProgressBar
                             android:id="@+id/loadBarMovies"
                             style="?android:attr/progressBarStyleHorizontal"
                             android:layout_width="match_parent"
-                            android:layout_height="5dp"
-                            android:layout_marginTop="8dp"
+                            android:layout_height="6dp"
+                            android:layout_marginTop="9dp"
                             android:max="100"
                             android:progress="0"
                             android:progressDrawable="@drawable/bg_progress" />
@@ -386,12 +411,13 @@
                                 android:orientation="vertical">
 
                                 <TextView
+                                    android:id="@+id/loadCatTitleSeries"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:fontFamily="@font/font_body"
                                     android:text="@string/load_ser"
                                     android:textColor="@color/aurum_ink"
-                                    android:textSize="14sp"
+                                    android:textSize="14.5sp"
                                     android:textStyle="bold" />
 
                                 <TextView
@@ -416,7 +442,7 @@
                                     android:fontFamily="@font/font_body"
                                     android:text="0"
                                     android:textColor="@color/aurum_ink"
-                                    android:textSize="18sp"
+                                    android:textSize="20sp"
                                     android:textStyle="bold" />
 
                                 <TextView
@@ -433,18 +459,23 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginStart="12dp"
+                                android:background="@drawable/bg_status_pill"
+                                android:paddingStart="9dp"
+                                android:paddingTop="4dp"
+                                android:paddingEnd="9dp"
+                                android:paddingBottom="4dp"
                                 android:fontFamily="@font/font_body"
                                 android:text="@string/load_status_wait"
                                 android:textColor="@color/aurum_ink_faint"
-                                android:textSize="12.5sp" />
+                                android:textSize="11.5sp" />
                         </LinearLayout>
 
                         <ProgressBar
                             android:id="@+id/loadBarSeries"
                             style="?android:attr/progressBarStyleHorizontal"
                             android:layout_width="match_parent"
-                            android:layout_height="5dp"
-                            android:layout_marginTop="8dp"
+                            android:layout_height="6dp"
+                            android:layout_marginTop="9dp"
                             android:max="100"
                             android:progress="0"
                             android:progressDrawable="@drawable/bg_progress" />
@@ -455,7 +486,6 @@
                     android:id="@+id/loadSteps"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
                     android:layout_marginBottom="12dp"
                     android:columnCount="2"
                     android:orientation="horizontal">
@@ -578,13 +608,15 @@
                 </GridLayout>
 
                 <TextView
+                    android:id="@+id/loadNote"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:fontFamily="@font/font_body"
                     android:gravity="center"
+                    android:lineSpacingMultiplier="1.5"
                     android:text="@string/load_note"
-                    android:textColor="@color/aurum_ink_dim"
-                    android:textSize="13sp" />
+                    android:textColor="@color/aurum_ink_faint"
+                    android:textSize="12sp" />
 
                 <Button
                     android:id="@+id/btnLoadCancel"
@@ -593,8 +625,14 @@
                     android:layout_height="wrap_content"
                     android:layout_gravity="center_horizontal"
                     android:layout_marginTop="14dp"
-                    android:text="@string/load_cancel" />
+                    android:minHeight="0dp"
+                    android:paddingStart="16dp"
+                    android:paddingTop="11dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="11dp"
+                    android:text="@string/load_cancel"
+                    android:textSize="14sp" />
             </LinearLayout>
-        </LinearLayout>
-    </ScrollView>
+        </com.aurumtv.app.ui.MaxHeightScrollView>
+    </LinearLayout>
 </FrameLayout>

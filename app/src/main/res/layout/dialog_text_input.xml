@@ -1,12 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Text-input popup (rename / create). Golden sheet, same identity as every popup (D47). -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.aurumtv.app.ui.MaxHeightScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/inputRoot"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_sheet"
-    android:orientation="vertical"
-    android:padding="@dimen/aurum_pad_lg">
+    android:descendantFocusability="afterDescendants"
+    android:focusable="false"
+    android:overScrollMode="never">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="@dimen/aurum_pad_lg">
 
     <TextView
         android:id="@+id/inputTitle"
@@ -52,3 +59,4 @@
     </LinearLayout>
 
 </LinearLayout>
+</com.aurumtv.app.ui.MaxHeightScrollView>

@@ -12,6 +12,7 @@ import android.widget.Button
 import android.widget.TextView
 import androidx.fragment.app.DialogFragment
 import com.aurumtv.app.R
+import com.aurumtv.app.ui.AurumFullScreen
 
 /**
  * PinPadDialog — the PIN screen, built for a remote, not a keyboard.
@@ -83,6 +84,12 @@ class PinPadDialog : DialogFragment() {
         val remaining = requireArguments().getLong(ARG_LOCKOUT_MS, 0L)
         if (remaining > 0) lockoutUntilMs = System.currentTimeMillis() + remaining
         isCancelable = true
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val root = view ?: return
+        dialog?.let { AurumFullScreen.applySheet(it, root) }
     }
 
     override fun onCreateView(

@@ -12,9 +12,6 @@ import android.view.View
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import com.aurumtv.app.R
 import com.aurumtv.app.settings.LocaleHelper
 import java.lang.ref.WeakReference
@@ -48,12 +45,7 @@ abstract class AurumActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
+        applyFullScreen()
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
@@ -62,6 +54,24 @@ abstract class AurumActivity : AppCompatActivity() {
                 }
             },
         )
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyFullScreen()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Returning from a dialog, the keyboard, or another app can
+        // restore the system bars; full screen is re-applied, not
+        // assumed from the onCreate call.
+        if (hasFocus) applyFullScreen()
+    }
+
+    private fun applyFullScreen() {
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        AurumFullScreen.apply(window)
     }
 
     /**

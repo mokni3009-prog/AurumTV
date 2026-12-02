@@ -1,13 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Generic confirmation dialog (exit confirmation, delete confirmations).
      Initial focus is ALWAYS "Annuler" (decision 46) — set in code. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.aurumtv.app.ui.MaxHeightScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/confirmRoot"
-    android:layout_width="520dp"
+    android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_sheet"
-    android:orientation="vertical"
-    android:padding="24dp">
+    android:descendantFocusability="afterDescendants"
+    android:focusable="false"
+    android:overScrollMode="never">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
 
     <TextView
         android:id="@+id/confirmTitle"
@@ -53,3 +60,4 @@
             android:text="@string/btn_quit" />
     </LinearLayout>
 </LinearLayout>
+</com.aurumtv.app.ui.MaxHeightScrollView>

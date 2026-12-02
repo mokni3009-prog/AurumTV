@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Login / add list (prototype #login): logo, title, lead, link field,
-     name field, "Se connecter", "Fichier M3U local".
+<!-- Login / add list (prototype #login): fixed inset 0, safe centre,
+     padding 18. The card is width min(470px,94vw), max-height
+     calc(100dvh - 36px), overflow-y auto — evaluated against the
+     actual window by FirstScreenResponsive, never fixed dp.
      NO demo option in the real app. Loading overlay included (gone). -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/loginRoot"
@@ -8,24 +10,27 @@
     android:layout_height="match_parent"
     android:background="@drawable/bg_app">
 
-    <ScrollView
+    <LinearLayout
+        android:id="@+id/loginViewport"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:fillViewport="true">
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="18dp">
 
-        <LinearLayout
-            android:layout_width="match_parent"
+        <com.aurumtv.app.ui.MaxHeightScrollView
+            android:id="@+id/loginCard"
+            android:layout_width="470dp"
             android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:gravity="center"
-            android:orientation="vertical"
-            android:padding="16dp">
+            android:background="@drawable/bg_login_card"
+            android:descendantFocusability="afterDescendants"
+            android:focusable="false"
+            android:overScrollMode="never">
 
             <LinearLayout
-                android:id="@+id/loginCard"
-                android:layout_width="470dp"
+                android:id="@+id/loginCardContent"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_login_card"
                 android:orientation="vertical"
                 android:paddingStart="28dp"
                 android:paddingTop="28dp"
@@ -33,7 +38,8 @@
                 android:paddingBottom="24dp">
 
                 <ImageView
-                    android:layout_width="84dp"
+                    android:id="@+id/loginLogo"
+                    android:layout_width="150dp"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center_horizontal"
                     android:layout_marginBottom="18dp"
@@ -42,8 +48,10 @@
                     android:src="@drawable/aurum_tv_logo" />
 
                 <TextView
+                    android:id="@+id/loginTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginBottom="4dp"
                     android:fontFamily="@font/font_display"
                     android:text="@string/login_title"
                     android:textColor="@color/aurum_gold2"
@@ -51,63 +59,67 @@
                     android:textStyle="bold" />
 
                 <TextView
+                    android:id="@+id/loginLead"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
                     android:layout_marginBottom="16dp"
                     android:fontFamily="@font/font_body"
+                    android:lineSpacingMultiplier="1.5"
                     android:text="@string/login_lead"
                     android:textColor="@color/aurum_ink_dim"
                     android:textSize="13.5sp" />
 
                 <TextView
+                    android:id="@+id/loginUrlLabel"
+                    android:labelFor="@+id/fieldUrl"
+                    style="@style/Aurum.Text.FieldLabel"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:fontFamily="@font/font_body"
-                    android:text="@string/login_url_label"
-                    android:textColor="@color/aurum_ink_dim"
-                    android:textSize="13.5sp"
-                    android:textStyle="bold" />
+                    android:layout_marginBottom="6dp"
+                    android:text="@string/login_url_label" />
 
                 <EditText
                     android:id="@+id/fieldUrl"
                     android:layout_width="match_parent"
                     android:layout_height="48dp"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginBottom="12dp"
                     android:background="@drawable/bg_field"
                     android:fontFamily="@font/font_body"
                     android:hint="@string/login_url_hint"
                     android:imeOptions="actionNext"
+                    android:nextFocusDown="@+id/fieldName"
+                    android:nextFocusForward="@+id/fieldName"
                     android:inputType="textUri"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
                     android:singleLine="true"
                     android:textColor="@color/aurum_ink"
                     android:textColorHint="@color/aurum_ink_faint"
                     android:textSize="15sp" />
 
                 <TextView
+                    android:id="@+id/loginNameLabel"
+                    android:labelFor="@+id/fieldName"
+                    style="@style/Aurum.Text.FieldLabel"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:fontFamily="@font/font_body"
-                    android:text="@string/login_name_label"
-                    android:textColor="@color/aurum_ink_dim"
-                    android:textSize="13.5sp"
-                    android:textStyle="bold" />
+                    android:layout_marginBottom="6dp"
+                    android:text="@string/login_name_label" />
 
                 <EditText
                     android:id="@+id/fieldName"
                     android:layout_width="match_parent"
                     android:layout_height="48dp"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginBottom="12dp"
                     android:background="@drawable/bg_field"
                     android:fontFamily="@font/font_body"
                     android:hint="@string/login_name_hint"
                     android:imeOptions="actionDone"
+                    android:nextFocusDown="@+id/btnAdd"
+                    android:nextFocusForward="@+id/btnAdd"
                     android:inputType="text"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
                     android:singleLine="true"
                     android:textColor="@color/aurum_ink"
                     android:textColorHint="@color/aurum_ink_faint"
@@ -117,7 +129,6 @@
                     android:id="@+id/loginError"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
                     android:fontFamily="@font/font_body"
                     android:gravity="center"
                     android:textColor="@color/aurum_danger"
@@ -130,7 +141,10 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="18dp"
-                    android:text="@string/login_submit" />
+                    android:minHeight="0dp"
+                    android:padding="13dp"
+                    android:text="@string/login_submit"
+                    android:textSize="15.5sp" />
 
                 <Button
                     android:id="@+id/btnFile"
@@ -138,10 +152,16 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="9dp"
-                    android:text="@string/login_file" />
+                    android:minHeight="0dp"
+                    android:paddingStart="16dp"
+                    android:paddingTop="11dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="11dp"
+                    android:text="@string/login_file"
+                    android:textSize="14sp" />
             </LinearLayout>
-        </LinearLayout>
-    </ScrollView>
+        </com.aurumtv.app.ui.MaxHeightScrollView>
+    </LinearLayout>
 
     <include
         android:id="@+id/loadingOverlay"

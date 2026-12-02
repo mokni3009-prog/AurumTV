@@ -53,6 +53,12 @@ class AddListSheet : DialogFragment() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        val root = view ?: return
+        dialog?.let { AurumFullScreen.applySheet(it, root) }
+    }
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,

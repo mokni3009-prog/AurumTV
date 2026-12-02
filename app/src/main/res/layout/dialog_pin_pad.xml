@@ -1,13 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- PIN pad dialog (kids-lock §4): 3×4 on-screen pad, D-pad first.
      Focus starts on "5". Digits are never shown — four dots fill. -->
-<LinearLayout
+<com.aurumtv.app.ui.MaxHeightScrollView
     xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/pinRoot"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@color/aurum_bg"
-    android:orientation="vertical"
-    android:padding="24dp">
+    android:descendantFocusability="afterDescendants"
+    android:focusable="false"
+    android:overScrollMode="never">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
 
     <TextView
         android:id="@+id/pinTitle"
@@ -56,3 +64,4 @@
         <Button android:id="@+id/pinKeyBack" android:layout_width="0dp" android:layout_height="64dp" android:layout_columnWeight="1" android:text="@string/pin_key_back" android:textSize="16sp" />
     </GridLayout>
 </LinearLayout>
+</com.aurumtv.app.ui.MaxHeightScrollView>

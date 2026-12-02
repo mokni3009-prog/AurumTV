@@ -101,6 +101,11 @@ class SeriesActivity : ListScreenBase() {
         seriesEmpty = findViewById(R.id.seriesEmpty)
         epMenuRoot = findViewById(R.id.epMenuRoot)
         rvEpisodes = findViewById(R.id.rvEpisodes)
+        // Episode menu: prototype .ep-menu max-height 264px, internal
+        // scrolling; width capped by vw so it never clips sideways.
+        FirstScreenResponsive.bindOverlayPanel(
+            window.decorView, findViewById(R.id.epMenuPanel), 520f, 0.94f, 0.88f, 264f,
+        )
         btnDetailPlay.setOnClickListener { playFirstEpisodeOfSeason() }
         btnEpisodes.setOnClickListener { toggleEpisodeMenu() }
         btnDetailFav.setOnClickListener { selectedItem?.let { toggleFav(it) } }
