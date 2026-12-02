@@ -5,9 +5,10 @@
 #
 # Flow:
 #   1. Build the signed universal release APK with Gradle (Temurin JDK 17).
-#   2. Verify exactly one *-universal.apk was produced, rename it to the
-#      fixed release name and publish a .sha256 checksum file next to it
-#      (the in-app self-updater verifies that digest before installing).
+#   2. Verify app-release.apk was produced (Gradle's default output name),
+#      rename it to the fixed release name and publish a .sha256 checksum
+#      file next to it (the in-app self-updater verifies that digest
+#      before installing).
 #   3. Upload both files as workflow artifacts (this is how the APK is
 #      retrieved for verification — screenshots / FTL).
 #
@@ -82,9 +83,9 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          apks=(app/build/outputs/apk/release/*-universal.apk)
+          apks=(app/build/outputs/apk/release/app-release.apk)
           if [ "${#apks[@]}" -ne 1 ]; then
-            echo "::error::Expected exactly one universal APK under app/build/outputs/apk/release/, found ${#apks[@]}."
+            echo "::error::Expected app-release.apk under app/build/outputs/apk/release/, found ${#apks[@]}."
             ls -R app/build/outputs/apk/release/ || true
             exit 1
           fi
