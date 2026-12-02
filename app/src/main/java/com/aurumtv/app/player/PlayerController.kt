@@ -354,6 +354,7 @@ class PlayerController(
     ): AttemptOutcome {
         // Per-engine monitor: report the actual selected engine.
         LiveStabilityProbe.onPlaybackStart(appContext, engine.id.name, item.isLive)
+        awaitSurfaceBeforePrepare(item)
         engine.prepare(item, startPositionMs)
         val outcome = waitForFirstFrame(engine, item)
         return when (outcome) {
@@ -388,6 +389,27 @@ class PlayerController(
                 AttemptOutcome.Failed(PlaybackError.Unknown("prepare-timeout"))
             }
             else -> AttemptOutcome.Failed(PlaybackError.EngineCrash("unexpected-state"))
+        }
+    }
+
+    /**
+     * A recovery retry must not prepare without a video surface
+     * (field 2026-12-02: mid-playback TransientNetwork, retry
+     * prepared with surfaceAttached=false, first-frame deadline then
+     * gave up although the stream itself was fine). The surface can
+     * be temporarily destroyed (background return / recreation);
+     * attachSurface() forwards the recreated surface to the active
+     * engine, so wait bounded for it instead of burning the attempt.
+     * On timeout prepare proceeds as before and the engine reports
+     * surface-missing honestly.
+     */
+    private suspend fun awaitSurfaceBeforePrepare(item: PlaybackItem) {
+        if (surface?.isValid == true) return
+        val deadlineMs = StabilityDecisionPolicy.surfaceWaitDeadlineMs(item.isLive)
+        var waitedMs = 0L
+        while (surface?.isValid != true && waitedMs < deadlineMs) {
+            delay(250L)
+            waitedMs += 250L
         }
     }
 
@@ -531,6 +553,9 @@ class PlayerController(
                         activeItem, engineMode, currentEngineId, outcome.error,
                     )) {
                         is StabilityCoordinator.LadderDecision.RetrySameEngine -> {
+                            // Recovery action, not a new defect: the
+                            // engine-failure report for this event
+                            // already carries the screenshot.
                             ErrorReporter.reportTechnical(
                                 appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
                                 "playback", "retry-same-engine",
@@ -539,6 +564,7 @@ class PlayerController(
                                     "delayMs" to decision.delayMs.toString(),
                                     "isLive" to activeItem.isLive.toString(),
                                 ),
+                                attachScreenshot = false,
                             )
                             delay(decision.delayMs)
                             outcome = attemptOn(
@@ -925,6 +951,8 @@ class PlayerController(
             },
         )
         if (httpStatus != null || error is PlaybackError.TransientNetwork) {
+            // Same event as engine-failure above, which already
+            // carries the screenshot; this is the network-class copy.
             ErrorReporter.reportTechnical(
                 appContext, ErrorReporter.TYPE_NETWORK_ERROR,
                 "playback", "stream-network-failure",
@@ -934,6 +962,7 @@ class PlayerController(
                     put("isLive", item.isLive.toString())
                     if (httpStatus != null) put("httpStatus", httpStatus.toString())
                 },
+                attachScreenshot = false,
             )
         }
     }

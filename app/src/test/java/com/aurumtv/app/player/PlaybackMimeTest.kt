@@ -65,6 +65,39 @@ class PlaybackMimeTest {
     }
 
     @Test
+    fun `container error on extensionless vod http reinterprets as hls once`() {
+        assertEquals(
+            PlaybackMimeKind.HLS,
+            reinterpretedMimeKind(
+                "http://host/movie/12345", false, PlaybackMimeKind.UNKNOWN, 3003,
+            ),
+        )
+        assertEquals(
+            PlaybackMimeKind.HLS,
+            reinterpretedMimeKind(
+                "https://host/series/678?token=x", false, PlaybackMimeKind.UNKNOWN, 3001,
+            ),
+        )
+        // Known progressive VOD / explicit progressive output: never.
+        assertNull(
+            reinterpretedMimeKind(
+                "http://host/movie/file.mkv", false, PlaybackMimeKind.UNKNOWN, 3003,
+            ),
+        )
+        assertNull(
+            reinterpretedMimeKind(
+                "http://host/get.php?output=ts", false, PlaybackMimeKind.UNKNOWN, 3003,
+            ),
+        )
+        // Local files are never reinterpreted.
+        assertNull(
+            reinterpretedMimeKind(
+                "file:///storage/movie/12345", false, PlaybackMimeKind.UNKNOWN, 3003,
+            ),
+        )
+    }
+
+    @Test
     fun `explicit progressive output query routes unknown not hls`() {
         assertEquals(
             PlaybackMimeKind.UNKNOWN,

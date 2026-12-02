@@ -2,6 +2,18 @@ package com.aurumtv.app.player
 
 internal enum class PlaybackMimeKind { HLS, DASH, UNKNOWN }
 
+private val progressiveExtensions = setOf(
+    "ts", "m2ts", "mts", "raw", "mp4", "m4v", "mkv", "avi", "mov",
+    "webm", "flv", "vob", "ogv", "3gp", "wmv", "asf", "mpg", "mpeg",
+    "divx", "rm", "vvc", "h266", "cmfv", "cmfa", "mp3", "aac", "ogg", "opus", "wav", "flac", "m4a",
+)
+
+private fun hasExplicitProgressiveOutput(queryValues: List<String>): Boolean =
+    queryValues.any {
+        it == "ts" || it == "mpegts" || it == "raw" ||
+            it.endsWith(".ts") || it.endsWith(".raw")
+    }
+
 /**
  * Container routing hint for ExoPlayer. The path/query are inspected
  * structurally (never "contains m3u8 anywhere"): a manifest extension
@@ -29,21 +41,12 @@ internal fun playbackMimeKind(url: String, isLive: Boolean): PlaybackMimeKind {
     // is a raw TS/other container, never a playlist. Routing it to
     // HLS first guarantees a manifest parse failure + a wasted
     // provider connection before reinterpretation (field 2026-12-02).
-    if (queryValues.any {
-            it == "ts" || it == "mpegts" || it == "raw" ||
-                it.endsWith(".ts") || it.endsWith(".raw")
-        }
-    ) {
+    if (hasExplicitProgressiveOutput(queryValues)) {
         return PlaybackMimeKind.UNKNOWN
     }
     if (queryValues.any { it == "mpd" || it.endsWith(".mpd") }) {
         return PlaybackMimeKind.DASH
     }
-    val progressiveExtensions = setOf(
-        "ts", "m2ts", "mts", "raw", "mp4", "m4v", "mkv", "avi", "mov",
-        "webm", "flv", "vob", "ogv", "3gp", "wmv", "asf", "mpg", "mpeg",
-        "divx", "rm", "vvc", "h266", "cmfv", "cmfa", "mp3", "aac", "ogg", "opus", "wav", "flac", "m4a",
-    )
     val extension = lastSegment.substringAfterLast('.', "")
     val isHttp = lower.startsWith("http://") || lower.startsWith("https://")
     if (isLive && isHttp && extension !in progressiveExtensions) {
@@ -59,7 +62,13 @@ internal fun playbackMimeKind(url: String, isLive: Boolean): PlaybackMimeKind {
  * 3002/3004 and the same engine retries once without a forced MIME so
  * its extractors can sniff the real container. Conversely, an unknown
  * live HTTP item that fails container parsing retries once as HLS.
- * Explicit .m3u8/.mpd items are never reinterpreted.
+ * The same applies to extension-less VOD over HTTP (field
+ * 2026-12-02: UNKNOWN mime, 3003, reinterpreted=false, then a
+ * prepare-timeout give-up): progressive sniffing already failed, so
+ * one bounded HLS retry is the remaining interpretation. VOD with a
+ * known progressive extension or explicit progressive output query
+ * is never reinterpreted. Explicit .m3u8/.mpd items are never
+ * reinterpreted.
  */
 internal fun reinterpretedMimeKind(
     url: String,
@@ -73,11 +82,17 @@ internal fun reinterpretedMimeKind(
     val path = lower.substringBefore('?').substringBefore('#')
     val explicitManifest = path.endsWith(".m3u8") || path.contains(".m3u8/") ||
         path.endsWith(".mpd") || path.contains(".mpd/")
+    val query = lower.substringAfter('?', "").substringBefore('#')
+    val queryValues = query.split('&').map { it.substringAfter('=', "") }
+    val extension = path.substringAfterLast('/').substringAfterLast('.', "")
+    val isHttp = lower.startsWith("http://") || lower.startsWith("https://")
+    val vodMayBeHls = !isLive && extension !in progressiveExtensions &&
+        !hasExplicitProgressiveOutput(queryValues)
     return when {
         manifestError && current != PlaybackMimeKind.UNKNOWN && !explicitManifest ->
             PlaybackMimeKind.UNKNOWN
-        containerError && current == PlaybackMimeKind.UNKNOWN && isLive &&
-            (lower.startsWith("http://") || lower.startsWith("https://")) ->
+        containerError && current == PlaybackMimeKind.UNKNOWN && isHttp &&
+            (isLive || vodMayBeHls) ->
             PlaybackMimeKind.HLS
         else -> null
     }

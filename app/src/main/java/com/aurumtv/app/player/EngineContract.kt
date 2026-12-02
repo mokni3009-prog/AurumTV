@@ -79,6 +79,18 @@ sealed interface EngineState {
 }
 
 /**
+ * Engine state after Media3 STATE_IDLE. Terminal Error/Released are
+ * sticky: IDLE is the normal aftermath of a player error, not a new
+ * prepare. Only an explicit prepare() moves Error back to Preparing.
+ */
+internal fun idleEngineState(current: EngineState): EngineState =
+    if (current is EngineState.Error || current is EngineState.Released) {
+        current
+    } else {
+        EngineState.Preparing
+    }
+
+/**
  * One selectable audio or subtitle track of the current stream, as
  * enumerated by the active engine. [id] is opaque and engine-specific
  * (only meaningful to the engine that produced it, only for the current

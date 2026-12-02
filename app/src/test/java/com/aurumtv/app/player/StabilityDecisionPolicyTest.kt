@@ -33,6 +33,12 @@ class StabilityDecisionPolicyTest {
     }
 
     @Test
+    fun `surface wait before recovery prepare is bounded`() {
+        assertEquals(10_000L, StabilityDecisionPolicy.surfaceWaitDeadlineMs(true))
+        assertEquals(15_000L, StabilityDecisionPolicy.surfaceWaitDeadlineMs(false))
+    }
+
+    @Test
     fun `manifest parser load errors are terminal, segment parse retries`() {
         // Media3 C.DATA_TYPE_MEDIA = 1, MANIFEST = 4.
         assertTrue(StabilityDecisionPolicy.isTerminalLoadError("ParserException", 4))

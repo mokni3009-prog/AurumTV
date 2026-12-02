@@ -273,7 +273,13 @@ class ExoEngine(context: Context) : IPlayerEngine {
                         _state.value = EngineState.Ended
                     }
                 }
-                Player.STATE_IDLE -> _state.value = EngineState.Preparing
+                // STATE_IDLE follows onPlayerError in Media3; it must
+                // never overwrite the terminal Error (field
+                // 2026-12-02: 3003 recorded, state back to Preparing,
+                // first-frame deadline then reported Unknown
+                // prepare-timeout instead of the real Decoder error).
+                // Explicit prepare()/release() own the next state.
+                Player.STATE_IDLE -> _state.value = idleEngineState(_state.value)
             }
         }
 

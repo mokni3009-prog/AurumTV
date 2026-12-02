@@ -114,6 +114,14 @@ internal object StabilityDecisionPolicy {
         return if (progressing) minOf(max, elapsedMs + 5_000L) else elapsedMs
     }
 
+    /**
+     * Bounded wait for a recreated video surface before a recovery
+     * prepare: same base budget as the first-frame deadline, never
+     * indefinite (a permanently gone surface still fails honestly).
+     */
+    fun surfaceWaitDeadlineMs(isLive: Boolean): Long =
+        firstFrameDeadlineMs(isLive, elapsedMs = 0L, lastProgressElapsedMs = -1L)
+
     /** VVC/H.266 is never filtered out (decision 26). */
     fun isVvcMime(mimeType: String?): Boolean {
         val mime = mimeType?.lowercase().orEmpty()
