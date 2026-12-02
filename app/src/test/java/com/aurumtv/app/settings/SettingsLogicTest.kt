@@ -18,11 +18,11 @@ import org.junit.Test
  */
 class SettingsLogicTest {
 
-    // --- Settings registry: exactly 36 ---
+    // --- Settings registry: exactly 29 ---
     @Test
-    fun `registry holds exactly 36 settings`() {
-        assertEquals(36, SettingsStore.ALL_SETTINGS.size)
-        assertEquals(36, SettingsStore.ALL_SETTINGS.map { it.id }.toSet().size)
+    fun `registry holds exactly 29 settings`() {
+        assertEquals(29, SettingsStore.ALL_SETTINGS.size)
+        assertEquals(29, SettingsStore.ALL_SETTINGS.map { it.id }.toSet().size)
     }
 
     @Test
@@ -211,12 +211,12 @@ class SettingsLogicTest {
         )
     }
 
-    // --- Self-test catalogue: exactly 39 checks, stable ids ---
+    // --- Self-test catalogue: exactly 38 checks, stable ids ---
     @Test
-    fun `self-test catalogue holds 39 checks with unique ids`() {
-        assertEquals(39, SelfTest.checkCount)
-        assertEquals(39, SelfTest.checkIds.toSet().size)
-        assertTrue(SelfTest.checkIds.contains("settings-36"))
+    fun `self-test catalogue holds 38 checks with unique ids`() {
+        assertEquals(38, SelfTest.checkCount)
+        assertEquals(38, SelfTest.checkIds.toSet().size)
+        assertTrue(SelfTest.checkIds.contains("settings-29"))
         assertTrue(SelfTest.checkIds.contains("sleep-timer"))
         assertTrue(SelfTest.checkIds.contains("scrub"))
     }

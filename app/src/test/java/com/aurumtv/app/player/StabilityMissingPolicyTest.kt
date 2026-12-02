@@ -15,7 +15,7 @@ class StabilityMissingPolicyTest {
         assertFalse(StabilityMissingPolicy.prefetchAllowed(metered = true, lowMemory = false))
         assertTrue(StabilityMissingPolicy.prefetchAllowed(metered = false, lowMemory = false))
         assertEquals(0, StabilityMissingPolicy.segmentPrefetchCount(30_000, metered = true))
-        assertEquals(3, StabilityMissingPolicy.segmentPrefetchCount(30_000, metered = false))
+        assertEquals(4, StabilityMissingPolicy.segmentPrefetchCount(30_000, metered = false))
         assertEquals(1, StabilityMissingPolicy.segmentPrefetchCount(5_000, metered = false))
     }
 

@@ -103,7 +103,7 @@ object LiveStabilityProbe {
     val MISSING: Set<Int> = emptySet()
     val OWNER_REJECTED: Set<Int> =
         StabilityDecisionRegistry.techniques(StabilityDecisionRegistry.Mode.REJECTED) +
-            setOf(1,2,3,4,5,6,7,36,40,41,42,44,47,48,49,51,53,54,59,60,61,65,67,68,69,71,73,74,76,79,85,86,108,123,132,133,134,135,136,137,138,154,157,159,161,167,169,180,182,202,203,204,205)
+            setOf(1,2,3,4,5,6,7,23,36,40,41,42,44,47,48,49,51,53,54,59,60,61,65,67,68,69,71,73,74,76,79,85,86,108,123,132,133,134,135,136,137,138,154,157,159,161,167,169,180,182,202,203,204,205)
 
     /** Backwards-compatible name for older tests/callers. */
     val NOT_APPLICABLE_OR_CONFLICT: Set<Int> get() = OWNER_REJECTED

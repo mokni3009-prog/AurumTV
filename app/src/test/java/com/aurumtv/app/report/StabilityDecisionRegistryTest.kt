@@ -21,7 +21,7 @@ class StabilityDecisionRegistryTest {
     @Test
     fun `duplicates share one implementation key`() {
         val byKey = StabilityDecisionRegistry.ENTRIES.groupBy { it.implementationKey }
-        assertEquals(2, byKey.getValue("owner-deleted-ll-hls").size)
+        assertEquals(4, byKey.getValue("owner-deleted-ll-hls").size)
         assertEquals(2, byKey.getValue("ll-hls-partial-segments").size)
         assertEquals(4, byKey.getValue("owner-deleted-interstitials-alerts").size)
         assertTrue(

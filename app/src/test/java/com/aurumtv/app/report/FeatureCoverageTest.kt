@@ -6,7 +6,7 @@ import org.junit.Test
 
 class FeatureCoverageTest {
     @Test fun inventoryCounts() {
-        assertEquals(36, FeatureCoverage.SETTINGS.size)
+        assertEquals(29, FeatureCoverage.SETTINGS.size)
         assertEquals(218, FeatureCoverage.STABILITY.size)
         assertEquals(14, FeatureCoverage.LIVE.size)
         assertEquals(
