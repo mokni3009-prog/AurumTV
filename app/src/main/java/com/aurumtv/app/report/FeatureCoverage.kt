@@ -102,7 +102,36 @@ object FeatureCoverage {
         else FeatureEntry("live-%02d".format(n), "absent-by-spec", uiRelated = false, individuallyMonitored = false)
     }
 
-    val ALL: List<FeatureEntry> = FUNCTIONAL + SETTINGS + STABILITY + QUALITY + LIVE
+    /**
+     * Anticipated failures (owner expansion 2026-12-02): plausible
+     * defects that have not happened yet. Each maps to an
+     * expected-result verification or a generic detector; grouped
+     * where only a shared signal can surface it.
+     */
+    val ANTICIPATED: List<FeatureEntry> = listOf(
+        single("startup-routing", ErrorReporter.TYPE_BOOTSTRAP_ERROR, ui = true),
+        single("orientation-fullscreen", ErrorReporter.TYPE_UI_ERROR, ui = true),
+        single("activity-recreation", ErrorReporter.TYPE_UI_ERROR, ui = true),
+        single("focus", ErrorReporter.TYPE_UI_ERROR, ui = true),
+        single("wrong-destination", ErrorReporter.TYPE_NAVIGATION_ERROR, ui = true),
+        single("popup-routing", ErrorReporter.TYPE_UI_ERROR, ui = true),
+        single("second-tap-open", ErrorReporter.TYPE_UI_ERROR, ui = true),
+        single("preview-tap", ErrorReporter.TYPE_PLAYBACK_ERROR, ui = true),
+        single("packages-list", ErrorReporter.TYPE_CONTENT_EMPTY, ui = true),
+        single("parser", ErrorReporter.TYPE_IMPORT_ERROR),
+        single("tls", ErrorReporter.TYPE_NETWORK_ERROR),
+        single("http-status", ErrorReporter.TYPE_NETWORK_ERROR),
+        single("http-884", ErrorReporter.TYPE_NETWORK_ERROR),
+        single("anr", ErrorReporter.TYPE_ANR),
+        single("native-crash", ErrorReporter.TYPE_CRASH),
+        single("reporter-itself", ErrorReporter.TYPE_CRASH),
+        grouped("stalls", ErrorReporter.TYPE_PLAYBACK_ERROR),
+        grouped("track-enumeration", ErrorReporter.TYPE_PLAYBACK_ERROR, ui = true),
+        grouped("install-permission", ErrorReporter.TYPE_INSTALL_ERROR, ui = true),
+        grouped("storage-full", ErrorReporter.TYPE_DATABASE_ERROR),
+    )
+
+    val ALL: List<FeatureEntry> = FUNCTIONAL + ANTICIPATED + SETTINGS + STABILITY + QUALITY + LIVE
 
     private val byId: Map<String, FeatureEntry> = ALL.associateBy { it.id }
 

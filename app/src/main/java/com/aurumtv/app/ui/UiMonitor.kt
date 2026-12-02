@@ -1,6 +1,7 @@
 package com.aurumtv.app.ui
 
 import android.app.Activity
+import android.content.res.Configuration
 import android.view.View
 import com.aurumtv.app.R
 import com.aurumtv.app.report.ErrorReporter
@@ -51,6 +52,15 @@ object UiMonitor {
                     view == null -> found += "$screen:missing-view"
                     view.visibility == View.GONE -> found += "$screen:gone-view"
                 }
+            }
+            if (activity.resources.configuration.orientation !=
+                Configuration.ORIENTATION_LANDSCAPE
+            ) {
+                found += "$screen:not-landscape"
+            }
+            val decor = activity.window?.decorView
+            if (decor != null && decor.width > 0 && decor.height > decor.width) {
+                found += "$screen:portrait-window"
             }
             verifiedScreens++
             faults = found
