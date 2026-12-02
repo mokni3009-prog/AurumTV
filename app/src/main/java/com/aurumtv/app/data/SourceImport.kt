@@ -171,6 +171,8 @@ class SourceImport(
         val totalSeries: Int? = null,
         val entriesProcessed: Int = 0,
         val totalEntries: Int? = null,
+        val httpStatus: Int? = null,
+        val redirectCount: Int = 0,
     )
 
     sealed class ImportError(message: String) : Exception(message) {
