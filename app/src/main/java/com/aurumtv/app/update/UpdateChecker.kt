@@ -132,14 +132,24 @@ object UpdateChecker {
             val url = URL(LATEST_URL)
             conn = url.openConnection() as HttpURLConnection
             conn.setRequestProperty("Accept", "application/vnd.github+json")
+            // GitHub's API requires a User-Agent; identify the app plainly.
+            conn.setRequestProperty("User-Agent", "AURUM-TV")
             conn.connectTimeout = 10_000
             conn.readTimeout = 10_000
             if (conn.responseCode != 200) {
-                ErrorReporter.reportTechnical(
-                    context, ErrorReporter.TYPE_UPDATE_ERROR,
-                    "update", "fetch-latest-http",
-                    mapOf("httpStatus" to conn.responseCode.toString()),
-                )
+                if (isRateLimited(conn.responseCode)) {
+                    // 403/429 from the unauthenticated GitHub API is rate
+                    // limiting (60 req/hour/IP), not an app bug: local log
+                    // only, no error report, no user-visible error
+                    // (github-self-update §1 rule 3).
+                    Log.w(TAG, "releases API rate-limited: HTTP ${conn.responseCode}")
+                } else {
+                    ErrorReporter.reportTechnical(
+                        context, ErrorReporter.TYPE_UPDATE_ERROR,
+                        "update", "fetch-latest-http",
+                        mapOf("httpStatus" to conn.responseCode.toString()),
+                    )
+                }
                 return@withContext null
             }
             val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
@@ -212,6 +222,15 @@ object UpdateChecker {
             try { conn?.disconnect() } catch (_: Exception) { }
         }
     }
+
+    /**
+     * True when GitHub refused the unauthenticated request for rate
+     * limiting (403 primary limit, 429 secondary limit). That is an
+     * expected, self-healing condition — never an error report and
+     * never a self-test failure.
+     */
+    internal fun isRateLimited(httpStatus: Int): Boolean =
+        httpStatus == 403 || httpStatus == 429
 
     /** True when [latest] (e.g. "v1.0.3") is newer than [current] (e.g. "1.0.2"). */
     fun isNewer(latest: String, current: String): Boolean {

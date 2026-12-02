@@ -19,6 +19,7 @@ import com.aurumtv.app.settings.LocaleHelper
 import com.aurumtv.app.settings.SettingsStore
 import com.aurumtv.app.settings.SleepTimer
 import com.aurumtv.app.ui.UiMovementMonitor
+import com.aurumtv.app.update.UpdateChecker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -407,8 +408,16 @@ object SelfTest {
             val code = httpGetCode(
                 "https://api.github.com/repos/mokni3009-prog/AurumTV/releases/latest", 8000
             )
-            if (code in 200..299 || code == 404) pass("update", "network", "endpoint HTTP $code")
-            else fail("update", "network", "HTTP $code")
+            when {
+                code in 200..299 || code == 404 ->
+                    pass("update", "network", "endpoint HTTP $code")
+                // GitHub rate limiting (403/429) proves the endpoint is
+                // reachable; it is not an app defect and must not turn
+                // the self-test red (github-self-update §1 rule 3).
+                UpdateChecker.isRateLimited(code) ->
+                    pass("update", "network", "endpoint rate-limited HTTP $code")
+                else -> fail("update", "network", "HTTP $code")
+            }
         } catch (t: Throwable) {
             fail("update", "network", t.javaClass.simpleName)
         }
