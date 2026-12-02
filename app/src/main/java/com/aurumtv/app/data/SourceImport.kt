@@ -13,6 +13,7 @@ import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Dns
@@ -686,11 +687,19 @@ object DnsModule {
     fun appClient(context: Context, provider: DnsProvider): OkHttpClient {
         val bootstrap = bootstrapClient(context)
         return bootstrap.newBuilder()
+            // playlist-download §4.1 contract values: generous read
+            // timeout (a 150k list streams for minutes), redirects on.
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
             .dns(buildDoh(context, provider))
             .addInterceptor { chain ->
                 chain.proceed(
                     chain.request().newBuilder()
                         .header("User-Agent", VLC_USER_AGENT)
+                        .header("Accept", "*/*")
                         .build(),
                 )
             }
