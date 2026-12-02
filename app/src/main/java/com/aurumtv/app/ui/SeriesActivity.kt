@@ -33,7 +33,7 @@ import kotlinx.coroutines.withContext
 class SeriesActivity : ListScreenBase() {
 
     override val sidebarScreen: AurumSidebar.Screen = AurumSidebar.Screen.SERIES
-    override val sidebarCollapsed: Boolean = true
+    override val sidebarCollapsesInLists: Boolean = true
     override val exitOnBack: Boolean = true
 
     private lateinit var rvPackages: RecyclerView
@@ -117,6 +117,7 @@ class SeriesActivity : ListScreenBase() {
         rvEpisodes.layoutManager = LinearLayoutManager(this)
         rvEpisodes.adapter = episodeAdapter
         attachPaging(rvItems) { loadNextPage() }
+        bindSidebarCollapseOnListEntry(rvPackages, rvItems, rvEpisodes)
         loadPackages()
     }
 

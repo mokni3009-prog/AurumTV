@@ -15,9 +15,10 @@ import com.aurumtv.app.R
  * Live TV / Movies / Séries / Favori / Paramètres / Profil — Recherche
  * FIRST. NO logo in the sidebar (coach decision 2026-11-29) and NO
  * profile name at the bottom — the footer is the expiry date as plain
- * text under a gold divider. The sidebar auto-collapses to the icons
- * rail (62dp) in list screens and expands when focus returns to it
- * (plan §3.4). There is NO persistent "active section" highlight
+ * text under a gold divider. Owner rule (2026-12-02): the sidebar
+ * stays expanded and collapses ONLY when the user moves into a
+ * package list or a channel/content list; section taps and sidebar
+ * focus expand it. There is NO persistent "active section" highlight
  * (plan §0 rule 1): the only highlight is the focused element.
  */
 class AurumSidebar @JvmOverloads constructor(

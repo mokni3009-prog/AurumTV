@@ -25,7 +25,7 @@ import kotlinx.coroutines.withContext
 class ProfileActivity : ListScreenBase() {
 
     override val sidebarScreen: AurumSidebar.Screen = AurumSidebar.Screen.PROFILE
-    override val sidebarCollapsed: Boolean = false
+    override val sidebarCollapsesInLists: Boolean = false
     override val exitOnBack: Boolean = true
 
     private lateinit var rvProfiles: RecyclerView

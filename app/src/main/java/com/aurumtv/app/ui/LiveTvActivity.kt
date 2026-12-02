@@ -33,7 +33,7 @@ import kotlinx.coroutines.withContext
 class LiveTvActivity : ListScreenBase() {
 
     override val sidebarScreen: AurumSidebar.Screen = AurumSidebar.Screen.LIVE
-    override val sidebarCollapsed: Boolean = true
+    override val sidebarCollapsesInLists: Boolean = true
     override val exitOnBack: Boolean = true
 
     private lateinit var rvPackages: RecyclerView
@@ -106,6 +106,7 @@ class LiveTvActivity : ListScreenBase() {
         rvChannels.nextFocusUpId = R.id.searchPill
         findViewById<View>(R.id.searchPill).nextFocusDownId = R.id.rvChannels
         attachPaging(rvChannels) { loadNextChannelPage() }
+        bindSidebarCollapseOnListEntry(rvPackages, rvChannels)
 
         loadPackages()
     }

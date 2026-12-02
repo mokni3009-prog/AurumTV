@@ -28,7 +28,7 @@ import kotlinx.coroutines.withContext
 class FavoritesActivity : ListScreenBase() {
 
     override val sidebarScreen: AurumSidebar.Screen = AurumSidebar.Screen.FAVORITES
-    override val sidebarCollapsed: Boolean = true
+    override val sidebarCollapsesInLists: Boolean = true
     override val exitOnBack: Boolean = true
 
     private lateinit var rvFavChannels: RecyclerView
@@ -77,6 +77,7 @@ class FavoritesActivity : ListScreenBase() {
         rvFavChannels.adapter = chanAdapter
         rvFavMovies.adapter = movieAdapter
         rvFavSeries.adapter = seriesAdapter
+        bindSidebarCollapseOnListEntry(rvFavChannels, rvFavMovies, rvFavSeries)
 
         findViewById<Button>(R.id.favBrowseChannels).setOnClickListener { navigateTo(AurumSidebar.Screen.LIVE) }
         findViewById<Button>(R.id.favBrowseMovies).setOnClickListener { navigateTo(AurumSidebar.Screen.MOVIES) }
@@ -135,7 +136,10 @@ class FavoritesActivity : ListScreenBase() {
             favEmptyChannels.visibility = if (data.first.first.isEmpty()) View.VISIBLE else View.GONE
             favEmptyMovies.visibility = if (data.first.second.isEmpty()) View.VISIBLE else View.GONE
             favEmptySeries.visibility = if (data.first.third.isEmpty()) View.VISIBLE else View.GONE
-            // Initial focus: first item in the first non-empty section.
+            // Initial focus stays on the sidebar (owner rule: collapse
+            // only when the user moves into a list). Once collapsed,
+            // restore focus into the first non-empty section.
+            if (sidebar?.isCollapsed() != true) return@launch
             val first = when {
                 data.first.first.isNotEmpty() -> rvFavChannels
                 data.first.second.isNotEmpty() -> rvFavMovies

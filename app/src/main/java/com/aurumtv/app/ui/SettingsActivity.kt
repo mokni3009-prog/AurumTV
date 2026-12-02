@@ -25,7 +25,7 @@ import kotlinx.coroutines.withContext
 class SettingsActivity : ListScreenBase(), SettingsStore.SettingsHost {
 
     override val sidebarScreen: AurumSidebar.Screen = AurumSidebar.Screen.SETTINGS
-    override val sidebarCollapsed: Boolean = false
+    override val sidebarCollapsesInLists: Boolean = false
     override val exitOnBack: Boolean = true
 
     override fun onCreate(savedInstanceState: Bundle?) {

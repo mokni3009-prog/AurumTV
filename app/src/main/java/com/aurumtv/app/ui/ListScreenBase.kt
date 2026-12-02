@@ -1,7 +1,9 @@
 package com.aurumtv.app.ui
 
 import android.content.Intent
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -42,10 +44,14 @@ abstract class ListScreenBase : AurumActivity() {
     /** Sidebar item that owns this screen (null = no sidebar). */
     protected open val sidebarScreen: AurumSidebar.Screen? = null
 
-    /** True on list screens: the sidebar starts collapsed to the 62dp rail. */
-    protected open val sidebarCollapsed: Boolean = false
+    /** Owner rule (2026-12-02): the sidebar collapses ONLY when the
+     * user moves into a package list or a channel/content list.
+     * Otherwise — initial state, section taps, sidebar focus — it
+     * stays expanded. True on screens with such lists. */
+    protected open val sidebarCollapsesInLists: Boolean = false
 
     protected var sidebar: AurumSidebar? = null
+    private var listFocusListener: ViewTreeObserver.OnGlobalFocusChangeListener? = null
 
     /**
      * Run [block] on IO and deliver the result on the main thread.
@@ -65,9 +71,17 @@ abstract class ListScreenBase : AurumActivity() {
 
     protected fun setupSidebar(view: AurumSidebar) {
         sidebar = view
-        view.setCollapsed(sidebarCollapsed)
-        view.onNavigate = { screen -> navigateTo(screen) }
-        view.onItemFocused = { if (!view.isCollapsed()) view.setCollapsed(false) }
+        // Expanded initially and on section taps; collapse happens
+        // only on entry into package/channel lists (owner rule).
+        view.setCollapsed(false)
+        view.onNavigate = { screen ->
+            view.setCollapsed(false)
+            navigateTo(screen)
+        }
+        view.onItemFocused = { view.setCollapsed(false) }
+        if (sidebarCollapsesInLists) {
+            sidebarScreen?.let { screen -> view.itemView(screen)?.let { focusSoon(it) } }
+        }
         load(
             block = {
                 val expiry = UiData.profiles(this).nearestExpiryMs()
@@ -84,6 +98,53 @@ abstract class ListScreenBase : AurumActivity() {
                 view.setCount(AurumSidebar.Screen.PROFILE, count.takeIf { it > 0 })
             },
         )
+    }
+
+    /**
+     * Collapse the sidebar only when the user actually moves into
+     * one of [lists] — by touch (ACTION_DOWN on the list) or by
+     * D-pad/keyboard focus landing on a list row. Programmatic
+     * loading/selection never collapses it.
+     */
+    protected fun bindSidebarCollapseOnListEntry(vararg lists: RecyclerView) {
+        if (!sidebarCollapsesInLists) return
+        for (list in lists) {
+            list.addOnItemTouchListener(object : RecyclerView.OnItemTouchListener {
+                override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
+                    if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                        sidebar?.setCollapsed(true)
+                    }
+                    return false
+                }
+
+                override fun onTouchEvent(rv: RecyclerView, e: MotionEvent) = Unit
+                override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) = Unit
+            })
+        }
+        val listener = ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
+            if (newFocus != null && lists.any { isDescendantOf(newFocus, it) }) {
+                sidebar?.setCollapsed(true)
+            }
+        }
+        listFocusListener = listener
+        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener(listener)
+    }
+
+    private fun isDescendantOf(view: View, ancestor: View): Boolean {
+        var current: View? = view
+        while (current != null) {
+            if (current === ancestor) return true
+            current = current.parent as? View
+        }
+        return false
+    }
+
+    override fun onDestroy() {
+        listFocusListener?.let {
+            window.decorView.viewTreeObserver.removeOnGlobalFocusChangeListener(it)
+        }
+        listFocusListener = null
+        super.onDestroy()
     }
 
     /** Instant navigation between content screens — no transition animation (§43). */
@@ -147,6 +208,12 @@ abstract class ListScreenBase : AurumActivity() {
 
     /** Restore saved focus for this screen (decision 18) or fall back to [fallback]. */
     protected fun restoreFocus(screenKey: String, fallback: View, findById: (String) -> View?) {
+        // Owner sidebar rule: programmatic load/reload must not pull
+        // focus into a list (collapsing the sidebar) before the user
+        // moves there. Once the user is in the lists (sidebar
+        // collapsed), focus restoration works as before.
+        val bar = sidebar
+        if (sidebarCollapsesInLists && bar != null && !bar.isCollapsed()) return
         val saved = FocusMemory.recall(screenKey)
         val target = saved?.let { findById(it) } ?: fallback
         focusSoon(target)
