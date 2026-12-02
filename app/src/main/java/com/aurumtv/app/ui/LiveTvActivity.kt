@@ -123,6 +123,10 @@ class LiveTvActivity : ListScreenBase() {
         rvChannels.setHasFixedSize(true)
         // ↑ from the first channel reaches the search pill (plan §3.4).
         rvChannels.nextFocusUpId = R.id.searchPill
+        // Remote ArrowRight from channels focuses the preview
+        // (prototype); OK/tap on preview opens fullscreen.
+        rvChannels.nextFocusRightId = R.id.previewBox
+        findViewById<View>(R.id.previewBox).nextFocusLeftId = R.id.rvChannels
         findViewById<View>(R.id.searchPill).nextFocusDownId = R.id.rvChannels
         attachPaging(rvChannels) { loadNextChannelPage() }
         bindSidebarCollapseOnListEntry(rvPackages, rvChannels)
@@ -328,7 +332,7 @@ class LiveTvActivity : ListScreenBase() {
             controller.state().collect { state ->
                 if (previewController !== controller) return@collect
                 previewState = state
-                findViewById<TextView>(R.id.previewStatus).visibility =
+                findViewById<View>(R.id.previewStatus).visibility =
                     if (state is PlayerState.Playing) View.VISIBLE else View.GONE
                 if (state is PlayerState.Error) {
                     reportUiAnomaly(
@@ -354,7 +358,7 @@ class LiveTvActivity : ListScreenBase() {
         }
         previewChannelId = channel.id
         previewState = PlayerState.Buffering
-        findViewById<TextView>(R.id.previewStatus).visibility = View.GONE
+        findViewById<View>(R.id.previewStatus).visibility = View.GONE
         previewController?.play(
             PlaybackItem(
                 url = channel.url,
