@@ -292,6 +292,7 @@ class LiveTvActivity : ListScreenBase() {
         container.addView(surfaceView)
         surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
+                holder.setFixedSize(1920, 1080)
                 previewSurfaceReady = true
                 ensurePreviewController()
                 previewController?.attachSurface(holder.surface)

@@ -237,6 +237,8 @@ class PlayerActivity : AurumActivity() {
         controller.attachSubtitleView(findViewById<SubtitleView>(R.id.subtitleView))
         (surfaceView as android.view.SurfaceView).holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
+                // Full HD video surface buffer (resolution, not layout).
+                holder.setFixedSize(1920, 1080)
                 controller.attachSurface(holder.surface)
                 // First surface starts playback; a recreated surface
                 // (background return) only re-attaches — restarting
