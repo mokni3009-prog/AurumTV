@@ -80,6 +80,7 @@ object DevErrorScreenshot {
                     // One cached-frame refresh per resume only: drawing +
                     // JPEG on main is heavy on low-end devices (ANR).
                     mainHandler.postDelayed({ refreshCache() }, 350L)
+                    UiCaptureTour.onResumed(activity)
                 }
                 override fun onActivityPaused(activity: Activity) {
                     refreshCache()

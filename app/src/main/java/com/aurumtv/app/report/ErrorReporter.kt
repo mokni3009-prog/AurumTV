@@ -99,6 +99,7 @@ object ErrorReporter {
     const val TYPE_INSTALL_ERROR = "install-error"
     const val TYPE_BOOTSTRAP_ERROR = "bootstrap-error"
     const val TYPE_FEATURE_ERROR = "feature-error"
+    const val TYPE_UI_CAPTURE = "ui-capture"
 
     /** The 16 allow-listed phases (`local-database` §9). `setPhase` rejects anything else. */
     val PHASES = setOf(
