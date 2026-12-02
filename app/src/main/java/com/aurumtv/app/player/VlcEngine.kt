@@ -153,6 +153,14 @@ class VlcEngine(context: Context) : IPlayerEngine {
             return
         }
         currentItem = item
+        if (pendingSurface?.isValid != true) {
+            pendingSurface = null
+            ErrorReporter.reportTechnical(
+                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                "player", "vlc-surface-missing",
+                mapOf("engine" to "VLC", "live" to item.isLive.toString()),
+            )
+        }
         playingSignalled = false
         voutCount = 0
         videoLayoutReady = false
@@ -195,10 +203,17 @@ class VlcEngine(context: Context) : IPlayerEngine {
         }
         media.addOption(":network-caching=$cachingMs")
         when (vlcSettings.deinterlaceMode) {
-            "on" -> media.addOption(":deinterlace=1")
+            "on" -> {
+                media.addOption(":deinterlace=1")
+                media.addOption(":deinterlace-mode=yadif")
+            }
             "off" -> media.addOption(":deinterlace=0")
-            else -> Unit
+            else -> media.addOption(":deinterlace-mode=yadif")
         }
+        // Highest adaptive rendition; late frames are dropped rather
+        // than letting audio/video drift accumulate (techniques 53/211).
+        media.addOption(":adaptive-logic=highest")
+        media.addOption(":drop-late-frames=true")
         // Max quality: never cap adaptive rendition below source.
         media.addOption(":adaptive-maxwidth=7680")
         media.addOption(":adaptive-maxheight=4320")
@@ -209,6 +224,7 @@ class VlcEngine(context: Context) : IPlayerEngine {
         }
         // HW decode with software fallback (P-09), per hw_decode.
         media.setHWDecoderEnabled(vlcSettings.hwDecode, true)
+        if (!vlcSettings.hwDecode) media.addOption(":avcodec-hw=none")
         mp.media = media
         media.release() // the player holds its own reference now
         mp.play()
@@ -332,16 +348,9 @@ class VlcEngine(context: Context) : IPlayerEngine {
         val surface = pendingSurface
         val vout = mp.vlcVout
         if (surface == null) {
-            if (currentItem != null && !released) {
-                ErrorReporter.reportTechnical(
-                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                    "player", "vlc-surface-missing",
-                    mapOf(
-                        "engine" to "VLC",
-                        "live" to (currentItem?.isLive == true).toString(),
-                    ),
-                )
-            }
+            // Detach is a normal lifecycle transition (preview stop,
+            // full-player exit, surface destruction). It is not a
+            // missing-surface defect; prepare() reports that case.
             runCatching { vout.detachViews() }
             runCatching { vout.removeCallback(voutCallback) }
             return

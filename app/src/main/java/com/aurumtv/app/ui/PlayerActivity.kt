@@ -137,6 +137,26 @@ class PlayerActivity : AurumActivity() {
     private val subAdapter = MgmtAdapter { row -> onSubRow(row) }
 
     private val audioManager by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    private var pausedByAudioFocus: Boolean = false
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                if (::controller.isInitialized) {
+                    pausedByAudioFocus = true
+                    controller.pause()
+                }
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                if (pausedByAudioFocus && ::controller.isInitialized) {
+                    pausedByAudioFocus = false
+                    controller.resume()
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> Unit
+        }
+    }
+    private var audioFocusRequest: android.media.AudioFocusRequest? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -230,6 +250,7 @@ class PlayerActivity : AurumActivity() {
             else -> EngineMode.AUTO
         }
         controller = PlayerController(this)
+        requestAudioFocus()
         controller.setEngine(engineMode)
         controller.setVolumeGain(if (settings.getBoolean("volume_boost_200")) 200 else 100)
         // ExoPlayer draws subtitle cues into this overlay; VLC renders
@@ -237,8 +258,9 @@ class PlayerActivity : AurumActivity() {
         controller.attachSubtitleView(findViewById<SubtitleView>(R.id.subtitleView))
         (surfaceView as android.view.SurfaceView).holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
-                // Full HD video surface buffer (resolution, not layout).
-                holder.setFixedSize(1920, 1080)
+                // No fixed surface buffer: a 1920x1080 cap can make
+                // 4K decoder configure fail on some SoCs. Layout stays
+                // fullscreen/landscape; decoder chooses native size.
                 controller.attachSurface(holder.surface)
                 // First surface starts playback; a recreated surface
                 // (background return) only re-attaches — restarting
@@ -1062,7 +1084,39 @@ class PlayerActivity : AurumActivity() {
         tickerJob?.cancel()
     }
 
+    private fun requestAudioFocus() {
+        // Technique 131: full player owns audio focus; preview never does.
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            val request = android.media.AudioFocusRequest.Builder(
+                AudioManager.AUDIOFOCUS_GAIN,
+            )
+                .setAudioAttributes(
+                    android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE)
+                        .build(),
+                )
+                .setOnAudioFocusChangeListener(audioFocusListener)
+                .build()
+            audioFocusRequest = request
+            audioManager.requestAudioFocus(request)
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.requestAudioFocus(
+                audioFocusListener,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN,
+            )
+        }
+    }
+
     override fun onDestroy() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.abandonAudioFocus(audioFocusListener)
+        }
         PlaybackService.stop(this)
         hideHandler.removeCallbacksAndMessages(null)
         tickerJob?.cancel()

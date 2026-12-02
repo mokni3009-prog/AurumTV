@@ -834,7 +834,22 @@ object ErrorReporter {
 
     fun markCleanExit(context: Context) {
         try {
-            prefs(context.applicationContext).edit().putBoolean("session_clean_exit", true).apply()
+            // commit(): apply() can be lost when finishAffinity/process
+            // teardown follows immediately, producing a false
+            // prev-session-crashed report on the next launch.
+            prefs(context.applicationContext).edit()
+                .putBoolean("session_clean_exit", true)
+                .commit()
+            clearPlaybackMarker(context)
+        } catch (_: Throwable) { }
+    }
+
+    /** Update last activity without resetting session start/clean state. */
+    fun markSessionActivity(context: Context, activityName: String) {
+        try {
+            prefs(context.applicationContext).edit()
+                .putString("session_activity", activityName)
+                .apply()
         } catch (_: Throwable) { }
     }
 

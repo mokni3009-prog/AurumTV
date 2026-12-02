@@ -1658,7 +1658,13 @@ object SelfTestRunner {
     suspend fun runManual(context: Context): SelfTest.Result {
         val startedAt = SystemClock.elapsedRealtime()
         val result = try {
-            withTimeout(SelfTest.TOTAL_BUDGET_MS) { SelfTest.run(context.applicationContext) }
+            // Manual run is invoked from Settings on Main; network
+            // checks must never run there (field self-test red).
+            withContext(Dispatchers.IO) {
+                withTimeout(SelfTest.TOTAL_BUDGET_MS) {
+                    SelfTest.run(context.applicationContext)
+                }
+            }
         } catch (t: Throwable) {
             SelfTest.Result(
                 listOf(SelfTest.Check("self-test-error", "run", SelfTest.Status.FAIL, t.javaClass.simpleName)),

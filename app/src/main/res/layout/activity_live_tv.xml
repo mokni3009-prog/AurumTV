@@ -250,7 +250,11 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:text="@string/play_full" />
+                        android:maxLines="1"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="8dp"
+                        android:text="@string/play_full"
+                        android:textSize="14sp" />
 
                     <TextView
                         android:id="@+id/previewEmpty"

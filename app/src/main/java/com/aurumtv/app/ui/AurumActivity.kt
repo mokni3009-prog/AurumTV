@@ -76,7 +76,7 @@ abstract class AurumActivity : AppCompatActivity() {
                 else -> "idle"
             },
         )
-        ErrorReporter.markSessionStart(this, javaClass.simpleName)
+        ErrorReporter.markSessionActivity(this, javaClass.simpleName)
         UiMonitor.verify(this)
     }
 

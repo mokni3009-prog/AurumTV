@@ -1,6 +1,7 @@
 package com.aurumtv.app.player
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PlaybackMimeTest {
@@ -30,6 +31,36 @@ class PlaybackMimeTest {
         assertEquals(
             PlaybackMimeKind.UNKNOWN,
             playbackMimeKind("http://host/movie/file.mp4", false),
+        )
+    }
+
+    @Test
+    fun `3002 on forced extensionless hls reinterprets once as unknown`() {
+        assertEquals(
+            PlaybackMimeKind.UNKNOWN,
+            reinterpretedMimeKind(
+                "http://host/live/123", true, PlaybackMimeKind.HLS, 3002,
+            ),
+        )
+        assertNull(
+            reinterpretedMimeKind(
+                "http://host/live/index.m3u8", true, PlaybackMimeKind.HLS, 3002,
+            ),
+        )
+    }
+
+    @Test
+    fun `container error on unknown live http reinterprets as hls`() {
+        assertEquals(
+            PlaybackMimeKind.HLS,
+            reinterpretedMimeKind(
+                "http://host/live/channel.ts", true, PlaybackMimeKind.UNKNOWN, 3003,
+            ),
+        )
+        assertNull(
+            reinterpretedMimeKind(
+                "http://host/movie/file.mp4", false, PlaybackMimeKind.UNKNOWN, 3003,
+            ),
         )
     }
 }

@@ -114,6 +114,8 @@ class PlayerController(
     // Offline defer (coexist S3): bounded waits for the network to return.
     private var offlineDeferCount: Int = 0
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var playbackNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    private var networkLostDuringPlayback: Boolean = false
 
     init {
         WatchdogSupervisor.init(appContext)
@@ -147,6 +149,7 @@ class PlayerController(
         // A new play() cancels everything of the previous item — including
         // a recovery in flight — and releases the old engine first.
         unregisterNetworkCallbackForDefer()
+        registerPlaybackNetworkCallback()
         offlineDeferCount = 0
         playbackJob?.cancel()
         recoveryJob?.cancel()
@@ -269,6 +272,7 @@ class PlayerController(
 
     fun release() {
         unregisterNetworkCallbackForDefer()
+        unregisterPlaybackNetworkCallback()
         offlineDeferCount = 0
         playbackJob?.cancel()
         recoveryJob?.cancel()
@@ -486,6 +490,69 @@ class PlayerController(
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Techniques 62/168: observe network loss/return during playback.
+     * Loss only marks Buffering (last frame stays); return re-prepares
+     * through the coordinator's bounded same-engine retry, never a loop.
+     */
+    private fun registerPlaybackNetworkCallback() {
+        if (playbackNetworkCallback != null) return
+        val cm = appContext.getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onLost(network: Network) {
+                scope.launch {
+                    if (currentItem == null || pausedByUser) return@launch
+                    networkLostDuringPlayback = true
+                    if (_state.value is PlayerState.Playing) {
+                        _state.value = PlayerState.Buffering
+                    }
+                    ErrorReporter.reportTechnical(
+                        appContext, ErrorReporter.TYPE_NETWORK_ERROR,
+                        "playback", "network-lost",
+                        mapOf("engine" to (activeEngine?.id?.name ?: "none")),
+                    )
+                }
+            }
+
+            override fun onAvailable(network: Network) {
+                scope.launch {
+                    if (!networkLostDuringPlayback) return@launch
+                    networkLostDuringPlayback = false
+                    val item = currentItem ?: return@launch
+                    val engine = activeEngine ?: return@launch
+                    if (pausedByUser) return@launch
+                    ErrorReporter.reportTechnical(
+                        appContext, ErrorReporter.TYPE_NETWORK_ERROR,
+                        "playback", "network-returned",
+                        mapOf("engine" to engine.id.name),
+                    )
+                    handleEngineError(
+                        item, engine.id, PlaybackError.TransientNetwork(),
+                    )
+                }
+            }
+        }
+        playbackNetworkCallback = callback
+        runCatching {
+            cm.registerNetworkCallback(
+                NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build(),
+                callback,
+            )
+        }
+    }
+
+    private fun unregisterPlaybackNetworkCallback() {
+        val callback = playbackNetworkCallback ?: return
+        playbackNetworkCallback = null
+        networkLostDuringPlayback = false
+        runCatching {
+            appContext.getSystemService(ConnectivityManager::class.java)
+                ?.unregisterNetworkCallback(callback)
         }
     }
 

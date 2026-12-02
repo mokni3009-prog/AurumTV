@@ -15,7 +15,7 @@
     <string name="splash_promise_live">Chaînes en direct</string>
     <string name="splash_promise_vod">Films &amp; Séries</string>
     <string name="splash_promise_m3u">Lecture M3U / M3U8</string>
-    <string name="splash_skip">Passer l\'intro →</string>
+    <string name="splash_skip">Passer l\'intro ></string>
 
     <!-- Login -->
     <string name="login_title">Connexion à votre liste</string>
@@ -136,7 +136,7 @@
     <string name="fav_movies">★ Films favoris</string>
     <string name="fav_series">★ Séries favorites</string>
     <string name="no_fav">Aucun favori pour le moment.</string>
-    <string name="browse">Parcourir →</string>
+    <string name="browse">Parcourir ></string>
     <string name="add_fav_chan">＋ Ajouter une chaîne</string>
     <string name="add_fav_movie">＋ Ajouter un film</string>
     <string name="add_fav_serie">＋ Ajouter une série</string>
@@ -257,7 +257,7 @@
     <string name="order_saved">Ordre enregistré</string>
     <string name="reorder_hint">L\'élément sur lequel vous avez appuyé longuement est déjà saisi : Haut / Bas le déplacent. Cliquez un élément pour le saisir ou le libérer ; plusieurs éléments saisis se déplacent ensemble, en bloc, dans le même ordre relatif. OK enregistre l\'ordre.</string>
     <string name="rename_hint">Saisissez le nouveau nom, puis validez : il remplace l\'ancien partout dans l\'application.</string>
-    <string name="create_hint">Le nouveau paquet apparaîtra vide, à la fin de la liste des paquets. Vous pourrez ensuite y déplacer des chaînes : appui long sur une chaîne → « Déplacer vers un autre paquet ».</string>
+    <string name="create_hint">Le nouveau paquet apparaîtra vide, à la fin de la liste des paquets. Vous pourrez ensuite y déplacer des chaînes : appui long sur une chaîne > « Déplacer vers un autre paquet ».</string>
     <string name="lbl_new_name">Nouveau nom</string>
     <string name="lbl_pkg_name">Nom du paquet</string>
     <string name="ph_pkg_name">Ex. : Mes chaînes favorites</string>

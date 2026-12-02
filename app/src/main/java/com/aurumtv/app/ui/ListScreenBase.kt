@@ -328,7 +328,10 @@ abstract class ListScreenBase : AurumActivity() {
             })
         }
         val listener = ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
-            if (newFocus != null && lists.any { isDescendantOf(newFocus, it) }) {
+            if (newFocus != null && lists.any {
+                    newFocus !== it && isDescendantOf(newFocus, it)
+                }
+            ) {
                 sidebar?.setCollapsed(true)
                 verifySidebar("list-focus-entry", expectedCollapsed = true)
                 // Double-post: the highlight rebind notify is deferred
@@ -465,8 +468,12 @@ abstract class ListScreenBase : AurumActivity() {
         // Resolve by stable id after layout: the row holder may not
         // exist yet when the page is first bound.
         fallback.post {
-            val target = saved?.let { findById(it) } ?: fallback
-            target.requestFocus()
+            val target = saved?.let { findById(it) }
+                ?: fallback.takeIf { it !is RecyclerView }
+            // Never focus the RecyclerView container itself: it is not
+            // a row, carries no highlight, and produced false
+            // focused-without-highlight reports.
+            target?.requestFocus()
         }
     }
 }

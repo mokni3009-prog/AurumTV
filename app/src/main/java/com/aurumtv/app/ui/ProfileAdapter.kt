@@ -108,7 +108,7 @@ class ProfileAdapter(
                     SourceType.FILE -> R.string.prof_type_file
                 },
             )
-            url.text = profile.sourceRef
+            url.text = "••••••••" // privacy: never display source URL
             val expires = profile.expiresAtMs
             if (expires != null) {
                 val date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(expires))

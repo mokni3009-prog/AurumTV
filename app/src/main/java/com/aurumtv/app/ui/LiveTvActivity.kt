@@ -292,7 +292,6 @@ class LiveTvActivity : ListScreenBase() {
         container.addView(surfaceView)
         surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
-                holder.setFixedSize(1920, 1080)
                 previewSurfaceReady = true
                 ensurePreviewController()
                 previewController?.attachSurface(holder.surface)
@@ -593,9 +592,15 @@ class LiveTvActivity : ListScreenBase() {
                     val first = channels[0]
                     selectedChannel = first
                     showPreview(first)
-                    restoreFocus("live_chans", rvChannels.getChildAt(0) ?: rvChannels) { id ->
-                        val pos = chanAdapter.positionOf(id)
-                        if (pos >= 0) rvChannels.layoutManager?.findViewByPosition(pos) else null
+                    val currentFocus = currentFocus
+                    if (currentFocus == null ||
+                        (currentFocus !== rvPackages &&
+                            !isDescendantForFocus(currentFocus, rvPackages))
+                    ) {
+                        restoreFocus("live_chans", rvChannels.getChildAt(0) ?: rvChannels) { id ->
+                            val pos = chanAdapter.positionOf(id)
+                            if (pos >= 0) rvChannels.layoutManager?.findViewByPosition(pos) else null
+                        }
                     }
                 } else if (page == 0) {
                     selectedChannel = null
@@ -729,6 +734,15 @@ class LiveTvActivity : ListScreenBase() {
         previewDesc.text = ""
         previewDesc.visibility = if (pkgName.isEmpty()) View.GONE else View.VISIBLE
         if (play) startPreview(channel)
+    }
+
+    private fun isDescendantForFocus(view: View, ancestor: View): Boolean {
+        var current: View? = view
+        while (current != null) {
+            if (current === ancestor) return true
+            current = current.parent as? View
+        }
+        return false
     }
 
     private fun showPreviewEmpty() {

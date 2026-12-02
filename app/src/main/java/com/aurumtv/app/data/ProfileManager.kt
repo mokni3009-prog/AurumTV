@@ -1,5 +1,6 @@
 package com.aurumtv.app.data
 
+import kotlinx.coroutines.CancellationException
 import androidx.room.withTransaction
 import com.aurumtv.app.report.ErrorReporter
 import java.util.UUID
@@ -132,6 +133,7 @@ class ProfileManager(private val db: AppDatabase) {
             )
             Result.failure(IllegalStateException(MSG_CAP_REACHED))
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             ErrorReporter.reportThrowable(
                 ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "create", t,
             )
@@ -207,6 +209,7 @@ class ProfileManager(private val db: AppDatabase) {
             }
             Result.success(profileDao.byId(profileId) ?: existing)
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             ErrorReporter.reportThrowable(
                 ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "editSource", t,
             )
@@ -226,6 +229,7 @@ class ProfileManager(private val db: AppDatabase) {
             profileDao.rename(profileId, name)
             Result.success(Unit)
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             ErrorReporter.reportThrowable(
                 ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "rename", t,
             )
@@ -241,6 +245,7 @@ class ProfileManager(private val db: AppDatabase) {
             profileDao.setEnabled(profileId, enabled)
             Result.success(Unit)
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             ErrorReporter.reportThrowable(
                 ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "setEnabled", t,
             )
@@ -257,6 +262,7 @@ class ProfileManager(private val db: AppDatabase) {
             }
             Result.success(Unit)
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             ErrorReporter.reportThrowable(
                 ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "setEnabledBulk", t,
             )
@@ -319,6 +325,7 @@ class ProfileManager(private val db: AppDatabase) {
             }
             Result.success(Unit)
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             ErrorReporter.reportThrowable(
                 ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "delete", t,
             )
@@ -481,6 +488,7 @@ class ProfileManager(private val db: AppDatabase) {
             }
             Result.success(Unit)
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             ErrorReporter.reportThrowable(
                 ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "resetManagement", t,
             )
@@ -524,6 +532,7 @@ class ProfileManager(private val db: AppDatabase) {
             catalog.insertPackages(listOf(pkg))
             Result.success(pkg)
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             ErrorReporter.reportThrowable(
                 ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "addUserPackage", t,
             )
@@ -551,6 +560,7 @@ class ProfileManager(private val db: AppDatabase) {
             }
             Result.success(Unit)
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             ErrorReporter.reportThrowable(
                 ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "moveChannels", t,
             )
@@ -585,6 +595,7 @@ class ProfileManager(private val db: AppDatabase) {
             }
             Result.success(Unit)
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             ErrorReporter.reportThrowable(
                 ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "hideItems", t,
             )
@@ -599,6 +610,7 @@ class ProfileManager(private val db: AppDatabase) {
             db.managementDao().deleteHiddenByIds(ids)
             Result.success(Unit)
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             ErrorReporter.reportThrowable(
                 ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "unhideItems", t,
             )
@@ -649,6 +661,7 @@ class ProfileManager(private val db: AppDatabase) {
             )
             Result.success(Unit)
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             ErrorReporter.reportThrowable(
                 ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "saveUserOrder", t,
             )

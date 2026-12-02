@@ -12,7 +12,7 @@
     <string name="splash_promise_live">Live channels</string>
     <string name="splash_promise_vod">Movies &amp; Series</string>
     <string name="splash_promise_m3u">M3U / M3U8 playback</string>
-    <string name="splash_skip">Skip intro →</string>
+    <string name="splash_skip">Skip intro ></string>
 
     <string name="login_title">Sign in to your playlist</string>
     <string name="login_lead">Enter your M3U / M3U8 playlist link to load your channels, movies and series. Your data stays on your device.</string>
@@ -126,7 +126,7 @@
     <string name="fav_movies">★ Favorite movies</string>
     <string name="fav_series">★ Favorite series</string>
     <string name="no_fav">No favorites yet.</string>
-    <string name="browse">Browse →</string>
+    <string name="browse">Browse ></string>
     <string name="add_fav_chan">＋ Add a channel</string>
     <string name="add_fav_movie">＋ Add a movie</string>
     <string name="add_fav_serie">＋ Add a series</string>
@@ -241,7 +241,7 @@
     <string name="order_saved">Order saved</string>
     <string name="reorder_hint">The long-pressed item is already grabbed: Up / Down move it. Click an item to grab or release it; several grabbed items move together as a block, in the same relative order. OK saves the order.</string>
     <string name="rename_hint">Enter the new name, then confirm: it replaces the old one everywhere in the app.</string>
-    <string name="create_hint">The new package will appear empty, at the end of the package list. You can then move channels into it: long-press a channel → “Move to another package”.</string>
+    <string name="create_hint">The new package will appear empty, at the end of the package list. You can then move channels into it: long-press a channel > “Move to another package”.</string>
     <string name="lbl_new_name">New name</string>
     <string name="lbl_pkg_name">Package name</string>
     <string name="ph_pkg_name">E.g.: My favourite channels</string>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- AURUM TV — UI strings, Arabic (RTL).
      Wording is verbatim from prototype v47 (ar dictionary, index.html).
-     Plurals follow CLDR Arabic rules (decision 37: «3 قناة» → «3 قنوات»). -->
+     Plurals follow CLDR Arabic rules (decision 37: «3 قناة» > «3 قنوات»). -->
 <resources>
     <string name="app_name">AURUM TV</string>
 
@@ -121,8 +121,8 @@
     <string name="fav_label">المفضلة</string>
 
     <string name="play_movie_full">▶ مشاهدة الفيلم</string>
-    <string name="back_movies">العودة إلى الأفلام →</string>
-    <string name="back_series">العودة إلى المسلسلات →</string>
+    <string name="back_movies">العودة إلى الأفلام ></string>
+    <string name="back_series">العودة إلى المسلسلات ></string>
     <string name="grid_director">المخرج</string>
     <string name="grid_creator">المبتكر</string>
     <string name="grid_year">السنة</string>
@@ -289,7 +289,7 @@
     <string name="eq_title">معادل الصوت</string>
     <string name="eq_sub">10 نطاقات · 31 هرتز – 16 كيلوهرتز · من −12 إلى +12 ديسيبل لكل نطاق</string>
     <string name="eq_master">المعادل</string>
-    <string name="eq_back">العودة إلى الإعدادات →</string>
+    <string name="eq_back">العودة إلى الإعدادات ></string>
     <string name="eq_open">فتح المعادل · 10 نطاقات</string>
     <string name="eq_flat">مسطح</string>
     <string name="eq_cinema">سينما</string>

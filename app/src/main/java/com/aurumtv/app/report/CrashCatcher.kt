@@ -298,6 +298,15 @@ object CrashCatcher {
                 ErrorReporter.clearPlaybackMarker(appContext)
                 return
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                // ApplicationExitInfo (path 3) is authoritative on
+                // API 30+: it distinguishes crash/ANR/native from user
+                // swipe, update install and low-memory kills. The
+                // marker alone cannot, and double-reported normal
+                // exits as prev-session-crashed/interrupted.
+                ErrorReporter.clearPlaybackMarker(appContext)
+                return
+            }
             if (prev.playbackActive) {
                 ErrorReporter.report(appContext, ErrorReporter.TYPE_PREV_SESSION_INTERRUPTED,
                     "prev-session-interrupted",

@@ -426,12 +426,16 @@ class SourceImport(
                 "import", "import-failed", extra,
             )
         }
-        if (effectiveHttpStatus != null || errorClass in setOf(
+        // 884 is a provider refusal, already reported once as the
+        // import failure; emitting network-failed too double-counted
+        // one event in the field reports.
+        if (errorClass != "ProviderRefusal884" &&
+            (effectiveHttpStatus != null || errorClass in setOf(
                 "Stalled", "NetworkError", "TransportError", "TruncatedBody",
-                "DnsError", "HttpError", "ProviderRefusal884",
+                "DnsError", "HttpError",
                 "SocketTimeoutException", "ConnectException",
                 "UnknownHostException", "IOException",
-            )
+            ))
         ) {
             ErrorReporter.reportTechnical(
                 context, ErrorReporter.TYPE_NETWORK_ERROR,
@@ -1390,6 +1394,19 @@ object DnsModule {
             .retryOnConnectionFailure(true)
             .build()
     }
+
+    /**
+     * Playback client (techniques 57/81/82/155/156/170/171): 10 s
+     * connect, 30 s read, HTTP/2 + HTTP/1.1, shared keep-alive pool.
+     * Import keeps its longer read timeout for huge playlists.
+     */
+    fun playbackClient(context: Context, provider: DnsProvider): OkHttpClient =
+        appClient(context, provider).newBuilder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
+            .connectionPool(okhttp3.ConnectionPool(5, 5, TimeUnit.MINUTES))
+            .build()
 
     /** Unit-test assertion for P-01: the bootstrap client must use system DNS. */
     fun assertBootstrapIsPlain(client: OkHttpClient) {
