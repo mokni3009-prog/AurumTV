@@ -297,15 +297,14 @@ class VlcEngine(context: Context) : IPlayerEngine {
     private fun stopPlayer() {
         val mp = player ?: return
         player = null
-        runOnMain {
+        // stop()/release() may block on native teardown (ANR report
+        // 2026-12-02 after prepare-timeout): whole sequence off Main,
+        // on the teardown scope (never cancelled mid-release).
+        teardownScope.launch {
             runCatching { mp.stop() }
             runCatching { mp.vlcVout.detachViews() }
             runCatching { mp.vlcVout.removeCallback(voutCallback) }
-            // release() may block on native teardown: off Main, on the
-            // teardown scope (never cancelled mid-release).
-            teardownScope.launch {
-                runCatching { mp.release() }
-            }
+            runCatching { mp.release() }
         }
     }
 

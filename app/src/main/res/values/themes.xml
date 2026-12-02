@@ -16,5 +16,18 @@
         <item name="colorAccent">@color/aurum_gold</item>
         <item name="android:textColorPrimary">@color/aurum_ink</item>
         <item name="android:textColorSecondary">@color/aurum_ink_dim</item>
+        <!-- Instant section navigation (§43): no open/close animation
+             that could read as the interface rotating on a phone. -->
+        <item name="android:windowAnimationStyle">@style/Animation.AurumTv.NoTransition</item>
+    </style>
+    <style name="Animation.AurumTv.NoTransition" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@null</item>
+        <item name="android:activityOpenExitAnimation">@null</item>
+        <item name="android:activityCloseEnterAnimation">@null</item>
+        <item name="android:activityCloseExitAnimation">@null</item>
+        <item name="android:taskOpenEnterAnimation">@null</item>
+        <item name="android:taskOpenExitAnimation">@null</item>
+        <item name="android:taskCloseEnterAnimation">@null</item>
+        <item name="android:taskCloseExitAnimation">@null</item>
     </style>
 </resources>

@@ -99,6 +99,15 @@ class LiveTvActivity : ListScreenBase() {
         findViewById<ImageView>(R.id.previewPlayIcon).setOnClickListener {
             selectedChannel?.let { openChannel(it) }
         }
+        // Tapping anywhere on the preview window plays the channel
+        // (owner defect 2026-12-02: only button/icon were clickable).
+        val previewClick = View.OnClickListener {
+            val channel = selectedChannel
+            if (channel != null) openChannel(channel)
+            else reportUiAnomaly("preview-tap-no-selection")
+        }
+        previewPanel.setOnClickListener(previewClick)
+        findViewById<View>(R.id.previewBox).setOnClickListener(previewClick)
 
         rvPackages.layoutManager = WrapLayoutManager(this)
         rvPackages.adapter = pkgAdapter

@@ -3,6 +3,7 @@ package com.aurumtv.app.ui
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -79,6 +80,21 @@ abstract class AurumActivity : AppCompatActivity() {
         UiMonitor.verify(this)
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (newConfig.orientation != Configuration.ORIENTATION_LANDSCAPE) {
+            ErrorReporter.reportTechnical(
+                this, ErrorReporter.TYPE_UI_ERROR, "ui",
+                "unexpected-orientation",
+                mapOf(
+                    "screen" to javaClass.simpleName,
+                    "orientation" to newConfig.orientation.toString(),
+                ),
+            )
+            applyFullScreen()
+        }
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // Returning from a dialog, the keyboard, or another app can
@@ -88,7 +104,10 @@ abstract class AurumActivity : AppCompatActivity() {
     }
 
     private fun applyFullScreen() {
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        // Fixed landscape, never sensor-landscape: sensor mode can flip
+        // 180° when a new section activity starts on a phone held in
+        // reverse landscape (owner defect 2026-12-02: interface spins).
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         AurumFullScreen.apply(window)
     }
 

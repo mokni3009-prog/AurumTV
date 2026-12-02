@@ -32,9 +32,13 @@ object LongPressHelper {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(runnable)
-                    // A short tap is a normal click; the view's own
-                    // OnClickListener still runs (we return false).
-                    false
+                    // A short tap is a normal click (return false). Once
+                    // the long-press fired, consume UP so the click does
+                    // not also run and fight the management panel
+                    // (owner defect 2026-12-02).
+                    val consume = fired
+                    fired = false
+                    consume
                 }
                 MotionEvent.ACTION_MOVE -> {
                     // Leaving the view cancels the press.

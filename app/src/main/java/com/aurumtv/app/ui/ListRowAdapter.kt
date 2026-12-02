@@ -39,7 +39,6 @@ class ListRowAdapter(
     /** Host hook: this list claimed the single highlight — clear siblings. */
     override var onHighlighted: (() -> Unit)? = null
 
-    private var lastClickMs = 0L
     private var lastClickId: String? = null
 
     init {
@@ -137,13 +136,15 @@ class ListRowAdapter(
                 // D-pad continues from the tapped row.
                 setHighlighted(item.stableId)
                 itemView.requestFocus()
-                val now = System.currentTimeMillis()
-                if (lastClickId == item.stableId && now - lastClickMs < 300L) {
+                // Second click on the same row opens it, however long
+                // after the first selection click (owner defect
+                // 2026-12-02: a human second tap is rarely <300 ms,
+                // so the old double-tap window never opened content).
+                if (lastClickId == item.stableId && onDoubleClick != null) {
                     lastClickId = null
-                    onDoubleClick?.invoke(item, bindingAdapterPosition)
+                    onDoubleClick.invoke(item, bindingAdapterPosition)
                 } else {
                     lastClickId = item.stableId
-                    lastClickMs = now
                     onClick?.invoke(item, bindingAdapterPosition)
                 }
             }

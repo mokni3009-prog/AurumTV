@@ -52,6 +52,13 @@ abstract class ListScreenBase : AurumActivity() {
     protected open val sidebarCollapsesInLists: Boolean = false
 
     protected var sidebar: AurumSidebar? = null
+
+    companion object {
+        /** Section the user last tapped in the sidebar; the next
+         * screen verifies it landed there (wrong-destination report). */
+        @Volatile var expectedScreen: AurumSidebar.Screen? = null
+        @Volatile var expectedScreenAtMs: Long = 0L
+    }
     private var listFocusListener: ViewTreeObserver.OnGlobalFocusChangeListener? = null
 
     /** Clear callbacks for every list adapter on this screen. */
@@ -188,6 +195,16 @@ abstract class ListScreenBase : AurumActivity() {
 
     protected fun setupSidebar(view: AurumSidebar) {
         sidebar = view
+        val expected = expectedScreen
+        if (expected != null && System.currentTimeMillis() - expectedScreenAtMs < 10_000L &&
+            expected != sidebarScreen
+        ) {
+            reportUiAnomaly(
+                "wrong-destination",
+                mapOf("expected" to expected.name, "actual" to (sidebarScreen?.name ?: "none")),
+            )
+        }
+        if (expected == sidebarScreen) expectedScreen = null
         ErrorReporter.setPhase(
             when (sidebarScreen) {
                 AurumSidebar.Screen.LIVE -> "live-tv"
@@ -295,6 +312,8 @@ abstract class ListScreenBase : AurumActivity() {
             AurumSidebar.Screen.SETTINGS -> SettingsActivity::class.java
             AurumSidebar.Screen.PROFILE -> ProfileActivity::class.java
         }
+        expectedScreen = screen
+        expectedScreenAtMs = System.currentTimeMillis()
         try {
             startActivity(Intent(this, target))
             overridePendingTransition(0, 0)
