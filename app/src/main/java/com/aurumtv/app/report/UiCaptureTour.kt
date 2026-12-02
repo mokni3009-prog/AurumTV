@@ -87,6 +87,9 @@ object UiCaptureTour {
         }
     }
 
+    /** Capture a popup/dialog state under a generic ID. */
+    fun capturePopup(activity: Activity, popupId: String) = capture(activity, popupId)
+
     private fun capture(activity: Activity, screenId: String) {
         if (activity.isFinishing || activity.isDestroyed) return
         val metrics = activity.resources.displayMetrics
@@ -132,6 +135,7 @@ object UiCaptureTour {
                 val intent = Intent().setClassName(
                     start.packageName, "com.aurumtv.app.ui.LiveTvActivity",
                 ).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    .putExtra("dev_capture_popups", true)
                 start.startActivity(intent)
                 start.overridePendingTransition(0, 0)
             } catch (_: Throwable) {
