@@ -107,13 +107,10 @@ class SeriesActivity : ListScreenBase() {
 
         rvPackages.layoutManager = WrapLayoutManager(this)
         rvPackages.adapter = pkgAdapter
-        rvPackages.setHasFixedSize(true)
         rvItems.layoutManager = WrapLayoutManager(this)
         rvItems.adapter = itemAdapter
-        rvItems.setHasFixedSize(true)
         rvEpisodes.layoutManager = LinearLayoutManager(this)
         rvEpisodes.adapter = episodeAdapter
-        rvEpisodes.setHasFixedSize(true)
         attachPaging(rvItems) { loadNextPage() }
         loadPackages()
     }

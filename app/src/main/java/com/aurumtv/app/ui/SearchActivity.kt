@@ -87,7 +87,6 @@ class SearchActivity : ListScreenBase() {
         )) {
             rv.layoutManager = LinearLayoutManager(this)
             rv.adapter = adapter
-            rv.setHasFixedSize(true)
         }
 
         searchField.addTextChangedListener(object : TextWatcher {

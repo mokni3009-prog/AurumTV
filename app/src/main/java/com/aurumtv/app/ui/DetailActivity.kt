@@ -81,10 +81,8 @@ class DetailActivity : AurumActivity() {
         fdEpisodes = findViewById(R.id.fdEpisodes)
 
         fdGrid.layoutManager = GridLayoutManager(this, 2)
-        fdGrid.setHasFixedSize(true)
         fdEpisodes.layoutManager = LinearLayoutManager(this)
         fdEpisodes.adapter = episodeAdapter
-        fdEpisodes.setHasFixedSize(true)
 
         kind = M3uParser.ContentKind.valueOf(
             intent.getStringExtra(NavArgs.EXTRA_CONTENT_KIND)
