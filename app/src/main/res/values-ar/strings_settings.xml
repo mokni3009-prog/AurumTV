@@ -5,7 +5,6 @@
     <string name="section_live">التخزين المؤقت واستقرار البث المباشر</string>
     <string name="section_network">الشبكة</string>
     <string name="section_audio_subs">الصوت والترجمة</string>
-    <string name="section_image">معالجة الصورة</string>
     <string name="section_lists_parental">القوائم والرقابة الأبوية</string>
     <string name="section_interface">الواجهة</string>
     <string name="section_updates">التحديثات والتشخيص</string>
@@ -66,10 +65,6 @@
     <string name="summary_subtitle_offset">يقدم الترجمة أو يؤخرها عن الصورة.</string>
     <string name="summary_online_subtitles">يبحث عن الترجمة على الإنترنت (يحتاج مفتاح OpenSubtitles الخاص بك). اختياري، مطفأ افتراضيًا.</string>
 
-    <string name="setting_refresh_rate">مطابقة معدل تحديث الشاشة مع المحتوى</string>
-    <string name="setting_deinterlace">إزالة التشابك (1080i)</string>
-    <string name="summary_refresh_rate">يغير معدل تحديث الشاشة (50/60 هرتز) حسب الفيديو لصورة أكثر سلاسة.</string>
-    <string name="summary_deinterlace">يزيل تشابك قنوات 1080i/576i.</string>
 
     <string name="setting_manage_lists">إدارة القوائم</string>
     <string name="setting_parental_adult">الكود الأبوي للفئات الخاصة بالبالغين</string>
@@ -173,7 +168,6 @@
     <string name="section_interface_desc">اللغة والمظهر — السمة الذهبية مطبقة على كل الواجهات.</string>
     <string name="section_lists_parental_desc">القوائم والتحديث والرمز الأبوي.</string>
     <string name="section_network_desc">الاتصال المستخدم للبث — DNS وإعادة الاتصال.</string>
-    <string name="section_image_desc">تحسين الصورة — الحدة وسلاسة الحركة.</string>
     <string name="section_audio_subs_desc">الصوت والترجمة والمعادل — تُطبق على كل تشغيل.</string>
     <string name="section_updates_desc">صيانة التطبيق والفحص التلقائي للمشغل.</string>
 </resources>

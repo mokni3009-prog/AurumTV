@@ -247,14 +247,6 @@ class VlcEngine(context: Context) : IPlayerEngine {
             else -> 1_500
         }
         media.addOption(":network-caching=$cachingMs")
-        when (vlcSettings.deinterlaceMode) {
-            "on" -> {
-                media.addOption(":deinterlace=1")
-                media.addOption(":deinterlace-mode=yadif")
-            }
-            "off" -> media.addOption(":deinterlace=0")
-            else -> media.addOption(":deinterlace-mode=yadif")
-        }
         // Highest adaptive rendition; late frames are dropped rather
         // than letting audio/video drift accumulate (techniques 53/211).
         media.addOption(":adaptive-logic=highest")

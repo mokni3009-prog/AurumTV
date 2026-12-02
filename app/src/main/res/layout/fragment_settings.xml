@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- AURUM TV — Settings screen host layout. The RecyclerView holds the
-     8 sections and the 41 settings, plus the self-test status row. -->
+     7 sections and the 39 settings, plus the self-test status row. -->
 <androidx.recyclerview.widget.RecyclerView
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/settingsList"

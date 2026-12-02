@@ -11,7 +11,6 @@
     <string name="section_live">Tampon &amp; stabilité du direct</string>
     <string name="section_network">Réseau</string>
     <string name="section_audio_subs">Audio &amp; sous-titres</string>
-    <string name="section_image">Traitement d\'image</string>
     <string name="section_lists_parental">Listes &amp; contrôle parental</string>
     <string name="section_interface">Interface</string>
     <string name="section_updates">Mises à jour &amp; diagnostics</string>
@@ -80,11 +79,7 @@
     <string name="summary_online_subtitles">Cherche des sous-titres en ligne (nécessite votre clé OpenSubtitles). Optionnel, désactivé par défaut.</string>
 
     <!-- 5. Image — titles -->
-    <string name="setting_refresh_rate">Adapter la fréquence d’affichage au contenu</string>
-    <string name="setting_deinterlace">Désentrelacement (1080i)</string>
     <!-- 5. Image — summaries -->
-    <string name="summary_refresh_rate">Change la fréquence de l’écran (50/60 Hz) selon la vidéo pour une image plus fluide.</string>
-    <string name="summary_deinterlace">Supprime l’entrelacement des chaînes 1080i/576i.</string>
 
     <!-- 6. Listes & contrôle parental — titles -->
     <string name="setting_manage_lists">Gestion des listes</string>
@@ -203,7 +198,6 @@
     <string name="section_interface_desc">Langue et apparence — thème Or appliqué à toutes les interfaces.</string>
     <string name="section_lists_parental_desc">Listes, actualisation et code parental.</string>
     <string name="section_network_desc">Connexion utilisée pour les flux — DNS et reconnexion.</string>
-    <string name="section_image_desc">Amélioration de l\'image — netteté et fluidité.</string>
     <string name="section_audio_subs_desc">Audio, sous-titres et égaliseur — appliqués à chaque lecture.</string>
     <string name="section_updates_desc">Entretien de l\'application et contrôle automatique du lecteur.</string>
 </resources>

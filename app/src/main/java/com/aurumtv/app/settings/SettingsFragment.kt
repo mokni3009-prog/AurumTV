@@ -25,7 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * SettingsFragment — the Settings screen (41 real settings, 8 sections).
+ * SettingsFragment — the Settings screen (39 real settings, 7 sections).
  *
  * Hosted by the UI agent's SettingsActivity in its FragmentContainerView
  * (`id=settingsContainer`). The fragment never touches lists, profiles
@@ -36,11 +36,11 @@ import kotlinx.coroutines.launch
  * cycles a segmented setting; the switch on a toggle row is the row
  * itself (no second focusable control inside a row).
  *
- * The 41 settings come from [SettingsStore.ALL_SETTINGS]; the section
- * order and the defaults are the registry's. A 42nd UI row — the
+ * The 39 settings come from [SettingsStore.ALL_SETTINGS]; the section
+ * order and the defaults are the registry's. A 40th UI row — the
  * self-test status (last auto-run result + "run again") — is shown at
  * the end of the last section. It is NOT a setting and is NOT in the
- * registry (the self-test `settings-41` check counts the registry only).
+ * registry (the self-test `settings-39` check counts the registry only).
  *
  * Parental code (#29) flow, all through [PinPadDialog] + [KidsLock]:
  * no code → set (enter twice, must match); code set → change (old code
@@ -347,7 +347,7 @@ class SettingsFragment : Fragment() {
         // Prototype v49 card order. Registry sections are regrouped only
         // where the prototype places the same setting in another card
         // (buffer/reconnect in Live, reconnect attempts in Network,
-        // equalizer in Audio). All 41 registry settings remain present.
+        // equalizer in Audio). All 39 registry settings remain present.
         private val cards: List<Pair<Int, List<String>>> = listOf(
             SettingsStore.SECTION_PLAYBACK to listOf(
                 "engine", "hw_decode", "sleep_timer", "skip_intro",
@@ -368,7 +368,6 @@ class SettingsFragment : Fragment() {
                 "reset_lists",
             ),
             SettingsStore.SECTION_NETWORK to listOf("dns", "reconnect_attempts"),
-            SettingsStore.SECTION_IMAGE to listOf("adapt_refresh_rate", "deinterlace"),
             SettingsStore.SECTION_AUDIO_SUBS to listOf(
                 "audio_delay", "dual_subtitles", "subtitle_offset",
                 "online_subtitles", "equalizer_enabled",
@@ -623,13 +622,12 @@ class SettingsFragment : Fragment() {
 
 }
 
-/** Section titles — 8 sections, plan §13. */
+/** Section titles — 7 sections, plan §13. */
 private fun sectionTitleRes(section: Int): Int = when (section) {
     SettingsStore.SECTION_PLAYBACK -> R.string.section_playback
     SettingsStore.SECTION_LIVE -> R.string.section_live
     SettingsStore.SECTION_NETWORK -> R.string.section_network
     SettingsStore.SECTION_AUDIO_SUBS -> R.string.section_audio_subs
-    SettingsStore.SECTION_IMAGE -> R.string.section_image
     SettingsStore.SECTION_LISTS_PARENTAL -> R.string.section_lists_parental
     SettingsStore.SECTION_INTERFACE -> R.string.section_interface
     else -> R.string.section_updates
@@ -641,7 +639,6 @@ private fun sectionDescRes(section: Int): Int = when (section) {
     SettingsStore.SECTION_LIVE -> R.string.section_live_desc
     SettingsStore.SECTION_NETWORK -> R.string.section_network_desc
     SettingsStore.SECTION_AUDIO_SUBS -> R.string.section_audio_subs_desc
-    SettingsStore.SECTION_IMAGE -> R.string.section_image_desc
     SettingsStore.SECTION_LISTS_PARENTAL -> R.string.section_lists_parental_desc
     SettingsStore.SECTION_INTERFACE -> R.string.section_interface_desc
     else -> R.string.section_updates_desc
@@ -675,8 +672,6 @@ private fun settingTitleRes(id: String): Int = when (id) {
     "dual_subtitles" -> R.string.setting_dual_subtitles
     "subtitle_offset" -> R.string.setting_subtitle_offset
     "online_subtitles" -> R.string.setting_online_subtitles
-    "adapt_refresh_rate" -> R.string.setting_refresh_rate
-    "deinterlace" -> R.string.setting_deinterlace
     "manage_lists" -> R.string.setting_manage_lists
     "parental_adult_categories" -> R.string.setting_parental_adult
     "auto_update_lists_startup" -> R.string.setting_auto_update_lists
@@ -721,8 +716,6 @@ private fun settingSummaryRes(id: String): Int = when (id) {
     "dual_subtitles" -> R.string.summary_dual_subtitles
     "subtitle_offset" -> R.string.summary_subtitle_offset
     "online_subtitles" -> R.string.summary_online_subtitles
-    "adapt_refresh_rate" -> R.string.summary_refresh_rate
-    "deinterlace" -> R.string.summary_deinterlace
     "manage_lists" -> R.string.summary_manage_lists
     "parental_adult_categories" -> R.string.summary_parental_adult
     "auto_update_lists_startup" -> R.string.summary_auto_update_lists
@@ -756,11 +749,6 @@ private fun segmentedValueLabel(context: Context, id: String, value: String): St
     "audio_delay", "subtitle_offset" -> when (value) {
         "0" -> "0 ms"
         else -> "$value ms"
-    }
-    "deinterlace" -> when (value) {
-        "on" -> context.getString(R.string.value_on)
-        "off" -> context.getString(R.string.value_off)
-        else -> context.getString(R.string.value_auto)
     }
     "language" -> when (value) {
         "en" -> "English"

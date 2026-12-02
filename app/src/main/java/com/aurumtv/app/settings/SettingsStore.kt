@@ -8,20 +8,22 @@ import com.aurumtv.app.report.ErrorReporter
 import java.util.Locale
 
 /**
- * SettingsStore — the 41 real settings of AURUM TV in 8 sections.
+ * SettingsStore — the 39 real settings of AURUM TV in 7 sections.
  *
  * Authority: implementation plan §13 + decision 38. The plan lists 42
  * options; decision 38 removes the «Qualité» option — the player ALWAYS
  * gives the highest possible picture quality, there is no quality
- * setting — so the registry holds EXACTLY 41. (The self-test check
- * `settings-41` asserts this count; a missing or extra option is a FAIL.)
+ * setting — and the owner removed Traitement d'image
+ * (adapt_refresh_rate + deinterlace) on 2026-12-02, so the registry
+ * holds EXACTLY 39. (The self-test check `settings-39` asserts this
+ * count; a missing or extra option is a FAIL.)
  * There is no setting whose purpose is choosing picture quality.
  * Owner rule 2026-12-02 locks approved stability settings on and
  * rejected stability settings off; their cards remain visible.
  *
  * Every setting is REAL and wired to real behavior (no dead toggles):
- * - Engine/buffer/DNS/latency/timeshift/audio-delay/subtitle/déinterlace/
- *   refresh-rate/reconnect settings are read by the player and network
+ * - Engine/buffer/DNS/latency/timeshift/audio-delay/subtitle/
+ *   reconnect settings are read by the player and network
  *   agents through the typed getters below (see DEPS.md for the consumer
  *   of each getter).
  * - Language applies immediately to the whole UI ([LocaleHelper]).
@@ -38,8 +40,8 @@ import java.util.Locale
  * text. It lives in the timeshift module, not here; this store only
  * holds the on/off toggle.
  *
- * Sections (8): Lecture, Tampon & stabilité du direct, Réseau, Audio & sous-titres,
- * Traitement d'image, Listes & contrôle parental, Interface, Mises à jour & diagnostics.
+ * Sections (7): Lecture, Tampon & stabilité du direct, Réseau, Audio & sous-titres,
+ * Listes & contrôle parental, Interface, Mises à jour & diagnostics.
  */
 class SettingsStore(context: Context) {
 
@@ -50,12 +52,11 @@ class SettingsStore(context: Context) {
     companion object {
         const val PREFS_NAME = "aurum_settings"
 
-        // --- Sections (8) ---
+        // --- Sections (7) ---
         const val SECTION_PLAYBACK = 0
         const val SECTION_LIVE = 1
         const val SECTION_NETWORK = 2
         const val SECTION_AUDIO_SUBS = 3
-        const val SECTION_IMAGE = 4
         const val SECTION_LISTS_PARENTAL = 5
         const val SECTION_INTERFACE = 6
         const val SECTION_UPDATES = 7
@@ -68,12 +69,11 @@ class SettingsStore(context: Context) {
         val SLEEP_OPTIONS = listOf("off", "30", "60", "90", "120")
         val DNS_OPTIONS = listOf("google", "cloudflare")
         val DELAY_OPTIONS = listOf("-500", "-250", "0", "250", "500")
-        val DEINTERLACE_OPTIONS = listOf("auto", "on", "off")
         val LANGUAGE_OPTIONS = listOf("fr", "en", "ar")
 
         /**
-         * The registry — EXACTLY 41 definitions. Order = display order.
-         * Ids are stable (the self-test `settings-41` check asserts the
+         * The registry — EXACTLY 39 definitions. Order = display order.
+         * Ids are stable (the self-test `settings-39` check asserts the
          * count and the ids). Never rename an id; a changed setting keeps
          * its id, a new setting gets a new id.
          */
@@ -108,10 +108,7 @@ class SettingsStore(context: Context) {
             SettingDef("dual_subtitles", SECTION_AUDIO_SUBS, SettingType.TOGGLE, defaultValue = "false"),
             SettingDef("subtitle_offset", SECTION_AUDIO_SUBS, SettingType.SEGMENTED, DELAY_OPTIONS, "0"),
             SettingDef("online_subtitles", SECTION_AUDIO_SUBS, SettingType.TOGGLE, defaultValue = "false"),
-            // 5. Traitement d'image (2)
-            SettingDef("adapt_refresh_rate", SECTION_IMAGE, SettingType.TOGGLE, defaultValue = "true"),
-            SettingDef("deinterlace", SECTION_IMAGE, SettingType.SEGMENTED, DEINTERLACE_OPTIONS, "auto"),
-            // 6. Listes & contrôle parental (7)
+            // 5. Listes & contrôle parental (7)
             SettingDef("manage_lists", SECTION_LISTS_PARENTAL, SettingType.ACTION),
             SettingDef("parental_adult_categories", SECTION_LISTS_PARENTAL, SettingType.TOGGLE, defaultValue = "false"),
             SettingDef("auto_update_lists_startup", SECTION_LISTS_PARENTAL, SettingType.TOGGLE, defaultValue = "true"),
@@ -119,18 +116,18 @@ class SettingsStore(context: Context) {
             SettingDef("parental_code", SECTION_LISTS_PARENTAL, SettingType.ACTION),
             SettingDef("new_packages_visible", SECTION_LISTS_PARENTAL, SettingType.TOGGLE, defaultValue = "true"),
             SettingDef("reset_lists", SECTION_LISTS_PARENTAL, SettingType.ACTION),
-            // 7. Interface (3)
+            // 6. Interface (3)
             SettingDef("language", SECTION_INTERFACE, SettingType.SEGMENTED, LANGUAGE_OPTIONS, "fr"),
             SettingDef("gold_theme", SECTION_INTERFACE, SettingType.TOGGLE, defaultValue = "true"),
             SettingDef("tmdb_metadata", SECTION_INTERFACE, SettingType.TOGGLE, defaultValue = "false"),
-            // 8. Mises à jour & diagnostics (3)
+            // 7. Mises à jour & diagnostics (3)
             SettingDef("error_reports", SECTION_UPDATES, SettingType.TOGGLE, defaultValue = "true"),
             SettingDef("check_updates_startup", SECTION_UPDATES, SettingType.TOGGLE, defaultValue = "true"),
             SettingDef("stats_for_nerds", SECTION_UPDATES, SettingType.TOGGLE, defaultValue = "true")
         )
 
-        /** The registry must hold exactly 41 — asserted here and by the self-test. */
-        const val EXPECTED_COUNT = 41
+        /** The registry must hold exactly 39 — asserted here and by the self-test. */
+        const val EXPECTED_COUNT = 39
 
         /**
          * Owner rule 2026-12-02: every approved stability feature is
@@ -155,8 +152,6 @@ class SettingsStore(context: Context) {
             "lower_quality_after_cuts" to "false",
             "error_reports" to "true",
             "stats_for_nerds" to "true",
-            "adapt_refresh_rate" to "true",
-            "deinterlace" to "auto",
         )
 
         fun isForced(id: String): Boolean = id in FORCED_VALUES
@@ -167,6 +162,11 @@ class SettingsStore(context: Context) {
     }
 
     init {
+        // Traitement d'image removed by owner 2026-12-02: drop its
+        // stored keys so no orphan preference remains.
+        try {
+            prefs.edit().remove("adapt_refresh_rate").remove("deinterlace").apply()
+        } catch (_: Throwable) { }
         // One-time/idempotent AUTO migration. Preserve explicit VLC.
         val storedEngine = try { prefs.getString("engine", null) } catch (_: Throwable) { null }
         val normalizedEngine = normalizeEngine(storedEngine)
@@ -174,7 +174,7 @@ class SettingsStore(context: Context) {
             try { prefs.edit().putString("engine", normalizedEngine).apply() } catch (_: Throwable) { }
         }
         check(ALL_SETTINGS.size == EXPECTED_COUNT) {
-            "Settings registry must hold exactly 41 settings, holds ${ALL_SETTINGS.size}"
+            "Settings registry must hold exactly 39 settings, holds ${ALL_SETTINGS.size}"
         }
         check(ALL_SETTINGS.map { it.id }.toSet().size == EXPECTED_COUNT) {
             "Settings ids must be unique"
@@ -307,8 +307,6 @@ class SettingsStore(context: Context) {
     val dualSubtitles: Boolean get() = getBoolean("dual_subtitles")
     val subtitleOffsetMs: Int get() = getString("subtitle_offset").toIntOrNull() ?: 0
     val onlineSubtitles: Boolean get() = getBoolean("online_subtitles")
-    val adaptRefreshRate: Boolean get() = getBoolean("adapt_refresh_rate")
-    val deinterlaceMode: String get() = getString("deinterlace")
     val parentalAdultCategories: Boolean get() = getBoolean("parental_adult_categories")
     val autoUpdateListsAtStartup: Boolean get() = getBoolean("auto_update_lists_startup")
     val kidsLockEnabled: Boolean get() = getBoolean("kids_lock")

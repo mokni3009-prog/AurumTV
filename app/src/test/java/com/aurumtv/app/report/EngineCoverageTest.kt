@@ -42,6 +42,10 @@ class EngineCoverageTest {
                 "stats-download-buffer-dropped-resolution",
             ),
         )
+        // Traitement d'image removed by owner 2026-12-02: no rows.
+        assertFalse(EngineCoverage.ROWS.any {
+            it.key in setOf("image-deinterlace", "image-frame-rate-matching")
+        })
         // Optional direct egress suspended pending proxy: partial in
         // both engines, retained — never rejected/cancelled.
         for (key in listOf(

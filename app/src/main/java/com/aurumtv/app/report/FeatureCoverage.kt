@@ -81,7 +81,7 @@ object FeatureCoverage {
         single("settings-screen", ErrorReporter.TYPE_SETTINGS_ERROR, ui = true),
     )
 
-    /** All 41 settings, generated from the registry (never duplicated). */
+    /** All 39 settings, generated from the registry (never duplicated). */
     val SETTINGS: List<FeatureEntry> = SettingsStore.ALL_SETTINGS.map { def ->
         grouped("setting-${def.id}", ErrorReporter.TYPE_SETTINGS_ERROR, ui = true)
     }

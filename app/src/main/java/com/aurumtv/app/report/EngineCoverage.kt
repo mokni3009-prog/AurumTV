@@ -47,8 +47,6 @@ object EngineCoverage {
         Row("buffer-cache-live-latency", Coverage.ENGINE, Coverage.ENGINE, "LoadControl vs network/live caching"),
         Row("image-hdr-native-fallback", Coverage.PARTIAL, Coverage.PARTIAL, "native passthrough, device dependent"),
         Row("image-format-monitor", Coverage.ENGINE, Coverage.ENGINE, "generic width/height/fps/HDR signal"),
-        Row("image-deinterlace", Coverage.PARTIAL, Coverage.ENGINE, "Exo native; VLC yadif locked auto"),
-        Row("image-frame-rate-matching", Coverage.SHARED, Coverage.SHARED, "activity display-mode choice"),
         Row("image-libplacebo-ai-memc-llhls-two-mode", Coverage.PARTIAL, Coverage.PARTIAL, "native fallback only by owner ruling"),
         Row("image-scaling-gpu-surface", Coverage.PARTIAL, Coverage.PARTIAL, "SurfaceView native scaling"),
         Row("maximum-internet-speed", Coverage.SHARED, Coverage.SHARED, "forced max buffer, no bitrate cap, raised dispatcher/pool"),

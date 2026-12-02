@@ -112,41 +112,6 @@ abstract class AurumActivity : AppCompatActivity() {
     }
 
     /**
-     * Frame-rate matching (image spec 179): request the supported
-     * display mode at the current resolution whose refresh is the
-     * closest integer multiple of the stream frame rate.
-     */
-    fun requestFrameRateDisplayMode(streamFrameRate: Float) {
-        if (streamFrameRate <= 0f) return
-        try {
-            @Suppress("DEPRECATION")
-            val display = windowManager.defaultDisplay ?: return
-            val modes = display.supportedModes ?: return
-            if (modes.isEmpty()) return
-            val current = display.mode
-            val choices = modes.map {
-                com.aurumtv.app.report.ImageQualityMonitor.DisplayModeChoice(
-                    it.physicalWidth, it.physicalHeight, it.refreshRate,
-                )
-            }
-            val index = com.aurumtv.app.report.ImageQualityMonitor
-                .chooseDisplayModeIndex(
-                    choices, current.physicalWidth,
-                    current.physicalHeight, streamFrameRate,
-                )
-            if (index < 0) return
-            val chosen = modes[index]
-            val attrs = window.attributes
-            if (attrs.preferredDisplayModeId != chosen.modeId) {
-                attrs.preferredDisplayModeId = chosen.modeId
-                window.attributes = attrs
-            }
-        } catch (_: Throwable) {
-            // Display mode request is best-effort; never block UI.
-        }
-    }
-
-    /**
      * Full HD rendering resolution (owner order 2026-12-02): request
      * the display mode closest to 1920x1080 that the panel actually
      * supports. This is resolution only — layout stays responsive

@@ -18,11 +18,15 @@ import org.junit.Test
  */
 class SettingsLogicTest {
 
-    // --- Settings registry: exactly 41, no Qualité (decision 38) ---
+    // --- Settings registry: exactly 39, no Qualité (decision 38),
+    // no Traitement d'image (owner removal 2026-12-02) ---
     @Test
-    fun `registry holds exactly 41 settings`() {
-        assertEquals(41, SettingsStore.ALL_SETTINGS.size)
-        assertEquals(41, SettingsStore.ALL_SETTINGS.map { it.id }.toSet().size)
+    fun `registry holds exactly 39 settings`() {
+        assertEquals(39, SettingsStore.ALL_SETTINGS.size)
+        assertEquals(39, SettingsStore.ALL_SETTINGS.map { it.id }.toSet().size)
+        assertTrue(SettingsStore.ALL_SETTINGS.none {
+            it.id in setOf("adapt_refresh_rate", "deinterlace")
+        })
     }
 
     @Test
@@ -43,8 +47,8 @@ class SettingsLogicTest {
     }
 
     @Test
-    fun `registry covers 8 sections`() {
-        assertEquals(8, SettingsStore.ALL_SETTINGS.map { it.section }.toSet().size)
+    fun `registry covers 7 sections`() {
+        assertEquals(7, SettingsStore.ALL_SETTINGS.map { it.section }.toSet().size)
     }
 
     @Test
@@ -197,7 +201,7 @@ class SettingsLogicTest {
     fun `self-test catalogue holds 40 checks with unique ids`() {
         assertEquals(39, SelfTest.checkCount)
         assertEquals(39, SelfTest.checkIds.toSet().size)
-        assertTrue(SelfTest.checkIds.contains("settings-41"))
+        assertTrue(SelfTest.checkIds.contains("settings-39"))
         assertTrue(SelfTest.checkIds.contains("sleep-timer"))
         assertTrue(SelfTest.checkIds.contains("scrub"))
     }

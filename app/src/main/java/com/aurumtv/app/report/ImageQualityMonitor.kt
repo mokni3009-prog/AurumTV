@@ -1,7 +1,6 @@
 package com.aurumtv.app.report
 
 import android.content.Context
-import kotlin.math.abs
 
 /**
  * Image-quality audit monitor (specs 176-195, owner order
@@ -13,15 +12,15 @@ import kotlin.math.abs
  */
 object ImageQualityMonitor {
 
-    enum class AuditStatus { PRESENT, PARTIAL, MISSING, CONFLICTING }
+    enum class AuditStatus { PRESENT, PARTIAL, MISSING, CONFLICTING, REMOVED }
 
     val AUDIT: Map<Int, AuditStatus> = mapOf(
         176 to AuditStatus.PARTIAL, // HDR capability: native + monitor
         177 to AuditStatus.PARTIAL, // HDR10+/DV metadata passthrough native
         178 to AuditStatus.PARTIAL, // DV P5/P7/P8 as HDR, no DV licence
-        179 to AuditStatus.PARTIAL, // frame-rate matching display mode
+        179 to AuditStatus.REMOVED, // Traitement d'image removed by owner 2026-12-02
         180 to AuditStatus.PARTIAL, // HDR->SDR native tone mapping
-        181 to AuditStatus.PARTIAL, // deinterlace VLC yadif, Exo native
+        181 to AuditStatus.REMOVED, // Traitement d'image removed by owner 2026-12-02
         182 to AuditStatus.PARTIAL, // maximum quality forced highest
         183 to AuditStatus.PARTIAL, // HLG passthrough native
         184 to AuditStatus.PARTIAL, // HDMI mode switch, QMS device dependent
@@ -76,37 +75,6 @@ object ImageQualityMonitor {
         val height: Int,
         val refreshRate: Float,
     )
-
-    /**
-     * Frame-rate matching choice: same resolution first, then the
-     * refresh rate closest to an integer multiple of stream fps.
-     * AURUM TV is force-landscape: only landscape modes are ever
-     * chosen (a portrait mode such as 720x1600 must never win over
-     * its 1600x720 landscape twin); -1 when no landscape mode exists.
-     */
-    fun chooseDisplayModeIndex(
-        modes: List<DisplayModeChoice>,
-        currentWidth: Int,
-        currentHeight: Int,
-        streamFrameRate: Float,
-    ): Int {
-        if (modes.isEmpty() || streamFrameRate <= 0f) return -1
-        val targetWidth = maxOf(currentWidth, currentHeight)
-        val targetHeight = minOf(currentWidth, currentHeight)
-        return modes.indices
-            .filter { modes[it].width > modes[it].height }
-            .minByOrNull { index ->
-                val mode = modes[index]
-                val resolutionPenalty =
-                    if (mode.width == targetWidth && mode.height == targetHeight) {
-                        0f
-                    } else {
-                        1_000f + abs(mode.width - targetWidth) / 100f
-                    }
-                val multiple = maxOf(1f, kotlin.math.round(mode.refreshRate / streamFrameRate))
-                resolutionPenalty + abs(mode.refreshRate - streamFrameRate * multiple)
-            } ?: -1
-    }
 
     /**
      * Full HD rendering mode: exact 1920x1080 first (highest

@@ -205,7 +205,7 @@ object SelfTest {
         spec("list-loading", "data") { env -> checkListLoading(env) },
         spec("search-fav-manage", "data") { env -> checkSearchFavManage(env) },
         // G. Settings & identity
-        spec("settings-41", "settings") { env -> checkSettings41(env) },
+        spec("settings-39", "settings") { env -> checkSettings39(env) },
         spec("settings-parental", "settings") { env -> checkSettingsParental(env) },
         spec("ua", "settings") { env -> checkUserAgent(env) },
         spec("language", "settings") { env -> checkLanguage(env) },
@@ -976,11 +976,11 @@ object SelfTest {
         }
     }
 
-    private fun checkSettings41(env: Env): Check {
+    private fun checkSettings39(env: Env): Check {
         return try {
             val failures = mutableListOf<String>()
             if (SettingsStore.ALL_SETTINGS.size != SettingsStore.EXPECTED_COUNT) {
-                failures += "registry holds ${SettingsStore.ALL_SETTINGS.size}, expected 41"
+                failures += "registry holds ${SettingsStore.ALL_SETTINGS.size}, expected 39"
             }
             val ids = SettingsStore.ALL_SETTINGS.map { it.id }.toSet()
             if (ids.size != SettingsStore.ALL_SETTINGS.size) failures += "duplicate ids"
@@ -995,10 +995,10 @@ object SelfTest {
                     failures += "${def.id}: default '${def.defaultValue}' not in options"
                 }
             }
-            if (failures.isEmpty()) pass("settings-41", "settings", "exactly 41 settings, no quality option")
-            else fail("settings-41", "settings", failures.joinToString("; "))
+            if (failures.isEmpty()) pass("settings-39", "settings", "exactly 39 settings, no quality option")
+            else fail("settings-39", "settings", failures.joinToString("; "))
         } catch (t: Throwable) {
-            fail("settings-41", "settings", t.javaClass.simpleName)
+            fail("settings-39", "settings", t.javaClass.simpleName)
         }
     }
 
@@ -1466,7 +1466,7 @@ object SelfTest {
             }
             // Coverage inventory: every feature has a detector.
             val cov = com.aurumtv.app.report.FeatureCoverage
-            if (cov.SETTINGS.size != 41) failures += "coverage settings=${cov.SETTINGS.size}"
+            if (cov.SETTINGS.size != 39) failures += "coverage settings=${cov.SETTINGS.size}"
             if (cov.STABILITY.size != 218) failures += "coverage stability=${cov.STABILITY.size}"
             if (cov.QUALITY.size != 20) failures += "coverage quality=${cov.QUALITY.size}"
             if (cov.LIVE.size != 14) failures += "coverage live=${cov.LIVE.size}"

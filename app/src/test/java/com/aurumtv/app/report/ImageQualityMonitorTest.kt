@@ -8,10 +8,17 @@ class ImageQualityMonitorTest {
     fun `all 20 image specs audited exactly once`() {
         assertEquals((176..195).toSet(), ImageQualityMonitor.AUDIT.keys)
         // Final owner ruling: native fallback only for 186/192/194/195.
+        // 179/181 removed with Traitement d'image (owner 2026-12-02).
         assertEquals(
-            20,
+            18,
             ImageQualityMonitor.AUDIT.values.count {
                 it == ImageQualityMonitor.AuditStatus.PARTIAL
+            },
+        )
+        assertEquals(
+            2,
+            ImageQualityMonitor.AUDIT.values.count {
+                it == ImageQualityMonitor.AuditStatus.REMOVED
             },
         )
         assertEquals(
@@ -29,46 +36,19 @@ class ImageQualityMonitorTest {
     }
 
     @Test
-    fun `frame rate matching chooses same resolution multiple`() {
-        val modes = listOf(
-            ImageQualityMonitor.DisplayModeChoice(1920, 1080, 60f),
-            ImageQualityMonitor.DisplayModeChoice(1920, 1080, 50f),
-            ImageQualityMonitor.DisplayModeChoice(1280, 720, 25f),
-        )
-        assertEquals(
-            1,
-            ImageQualityMonitor.chooseDisplayModeIndex(modes, 1920, 1080, 25f),
-        )
-        assertEquals(
-            -1,
-            ImageQualityMonitor.chooseDisplayModeIndex(modes, 1920, 1080, 0f),
-        )
-    }
-
-    @Test
     fun `display mode choice never picks a portrait mode`() {
         // 720x1600 portrait has the same area as 1600x720 landscape;
-        // the landscape twin must win in both selectors.
+        // the landscape twin must win.
         val modes = listOf(
             ImageQualityMonitor.DisplayModeChoice(720, 1600, 60f),
             ImageQualityMonitor.DisplayModeChoice(1600, 720, 60f),
         )
         assertEquals(1, ImageQualityMonitor.chooseFullHdModeIndex(modes))
-        assertEquals(
-            1,
-            ImageQualityMonitor.chooseDisplayModeIndex(modes, 720, 1600, 30f),
-        )
         // Portrait-only panels: no mode is requested at all.
         val portraitOnly = listOf(
             ImageQualityMonitor.DisplayModeChoice(720, 1600, 60f),
         )
         assertEquals(-1, ImageQualityMonitor.chooseFullHdModeIndex(portraitOnly))
-        assertEquals(
-            -1,
-            ImageQualityMonitor.chooseDisplayModeIndex(
-                portraitOnly, 720, 1600, 30f,
-            ),
-        )
         // Exact Full HD landscape wins; portrait Full HD does not.
         val fullHd = listOf(
             ImageQualityMonitor.DisplayModeChoice(1080, 1920, 120f),

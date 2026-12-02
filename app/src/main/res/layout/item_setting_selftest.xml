@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Self-test status row at the end of Settings (NOT a setting — it is
-     not in the 41-setting registry). Shows the last auto-run result
+     not in the 39-setting registry). Shows the last auto-run result
      (green/red, counts, duration) and re-runs the test on tap. -->
 <LinearLayout
     xmlns:android="http://schemas.android.com/apk/res/android"

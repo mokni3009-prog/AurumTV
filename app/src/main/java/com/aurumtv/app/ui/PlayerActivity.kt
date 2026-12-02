@@ -426,14 +426,7 @@ class PlayerActivity : AurumActivity() {
         }
     }
 
-    private var lastMatchedFrameRate: Float = -1f
-
     private fun updateProgress() {
-        val frameRate = controller.statsSnapshot().frameRate
-        if (frameRate > 0f && frameRate != lastMatchedFrameRate) {
-            lastMatchedFrameRate = frameRate
-            requestFrameRateDisplayMode(frameRate)
-        }
         if (isLive) {
             timeCur.text = getString(R.string.live_time)
             timeTotal.text = ""

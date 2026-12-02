@@ -115,8 +115,6 @@ The Settings host recreates after a language change
 | `dns` | `dnsProvider` | Network agent (`DnsConfig` — DoH resolve of example.com in the self-test). |
 | `audio_delay` | `audioDelayMs` | Audio path (`audio-sync` skill: AudioProcessor delay / libvlc_audio_set_delay). |
 | `dual_subtitles`, `subtitle_offset`, `online_subtitles` | … | Subtitle agent (OpenSubtitles key is user opt-in storage). |
-| `adapt_refresh_rate` | `adaptRefreshRate` | Display mode switching (50/60 Hz). |
-| `deinterlace` | `deinterlaceMode` | Deinterlace agent (`runtime-deinterlacing`: VLC-preferred route). |
 | `parental_adult_categories`, `kids_lock`, `parental_code` | `isParentalLockActive()` | Every gate: package open, zap, Favorites open, search open, reset lists. Locking never asks for the code; unlocking always asks (decision 41). Locked search results show name + poster, synopsis hidden. |
 | `new_packages_visible` | `newPackagesVisible` | List import (new provider packages stay visible). |
 | `language` | `languageTag` | `LocaleHelper` (instant whole-UI switch + RTL for Arabic). |
@@ -217,7 +215,8 @@ landed `StabilityCoordinator` (`com.aurumtv.app.player`):
    `<string name="grid_quality">Qualité</string>`. Raised to the parent;
    that string must be renamed/removed.
 7. **prototype-fidelity skill §2 inventory is stale** — it says Settings
-   has "42 options"; decision 38 makes it 41.
+   has "42 options"; decision 38 makes it 41, and the owner
+   removal of Traitement d'image (2026-12-02) makes it 39.
 8. **Fonts not bundled** — the prototype uses Outfit (body) + Cinzel
    (titles); neither is bundled in the native app as far as can be
    seen. Per prototype-fidelity §5.4 a missing font stops the build and
@@ -229,7 +228,7 @@ landed `StabilityCoordinator` (`com.aurumtv.app.player`):
    can be claimed 100% yet; the coach's real phone remains the final
    visual judge (prototype-fidelity §1 rule 7).
 10. **18 decisions surfaced to the owner** (final report, items 1–18):
-    plan-41 vs prototype-~39 Settings controls; selected-engine routing; L3 failover (no alternate-URL field); audio/subtitle track
+    plan-39 vs prototype-~39 Settings controls; selected-engine routing; L3 failover (no alternate-URL field); audio/subtitle track
     selection + `audioSessionId`; live-edge seek; offline defer;
     coexist assertion count (26 achieved vs skill's 28); coexist S1
     drive reading; L1 "3 attempts" reading; pinned-mode failure
@@ -237,7 +236,8 @@ landed `StabilityCoordinator` (`com.aurumtv.app.player`):
     ±12 dB; EQ extras (preamp/bass-boost/virtualizer/curve); PIN pad vs
     password field; self-test result placement; class-name shapes
     (`EngineRouter`/`DnsConfig`/`VlcUserAgent` vs the real names);
-    section title "Qualité d'image" vs "Traitement d'image"; sleep-timer
+    section title "Qualité d'image" (Traitement d'image removed
+    by owner 2026-12-02); sleep-timer
     option sets (plan 30/60/90/120 vs prototype 15/30/60).
 
 ## 8. Skills applied (see the final report for the full list)
@@ -265,11 +265,11 @@ Activity.
 ## 9. Prototype fidelity — per-screen status (honest, no rounding up)
 
 - **Settings**: sections renamed to the prototype's card titles
-  ("Tampon & stabilité du direct", "Traitement d'image"), shared
+  ("Tampon & stabilité du direct"), shared
   tokens (colors, 56×30 toggle pill, 14.5/12.5/13.5sp, 9dp rows,
   22dp screen padding, gold focus gradient + dark text), single-column
   RecyclerView list instead of the prototype's 2-column card grid,
-  plan's 41 controls instead of the prototype's ~39. **Not 100%** —
+  plan's 39 controls instead of the prototype's ~39. **Not 100%** —
   layout structure + control set differ (see final report items 1, 16).
 - **Equalizer**: 4 named presets + Custom, title + back button,
   segmented styling, reset as a ghost button. **Not 100%** — no preamp

@@ -15,7 +15,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Settings (prototype #settings): hosts the settings agent's
- * [SettingsFragment] in `settingsContainer` (41 options, 8 cards).
+ * [SettingsFragment] in `settingsContainer` (39 options, 7 cards).
  * Implements [SettingsStore.SettingsHost]: equalizer → EqualizerActivity,
  * manage lists → AddListActivity, reset lists → ProfileManager
  * reset for every enabled profile, language change → recreate so the
