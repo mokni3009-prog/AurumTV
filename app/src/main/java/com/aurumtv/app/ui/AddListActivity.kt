@@ -51,6 +51,10 @@ class AddListActivity : AurumActivity() {
     private lateinit var loginError: TextView
     private var lastProgressUiAt: Long = 0L
     private var lastProgressStage: SourceImport.ImportStage? = null
+    // Written from the import (IO) thread, read there too: gates the
+    // runOnUiThread post itself, not just the render after posting.
+    @Volatile private var lastProgressPostAt: Long = 0L
+    @Volatile private var lastProgressPostStage: SourceImport.ImportStage? = null
 
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) addFromFile(uri)
@@ -133,7 +137,20 @@ class AddListActivity : AurumActivity() {
             try {
                 val result = withContext(Dispatchers.IO) {
                     UiData.importer(this@AddListActivity).import(profileId) { progress ->
-                        runOnUiThread { renderImportProgress(progress) }
+                        // Throttle BEFORE posting to the UI thread: a
+                        // fast download/discovery must not queue
+                        // thousands of runOnUiThread calls. Stage
+                        // changes and the final states always post.
+                        val now = System.currentTimeMillis()
+                        val terminal = progress.stage == SourceImport.ImportStage.FINALIZING ||
+                            progress.stage == SourceImport.ImportStage.DONE
+                        if (terminal || progress.stage != lastProgressPostStage ||
+                            now - lastProgressPostAt >= 200L
+                        ) {
+                            lastProgressPostAt = now
+                            lastProgressPostStage = progress.stage
+                            runOnUiThread { renderImportProgress(progress) }
+                        }
                     }
                 }
                 when (result) {
@@ -170,6 +187,8 @@ class AddListActivity : AurumActivity() {
     private fun resetLoadingUi() {
         lastProgressUiAt = 0L
         lastProgressStage = null
+        lastProgressPostAt = 0L
+        lastProgressPostStage = null
         loadServerTxt.setText(R.string.load_srv_conn)
         loadProgress.isIndeterminate = true
         loadProgress.progress = 0

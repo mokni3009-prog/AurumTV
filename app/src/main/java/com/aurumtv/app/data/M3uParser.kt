@@ -114,9 +114,6 @@ object M3uParser {
     /** Bare-URL media extensions — `.ts` IS here (§5.3: the two sets differ on purpose). */
     private val VIDEO_EXTS = VOD_EXTS + ".ts"
 
-    /** Classification regex: no word boundary (skill §5.1). */
-    private val SERIES_EPISODE = Regex("(?i)s\\d{1,2}e\\d{1,3}")
-
     /** Extraction regex: WITH word boundaries (skill §5.4 — the asymmetry is intentional). */
     private val SERIES_EPISODE_FULL = Regex("(?i)\\bs(\\d{1,2})e(\\d{1,3})\\b")
 
@@ -142,6 +139,14 @@ object M3uParser {
         var episodeLines = 0
         val seriesKeys = HashSet<LongPair>()
         val packageKeys = HashSet<String>()
+        // Provider lists are normally grouped consecutively; caching the
+        // last package/series avoids rebuilding keys and re-hashing the
+        // same series for every episode line.
+        var lastPackageKind: ContentKind? = null
+        var lastPackageGroup: String? = null
+        var lastSeriesBase: String? = null
+        var lastSeriesGroup: String? = null
+        var lastSeriesKey: LongPair? = null
         fun snapshot(): Discovery = Discovery(
             channels = channels,
             films = films,
@@ -154,14 +159,31 @@ object M3uParser {
         reader.use {
             for (entry in stream.sequence) {
                 val group = entry.group?.ifBlank { null } ?: DEFAULT_GROUP
-                packageKeys += "${entry.kind}\u0001$group"
+                if (entry.kind != lastPackageKind || group != lastPackageGroup) {
+                    // Package identity is normalised (trim + lowercase) in
+                    // StableIds.packageId, so discovery must count the
+                    // same normalised packages the load will write —
+                    // case/space variants are ONE package, not two.
+                    packageKeys += "${entry.kind}\u0001${StableIds.normalizedGroupName(group)}"
+                    lastPackageKind = entry.kind
+                    lastPackageGroup = group
+                }
                 when (entry.kind) {
                     ContentKind.CHANNEL -> channels++
                     ContentKind.FILM -> films++
                     ContentKind.SERIES -> {
                         episodeLines++
                         val base = entry.seriesTitle ?: entry.title
-                        seriesKeys += md5Pair(base + "\u0001" + group)
+                        val key = if (base == lastSeriesBase && group == lastSeriesGroup) {
+                            lastSeriesKey!!
+                        } else {
+                            md5Pair(base + "\u0001" + group).also {
+                                lastSeriesBase = base
+                                lastSeriesGroup = group
+                                lastSeriesKey = it
+                            }
+                        }
+                        seriesKeys += key
                     }
                 }
                 val total = channels + films + episodeLines
@@ -367,7 +389,8 @@ object M3uParser {
             if (i >= n) break
             val keyStart = i
             while (i < n && isKeyChar(header[i])) i++
-            val key = header.substring(keyStart, i).lowercase()
+            val rawKey = header.substring(keyStart, i)
+            val key = if (rawKey.any { it in 'A'..'Z' }) rawKey.lowercase() else rawKey
             // Skip spaces/tabs, expect '='.
             while (i < n && (header[i] == ' ' || header[i] == '\t')) i++
             if (i >= n || header[i] != '=') continue
@@ -408,15 +431,59 @@ object M3uParser {
     fun classify(title: String, url: String, group: String?): ContentKind {
         val g = group?.lowercase().orEmpty()
         // 1. SERIES — group words OR an SxxExx pattern in the title.
-        if (SERIES_WORDS.any { g.contains(it) } || SERIES_EPISODE.containsMatchIn(title)) {
+        if (SERIES_WORDS.any { g.contains(it) } || hasSeriesEpisodePattern(title)) {
             return ContentKind.SERIES
         }
         // 2. FILM — group words OR a VOD file extension in the URL.
         if (FILM_WORDS.any { g.contains(it) }) return ContentKind.FILM
-        val beforeQuery = url.substringBefore('?')
-        if (VOD_EXTS.any { beforeQuery.endsWith(it, ignoreCase = true) }) return ContentKind.FILM
+        val queryAt = url.indexOf('?')
+        val pathEnd = if (queryAt >= 0) queryAt else url.length
+        if (VOD_EXTS.any { endsWithIgnoreCase(url, pathEnd, it) }) return ContentKind.FILM
         // 3. Otherwise — live stream, no file extension.
         return ContentKind.CHANNEL
+    }
+
+    /**
+     * Manual equivalent of the classification regex `(?i)s\d{1,2}e\d{1,3}`
+     * (contains, no word boundary) — the regex engine was a per-title
+     * hot spot in both import passes. Semantics are identical: an 's',
+     * 1-2 ASCII digits, an 'e', then 1-3 ASCII digits, anywhere.
+     */
+    private fun hasSeriesEpisodePattern(title: String): Boolean {
+        var i = 0
+        while (i < title.length) {
+            val c = title[i]
+            if (c == 's' || c == 'S') {
+                var j = i + 1
+                var seasonDigits = 0
+                while (j < title.length && seasonDigits < 2 && title[j] in '0'..'9') {
+                    j++
+                    seasonDigits++
+                }
+                if (seasonDigits > 0 && j < title.length &&
+                    (title[j] == 'e' || title[j] == 'E')
+                ) {
+                    var k = j + 1
+                    var episodeDigits = 0
+                    while (k < title.length && episodeDigits < 3 && title[k] in '0'..'9') {
+                        k++
+                        episodeDigits++
+                    }
+                    if (episodeDigits > 0) return true
+                }
+            }
+            i++
+        }
+        return false
+    }
+
+    private fun endsWithIgnoreCase(value: String, endExclusive: Int, suffix: String): Boolean {
+        if (endExclusive < suffix.length) return false
+        val start = endExclusive - suffix.length
+        for (i in suffix.indices) {
+            if (!value[start + i].equals(suffix[i], ignoreCase = true)) return false
+        }
+        return true
     }
 
     /** Only for SERIES entries (§5.4). */
@@ -485,8 +552,10 @@ object M3uParser {
      * per series instead of the titles (§10). The 0x01 separator keeps
      * ("AB", "C") distinct from ("A", "BC").
      */
+    private val md5Local = ThreadLocal.withInitial { MessageDigest.getInstance("MD5") }
+
     private fun md5Pair(input: String): LongPair {
-        val digest = MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8))
+        val digest = md5Local.get().digest(input.toByteArray(Charsets.UTF_8))
         var hi = 0L
         var lo = 0L
         for (i in 0 until 8) hi = (hi shl 8) or (digest[i].toLong() and 0xFF)

@@ -280,12 +280,12 @@ class ProfileManager(private val db: AppDatabase) {
         fetch: suspend (Int, Int) -> List<String>,
         delete: suspend (List<String>) -> Unit,
     ) {
-        var offset = 0
         while (true) {
-            val ids = fetch(SourceImport.DELETE_CHUNK_SIZE, offset)
+            // Always the first page: advancing an offset over rows that
+            // were just deleted skips roughly half of them.
+            val ids = fetch(SourceImport.DELETE_CHUNK_SIZE, 0)
             if (ids.isEmpty()) return
-            ids.chunked(SourceImport.DELETE_CHUNK_SIZE).forEach { chunk -> delete(chunk) }
-            offset += ids.size
+            delete(ids)
         }
     }
 
@@ -400,9 +400,12 @@ class ProfileManager(private val db: AppDatabase) {
                 db.managementDao().deleteUserOrderByProfile(profileId)
                 db.managementDao().deleteHiddenByProfile(profileId)
                 // Clear local rename overrides.
-                val packages = catalog.packagesByProfile(profileId, "CHANNEL") +
-                    catalog.packagesByProfile(profileId, "MOVIE") +
-                    catalog.packagesByProfile(profileId, "SERIES")
+                val packages = (
+                    catalog.packagesByProfile(profileId, "CHANNEL") +
+                        catalog.packagesByProfile(profileId, "FILM") +
+                        catalog.packagesByProfile(profileId, "MOVIE") + // legacy alias
+                        catalog.packagesByProfile(profileId, "SERIES")
+                    ).distinctBy { it.id }
                 packages.forEach { catalog.renamePackage(it.id, null) }
                 // Return moved channels to their original packages.
                 packages.forEach { catalog.returnChannelsToOriginalPackage(it.id) }
@@ -428,20 +431,28 @@ class ProfileManager(private val db: AppDatabase) {
     /** «+ Nouvelle liste»: an empty user package at the end of the list. */
     suspend fun addUserPackage(profileId: String, kind: String, name: String): Result<PackageEntity> {
         return try {
+            // Canonical kind is FILM; accept the legacy "MOVIE" spelling
+            // from any older caller without writing it back.
+            val canonicalKind = if (kind == "MOVIE") "FILM" else kind
             val trimmed = name.trim()
             if (trimmed.isEmpty()) return Result.failure(IllegalArgumentException("Entrez un nom."))
             if (trimmed.equals("Toutes", ignoreCase = true)) {
                 return Result.failure(IllegalArgumentException("Ce nom est déjà utilisé."))
             }
-            val existing = catalog.packageByProfileKindName(profileId, kind, trimmed)
-            if (existing != null) {
+            // Package identity is normalised, so a case/space variant of
+            // an existing package is the same package — refuse it here
+            // instead of REPLACE-overwriting that package row.
+            val normalized = StableIds.normalizedGroupName(trimmed)
+            val existing = catalog.packagesByProfile(profileId, canonicalKind)
+                .any { StableIds.normalizedGroupName(it.name) == normalized }
+            if (existing) {
                 return Result.failure(IllegalArgumentException("Ce nom est déjà utilisé."))
             }
-            val sortOrder = (catalog.maxPackageSortOrder(profileId, kind) ?: -1L) + 1L
+            val sortOrder = (catalog.maxPackageSortOrder(profileId, canonicalKind) ?: -1L) + 1L
             val pkg = PackageEntity(
-                id = StableIds.packageId(profileId, kind, trimmed),
+                id = StableIds.packageId(profileId, canonicalKind, trimmed),
                 profileId = profileId,
-                kind = kind,
+                kind = canonicalKind,
                 name = trimmed,
                 sortOrder = sortOrder,
                 isUserCreated = true,

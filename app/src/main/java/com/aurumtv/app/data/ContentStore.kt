@@ -349,7 +349,8 @@ class ContentStore(private val db: AppDatabase) {
             ProfileCard(
                 profile = p,
                 channelPackages = catalog.countPackagesByProfileAndKind(p.id, "CHANNEL"),
-                moviePackages = catalog.countPackagesByProfileAndKind(p.id, "MOVIE"),
+                moviePackages = catalog.countPackagesByProfileAndKind(p.id, "FILM") +
+                    catalog.countPackagesByProfileAndKind(p.id, "MOVIE"), // legacy alias
                 seriesPackages = catalog.countPackagesByProfileAndKind(p.id, "SERIES"),
             )
         }

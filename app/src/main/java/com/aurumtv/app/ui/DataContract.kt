@@ -34,7 +34,7 @@ object UiData {
 object NavArgs {
     const val EXTRA_CHANNEL_ID = "channel_id"
     const val EXTRA_PACKAGE_ID = "package_id"
-    const val EXTRA_CONTENT_KIND = "content_kind" // CHANNEL / MOVIE / SERIES
+    const val EXTRA_CONTENT_KIND = "content_kind" // CHANNEL / FILM / SERIES
     const val EXTRA_MOVIE_ID = "movie_id"
     const val EXTRA_SERIES_ID = "series_id"
     const val EXTRA_PROFILE_ID = "profile_id"

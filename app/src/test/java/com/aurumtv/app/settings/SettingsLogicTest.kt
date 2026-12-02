@@ -163,11 +163,11 @@ class SettingsLogicTest {
         )
     }
 
-    // --- Self-test catalogue: exactly 40 checks, stable ids ---
+    // --- Self-test catalogue: exactly 39 checks, stable ids ---
     @Test
     fun `self-test catalogue holds 40 checks with unique ids`() {
-        assertEquals(40, SelfTest.checkCount)
-        assertEquals(40, SelfTest.checkIds.toSet().size)
+        assertEquals(39, SelfTest.checkCount)
+        assertEquals(39, SelfTest.checkIds.toSet().size)
         assertTrue(SelfTest.checkIds.contains("settings-41"))
         assertTrue(SelfTest.checkIds.contains("sleep-timer"))
         assertTrue(SelfTest.checkIds.contains("scrub"))

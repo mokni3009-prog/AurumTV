@@ -68,23 +68,46 @@ import kotlinx.coroutines.flow.Flow
  *    stored-timestamp-is-a-local-wall-clock).
  */
 object StableIds {
-    /** channel / movie = hash(profileId + url). */
-    fun channelId(profileId: String, url: String): String =
-        sha256Hex("$profileId|$url")
+    /**
+     * Channel/movie identity. Occurrence 0 deliberately keeps the legacy
+     * hash(profileId + url), so existing favourites/history/hidden rows
+     * keep pointing at the first copy. Later copies of the same URL in
+     * one import get a deterministic occurrence identity instead of
+     * silently replacing the first row (complete-load rule: duplicates
+     * are kept).
+     */
+    fun channelId(profileId: String, url: String, occurrence: Int = 0): String =
+        if (occurrence == 0) sha256Hex("$profileId|$url")
+        else sha256Hex("dup\u0001channel\u0001$profileId\u0001$url\u0001$occurrence")
 
-    fun movieId(profileId: String, url: String): String = channelId(profileId, url)
+    fun movieId(profileId: String, url: String, occurrence: Int = 0): String =
+        channelId(profileId, url, occurrence)
 
     /** series = hash(profileId + title + group). */
     fun seriesId(profileId: String, title: String, group: String?): String =
         sha256Hex("$profileId|$title|${group.orEmpty()}")
 
-    /** episode = hash(seriesId + season + episode). */
-    fun episodeId(seriesId: String, season: Int?, episode: Int?): String =
-        sha256Hex("$seriesId|$season|$episode")
+    /**
+     * Episode identity. Occurrence 0 keeps the legacy
+     * hash(seriesId + season + episode); duplicate S/E entries (same or
+     * different URL) get deterministic occurrence identities and are all
+     * kept instead of collapsing into one row.
+     */
+    fun episodeId(
+        seriesId: String,
+        season: Int?,
+        episode: Int?,
+        occurrence: Int = 0,
+    ): String =
+        if (occurrence == 0) sha256Hex("$seriesId|$season|$episode")
+        else sha256Hex("dup\u0001episode\u0001$seriesId\u0001$season\u0001$episode\u0001$occurrence")
+
+    /** Canonical package group key: trim + lowercase, exactly as [packageId]. */
+    fun normalizedGroupName(groupName: String): String = groupName.trim().lowercase()
 
     /** package = hash(profileId + kind + normalised group name). */
     fun packageId(profileId: String, kind: String, groupName: String): String =
-        sha256Hex("$profileId|$kind|${groupName.trim().lowercase()}")
+        sha256Hex("$profileId|$kind|${normalizedGroupName(groupName)}")
 
     fun favoriteId(profileId: String, kind: String, contentKey: String): String =
         "$profileId|$kind|$contentKey"
@@ -98,9 +121,51 @@ object StableIds {
     fun userOrderId(profileId: String, kind: String, parentKey: String): String =
         "$profileId|$kind|$parentKey"
 
+    private val digestLocal = ThreadLocal.withInitial {
+        MessageDigest.getInstance("SHA-256")
+    }
+    private val hexDigits = "0123456789abcdef".toCharArray()
+
     private fun sha256Hex(input: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
+        // MessageDigest.digest() resets the instance; ThreadLocal reuse
+        // avoids a provider lookup for every imported row. The hex table
+        // avoids 32 String.format calls per id on the import hot path.
+        val digest = digestLocal.get().digest(input.toByteArray(Charsets.UTF_8))
+        val out = CharArray(digest.size * 2)
+        var j = 0
+        for (byte in digest) {
+            val value = byte.toInt() and 0xFF
+            out[j++] = hexDigits[value ushr 4]
+            out[j++] = hexDigits[value and 0x0F]
+        }
+        return String(out)
+    }
+}
+
+/**
+ * Deterministic duplicate-occurrence counter for one import pass.
+ * Keyed by the first 64 bits of the base stable id: a (negligible)
+ * 64-bit collision between distinct base ids only makes the later row
+ * use its occurrence identity — the occurrence hash still contains the
+ * full natural key, so rows never collapse and counts stay exact.
+ */
+internal class DuplicateOccurrences {
+    private val counts = HashMap<Long, Int>()
+
+    fun next(baseId: String): Int {
+        var key = 0L
+        for (i in 0 until 16) {
+            val c = baseId[i]
+            val digit = when (c) {
+                in '0'..'9' -> c - '0'
+                in 'a'..'f' -> c - 'a' + 10
+                else -> c - 'A' + 10
+            }
+            key = (key shl 4) or digit.toLong()
+        }
+        val occurrence = counts[key] ?: 0
+        counts[key] = occurrence + 1
+        return occurrence
     }
 }
 
@@ -159,7 +224,7 @@ data class ProfileEntity(
 data class PackageEntity(
     @PrimaryKey val id: String, // StableIds.packageId(profileId, kind, name)
     val profileId: String, // FK → profiles (no CASCADE — see below)
-    val kind: String, // CHANNEL / MOVIE / SERIES
+    val kind: String, // CHANNEL / FILM / SERIES (canonical ContentKind names)
     val name: String,
     val sortOrder: Long = 0,
     val hidden: Boolean = false,
@@ -283,7 +348,7 @@ data class EpisodeEntity(
 data class FavoriteEntity(
     @PrimaryKey val id: String, // profileId|kind|contentKey
     val profileId: String,
-    val kind: String, // CHANNEL / MOVIE / SERIES
+    val kind: String, // CHANNEL / FILM / SERIES (canonical ContentKind names)
     val contentKey: String, // the stable id of the channel/movie/series
     val addedAt: Long,
 )
@@ -293,7 +358,7 @@ data class FavoriteEntity(
 data class HiddenItemEntity(
     @PrimaryKey val id: String, // profileId|kind|contentKey
     val profileId: String,
-    val kind: String, // PACKAGE / CHANNEL / MOVIE / SERIES
+    val kind: String, // PACKAGE / CHANNEL / FILM / SERIES
     val contentKey: String,
     val hiddenAt: Long,
 )
@@ -329,7 +394,7 @@ data class SettingEntity(
 data class WatchHistoryEntity(
     @PrimaryKey val id: String, // profileId|kind|contentKey
     val profileId: String,
-    val kind: String, // CHANNEL / MOVIE / SERIES / EPISODE
+    val kind: String, // CHANNEL / FILM / SERIES / EPISODE
     val contentKey: String,
     val positionMs: Long = 0,
     val durationMs: Long = 0,
@@ -458,6 +523,9 @@ interface CatalogDao {
 
     @Query("SELECT COUNT(*) FROM packages WHERE profileId = :profileId AND kind = :kind")
     suspend fun countPackagesByProfileAndKind(profileId: String, kind: String): Int
+
+    @Query("SELECT COUNT(*) FROM packages WHERE profileId = :profileId")
+    suspend fun countPackagesByProfile(profileId: String): Int
 
     @Query("SELECT * FROM packages WHERE profileId IN (:profileIds) AND kind = :kind ORDER BY name ASC, profileId ASC")
     suspend fun packagesByProfiles(profileIds: List<String>, kind: String): List<PackageEntity>
@@ -674,6 +742,15 @@ interface CatalogDao {
     @Query("UPDATE series SET isFavorite = :favorite WHERE id = :id")
     suspend fun setSeriesFavorite(id: String, favorite: Boolean)
 
+    @Query("UPDATE channels SET isFavorite = 1 WHERE id IN (:ids)")
+    suspend fun setChannelFavorites(ids: List<String>)
+
+    @Query("UPDATE movies SET isFavorite = 1 WHERE id IN (:ids)")
+    suspend fun setMovieFavorites(ids: List<String>)
+
+    @Query("UPDATE series SET isFavorite = 1 WHERE id IN (:ids)")
+    suspend fun setSeriesFavorites(ids: List<String>)
+
     @Query("UPDATE channels SET lastPlayedAt = :at WHERE id = :id")
     suspend fun setChannelLastPlayed(id: String, at: Long)
 
@@ -766,7 +843,7 @@ interface HistoryDao {
     suspend fun byId(id: String): WatchHistoryEntity?
 
     @Query(
-        "SELECT * FROM watch_history WHERE kind IN ('MOVIE', 'SERIES', 'EPISODE') " +
+        "SELECT * FROM watch_history WHERE kind IN ('FILM', 'MOVIE', 'SERIES', 'EPISODE') " +
             "ORDER BY updatedAt DESC LIMIT :limit",
     )
     suspend fun continueWatching(limit: Int): List<WatchHistoryEntity>
@@ -919,6 +996,10 @@ abstract class AppDatabase : RoomDatabase() {
                             // JournalMode.AUTOMATIC — verified by verifyWal().
                             db.execSQL("PRAGMA foreign_keys=ON")
                             db.execSQL("PRAGMA temp_store=MEMORY")
+                            // 16 MiB page cache: bulk import inserts into
+                            // several B-tree indexes in hash order; the
+                            // 2 MiB default thrashes on large lists.
+                            db.execSQL("PRAGMA cache_size=-16384")
                         }
                     })
                     .build()

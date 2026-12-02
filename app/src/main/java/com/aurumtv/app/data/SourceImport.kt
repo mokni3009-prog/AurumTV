@@ -6,6 +6,7 @@ import androidx.room.withTransaction
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileInputStream
+import java.io.BufferedOutputStream
 import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.net.InetAddress
@@ -42,8 +43,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
  * circuit breaker) and the `android-dns-doh` skill (rule 12-ج).
  *
  * Pipeline (playlist-download §2 — seven stages, in this order):
- *  1. FETCH    — ONE HTTP request, streamed 8 KiB at a time to a temp
+ *  1. FETCH    — ONE HTTP request, streamed in 64 KiB chunks to a temp
  *                file in cacheDir. The body is NEVER held in memory.
+ *                (Chunk size raised from the skill's 8 KiB shape under
+ *                the doc's max-speed rule; streaming invariants are
+ *                unchanged and progress is throttled at the source.)
  *  2. SNIFF    — content decides the type, never the extension (§8.1).
  *  3. DISCOVER — pass 1 over the temp file: count, keep nothing.
  *  4. LOAD     — pass 2 over the temp file: batches of 1000 into Room,
@@ -91,7 +95,13 @@ class SourceImport(
 
     companion object {
         /** Streaming copy chunk — the body is never held in memory. */
-        const val COPY_BUFFER_BYTES: Int = 8 * 1024
+        const val COPY_BUFFER_BYTES: Int = 64 * 1024
+
+        /** BufferedReader size for the two parse passes. */
+        const val READ_BUFFER_BYTES: Int = 64 * 1024
+
+        /** Source-side progress throttle (watchdog still sees real progress). */
+        const val PROGRESS_THROTTLE_MS: Long = 200L
 
         /** Import batch size (local-database §4.3). */
         const val IMPORT_BATCH_SIZE: Int = 1000
@@ -374,23 +384,45 @@ class SourceImport(
                     ),
                 )
                 try {
-                    // Stream 8 KiB chunks to the temp file — never hold the body in memory.
+                    // Stream 64 KiB chunks to the temp file — never hold
+                    // the body in memory. Progress is emitted at most
+                    // every 200 ms at the SOURCE: previously every 8 KiB
+                    // chunk posted to the UI thread, which could queue
+                    // tens of thousands of runOnUiThread calls. A chunk
+                    // arriving after a quiet period still emits
+                    // immediately, so the stall watchdog sees real
+                    // progress and never fires on a moving download.
                     body.byteStream().use { input ->
-                        FileOutputStream(tempFile).use { output ->
+                        BufferedOutputStream(
+                            FileOutputStream(tempFile),
+                            COPY_BUFFER_BYTES,
+                        ).use { output ->
                             val buffer = ByteArray(COPY_BUFFER_BYTES)
                             var read: Int
+                            var lastEmitAt = 0L
                             while (input.read(buffer).also { read = it } != -1) {
                                 currentCoroutineContext().ensureActive()
                                 output.write(buffer, 0, read)
                                 downloaded += read
-                                onProgress(
-                                    ImportProgress(
-                                        stage = ImportStage.DOWNLOADING,
-                                        bytesDownloaded = downloaded,
-                                        totalBytes = totalBytes,
-                                    ),
-                                )
+                                val now = System.currentTimeMillis()
+                                if (now - lastEmitAt >= PROGRESS_THROTTLE_MS) {
+                                    lastEmitAt = now
+                                    onProgress(
+                                        ImportProgress(
+                                            stage = ImportStage.DOWNLOADING,
+                                            bytesDownloaded = downloaded,
+                                            totalBytes = totalBytes,
+                                        ),
+                                    )
+                                }
                             }
+                            onProgress(
+                                ImportProgress(
+                                    stage = ImportStage.DOWNLOADING,
+                                    bytesDownloaded = downloaded,
+                                    totalBytes = totalBytes,
+                                ),
+                            )
                         }
                     }
                 } catch (e: CancellationException) {
@@ -507,6 +539,7 @@ class SourceImport(
         val films: Int,
         val series: Int,
         val packages: Int,
+        val episodes: Int,
     )
 
     /**
@@ -541,21 +574,33 @@ class SourceImport(
         var loadedChannels = 0
         var loadedFilms = 0
         var loadedEpisodeLines = 0
-        // Package first-seen order: key (kind + group) -> sortOrder.
-        // One small entry per distinct package — packages are counted
-        // and loaded explicitly (rule 12-أ).
-        val packageOrder = LinkedHashMap<String, Long>()
-        // Distinct series seen: series id -> true. One small entry per
-        // distinct series — the only unbounded state left in the import
-        // besides the kept-id set (local-database §4.3).
-        val seenSeries = HashSet<String>()
+        // Packages keyed by the NORMALISED (kind, group) identity that
+        // StableIds.packageId hashes — case/space variants of one group
+        // are one package, exactly as discovery counts them. The cached
+        // id means the package hash is computed once per package, not
+        // once per entry. Display name = first-seen trimmed group.
+        data class PackageInfo(
+            val id: String,
+            val kind: String,
+            val name: String,
+            val sortOrder: Long,
+        )
+        val packagesByKey = LinkedHashMap<String, PackageInfo>()
+        // Distinct series: (base title, group) -> series id, so the
+        // series hash is computed once per series, not per episode.
+        val seriesIdByKey = HashMap<String, String>()
+        // Duplicate occurrences per table: duplicate URLs / duplicate
+        // S/E entries are kept as separate rows (complete load).
+        val channelOccurrences = DuplicateOccurrences()
+        val movieOccurrences = DuplicateOccurrences()
+        val episodeOccurrences = DuplicateOccurrences()
         fun emitLoading() {
             onProgress(
                 ImportProgress(
                     stage = ImportStage.LOADING,
                     channels = loadedChannels,
                     films = loadedFilms,
-                    series = seenSeries.size,
+                    series = seriesIdByKey.size,
                     totalChannels = discovery.channels,
                     totalFilms = discovery.films,
                     totalSeries = discovery.series,
@@ -573,27 +618,60 @@ class SourceImport(
 
             val channelBatch = ArrayList<ChannelEntity>(IMPORT_BATCH_SIZE)
             val movieBatch = ArrayList<MovieEntity>(IMPORT_BATCH_SIZE)
+            val seriesBatch = ArrayList<SeriesEntity>(IMPORT_BATCH_SIZE)
             val episodeBatch = ArrayList<EpisodeEntity>(IMPORT_BATCH_SIZE)
             var channelSort = 0L
             var movieSort = 0L
             var seriesSort = 0L
 
+            // Last-package / last-series caches: provider lists are
+            // normally grouped consecutively, so the common case avoids
+            // key building, map lookups and hashing entirely.
+            var lastPackageKind: M3uParser.ContentKind? = null
+            var lastPackageGroup: String? = null
+            var lastPackageId: String = ""
+            var lastSeriesBase: String? = null
+            var lastSeriesGroup: String? = null
+            var lastSeriesId: String = ""
+
+            suspend fun flushSeries() {
+                if (seriesBatch.isNotEmpty()) {
+                    catalog.upsertSeriesList(seriesBatch)
+                    seriesBatch.clear()
+                }
+            }
+
             // Streaming: one entry in, one row out — nothing accumulated
-            // beyond the current batch of 1000 (flat-memory guarantee).
+            // beyond the current batches of 1000 (flat-memory guarantee).
             val loadScope = currentCoroutineContext()
             val stream = M3uParser.streamEntries(reader) { loadScope.ensureActive() }
             reader.use {
                 for (entry in stream.sequence) {
                     val group = entry.group?.ifBlank { null } ?: M3uParser.DEFAULT_GROUP
-                    val packageKey = "${entry.kind}\u0001$group"
-                    if (!packageOrder.containsKey(packageKey)) {
-                        packageOrder[packageKey] = packageOrder.size.toLong()
+                    val packageId = if (entry.kind == lastPackageKind && group == lastPackageGroup) {
+                        lastPackageId
+                    } else {
+                        val key = "${entry.kind}\u0001${StableIds.normalizedGroupName(group)}"
+                        val info = packagesByKey.getOrPut(key) {
+                            PackageInfo(
+                                id = StableIds.packageId(profileId, entry.kind.name, group),
+                                kind = entry.kind.name,
+                                name = group.trim(),
+                                sortOrder = packagesByKey.size.toLong(),
+                            )
+                        }
+                        lastPackageKind = entry.kind
+                        lastPackageGroup = group
+                        lastPackageId = info.id
+                        info.id
                     }
-                    val packageId = StableIds.packageId(profileId, entry.kind.name, group)
                     when (entry.kind) {
                         M3uParser.ContentKind.CHANNEL -> {
+                            val baseId = StableIds.channelId(profileId, entry.url)
+                            val occurrence = channelOccurrences.next(baseId)
                             channelBatch += ChannelEntity(
-                                id = StableIds.channelId(profileId, entry.url),
+                                id = if (occurrence == 0) baseId
+                                else StableIds.channelId(profileId, entry.url, occurrence),
                                 profileId = profileId,
                                 packageId = packageId,
                                 originalPackageId = packageId,
@@ -610,8 +688,11 @@ class SourceImport(
                             }
                         }
                         M3uParser.ContentKind.FILM -> {
+                            val baseId = StableIds.movieId(profileId, entry.url)
+                            val occurrence = movieOccurrences.next(baseId)
                             movieBatch += MovieEntity(
-                                id = StableIds.movieId(profileId, entry.url),
+                                id = if (occurrence == 0) baseId
+                                else StableIds.movieId(profileId, entry.url, occurrence),
                                 profileId = profileId,
                                 packageId = packageId,
                                 originalPackageId = packageId,
@@ -629,38 +710,56 @@ class SourceImport(
                         }
                         M3uParser.ContentKind.SERIES -> {
                             val base = entry.seriesTitle ?: entry.title
-                            val seriesId = StableIds.seriesId(profileId, base, group)
-                            if (seenSeries.add(seriesId)) {
-                                // Sub-pass 2a: the series row is written
-                                // the moment it is first seen, so the
-                                // episode rows flushed below never
-                                // violate the episodes → series FK.
-                                catalog.upsertSeriesList(
-                                    listOf(
-                                        SeriesEntity(
-                                            id = seriesId,
-                                            profileId = profileId,
-                                            packageId = packageId,
-                                            originalPackageId = packageId,
-                                            title = base,
-                                            posterUrl = entry.logo,
-                                            sortOrder = seriesSort++,
-                                        ),
-                                    ),
-                                )
+                            val seriesId = if (base == lastSeriesBase && group == lastSeriesGroup) {
+                                lastSeriesId
+                            } else {
+                                val key = base + "\u0001" + group
+                                val existing = seriesIdByKey[key]
+                                val resolved = if (existing != null) {
+                                    existing
+                                } else {
+                                    val newId = StableIds.seriesId(profileId, base, group)
+                                    seriesIdByKey[key] = newId
+                                    // Series rows are batched like every
+                                    // other table (previously one Room
+                                    // upsert per distinct series). The
+                                    // batch is flushed before any episode
+                                    // batch, so the episodes -> series FK
+                                    // can never be violated.
+                                    seriesBatch += SeriesEntity(
+                                        id = newId,
+                                        profileId = profileId,
+                                        packageId = packageId,
+                                        originalPackageId = packageId,
+                                        title = base,
+                                        posterUrl = entry.logo,
+                                        sortOrder = seriesSort++,
+                                    )
+                                    if (seriesBatch.size >= IMPORT_BATCH_SIZE) flushSeries()
+                                    newId
+                                }
+                                lastSeriesBase = base
+                                lastSeriesGroup = group
+                                lastSeriesId = resolved
+                                resolved
                             }
                             loadedEpisodeLines++
+                            val baseEpisodeId =
+                                StableIds.episodeId(seriesId, entry.season, entry.episode)
+                            val occurrence = episodeOccurrences.next(baseEpisodeId)
                             episodeBatch += EpisodeEntity(
-                                id = StableIds.episodeId(seriesId, entry.season, entry.episode),
+                                id = if (occurrence == 0) baseEpisodeId
+                                else StableIds.episodeId(
+                                    seriesId, entry.season, entry.episode, occurrence,
+                                ),
                                 seriesId = seriesId,
                                 season = entry.season,
                                 episode = entry.episode,
                                 title = entry.title,
                                 url = entry.url,
                             )
-                            // Sub-pass 2b: episodes flush in batches of
-                            // 1000 — never accumulated to the end.
                             if (episodeBatch.size >= IMPORT_BATCH_SIZE) {
+                                flushSeries()
                                 catalog.insertEpisodes(episodeBatch)
                                 episodeBatch.clear()
                             }
@@ -676,26 +775,30 @@ class SourceImport(
             loadScope.ensureActive()
             if (channelBatch.isNotEmpty()) catalog.insertChannels(channelBatch)
             if (movieBatch.isNotEmpty()) catalog.insertMovies(movieBatch)
+            flushSeries()
             if (episodeBatch.isNotEmpty()) catalog.insertEpisodes(episodeBatch)
-            // Packages: one row per distinct (kind, group), in first-seen order.
-            val packageRows = packageOrder.map { (key, sortOrder) ->
-                val (kind, name) = key.split('\u0001', limit = 2)
+            // Packages: one row per distinct normalised (kind, group),
+            // in first-seen order, chunked like every other batch.
+            val packageRows = packagesByKey.values.map { info ->
                 PackageEntity(
-                    id = StableIds.packageId(profileId, kind, name),
+                    id = info.id,
                     profileId = profileId,
-                    kind = kind,
-                    name = name,
-                    sortOrder = sortOrder,
+                    kind = info.kind,
+                    name = info.name,
+                    sortOrder = info.sortOrder,
                 )
             }
-            if (packageRows.isNotEmpty()) catalog.insertPackages(packageRows)
+            packageRows.chunked(IMPORT_BATCH_SIZE).forEach { chunk ->
+                catalog.insertPackages(chunk)
+            }
             emitLoading()
         }
         return LoadedCounts(
             channels = loadedChannels,
             films = loadedFilms,
-            series = seenSeries.size,
-            packages = packageOrder.size,
+            series = seriesIdByKey.size,
+            packages = packagesByKey.size,
+            episodes = loadedEpisodeLines,
         )
     }
 
@@ -712,7 +815,11 @@ class SourceImport(
         onProgress: (ImportProgress) -> Unit,
         discovery: M3uParser.Discovery,
     ) {
-        fun emitCleanup() {
+        var lastEmitAt = 0L
+        fun emitCleanup(force: Boolean = false) {
+            val now = System.currentTimeMillis()
+            if (!force && now - lastEmitAt < PROGRESS_THROTTLE_MS) return
+            lastEmitAt = now
             onProgress(
                 ImportProgress(
                     stage = ImportStage.LOADING,
@@ -723,7 +830,7 @@ class SourceImport(
                 ),
             )
         }
-        emitCleanup()
+        emitCleanup(force = true)
         val catalog = db.catalogDao()
         // Episodes first (children of series), then series, movies, channels, packages.
         var offset = 0
@@ -732,14 +839,14 @@ class SourceImport(
             emitCleanup()
             val seriesIds = catalog.seriesIdsByProfile(profileId, DELETE_CHUNK_SIZE, offset)
             if (seriesIds.isEmpty()) break
-            var epOffset = 0
             while (true) {
                 currentCoroutineContext().ensureActive()
                 emitCleanup()
-                val epIds = catalog.episodeIdsBySeries(seriesIds, DELETE_CHUNK_SIZE, epOffset)
+                // Always page from offset 0 while deleting: advancing
+                // the offset over a shrinking table skips rows.
+                val epIds = catalog.episodeIdsBySeries(seriesIds, DELETE_CHUNK_SIZE, 0)
                 if (epIds.isEmpty()) break
                 catalog.deleteEpisodesByIds(epIds)
-                epOffset += epIds.size
             }
             offset += seriesIds.size
         }
@@ -765,14 +872,15 @@ class SourceImport(
         fetch: suspend (Int, Int) -> List<String>,
         delete: suspend (List<String>) -> Unit,
     ) {
-        var offset = 0
         while (true) {
             currentCoroutineContext().ensureActive()
-            val ids = fetch(DELETE_CHUNK_SIZE, offset)
+            // Always fetch the first page: the previous rows were just
+            // deleted, so advancing an offset over the shrinking table
+            // skipped roughly half the old library, leaving stale rows
+            // that then broke exact-count verification on re-import.
+            val ids = fetch(DELETE_CHUNK_SIZE, 0)
             if (ids.isEmpty()) return
-            // Delete in chunks of ≤ 500 from the fetched page.
-            ids.chunked(DELETE_CHUNK_SIZE).forEach { chunk -> delete(chunk) }
-            offset += ids.size
+            delete(ids)
         }
     }
 
@@ -811,15 +919,22 @@ class SourceImport(
         val realChannels = catalog.countChannelsByProfile(profile.id)
         val realMovies = catalog.countMoviesByProfile(profile.id)
         val realSeries = catalog.countSeriesByProfile(profile.id)
-        val realPackages = catalog.countPackagesByProfileAndKind(profile.id, "CHANNEL") +
-            catalog.countPackagesByProfileAndKind(profile.id, "MOVIE") +
-            catalog.countPackagesByProfileAndKind(profile.id, "SERIES")
+        // All package rows of the profile (canonical kinds are
+        // CHANNEL / FILM / SERIES — ContentKind names; the previous
+        // count queried "MOVIE", which never matches the FILM rows the
+        // import writes, so any list with a movie package failed
+        // verification as «Import incomplet»).
+        val realPackages = catalog.countPackagesByProfile(profile.id)
+        val discoveredEpisodes = discovery.totalEntries - discovery.channels - discovery.films
         val exactMatch = realChannels == discovery.channels &&
             realMovies == discovery.films &&
             realSeries == discovery.series &&
             realPackages == discovery.packages &&
             loaded.channels == discovery.channels &&
-            loaded.films == discovery.films
+            loaded.films == discovery.films &&
+            loaded.series == discovery.series &&
+            loaded.packages == discovery.packages &&
+            loaded.episodes == discoveredEpisodes
         if (!exactMatch) {
             return ImportResult.Failed("Import incomplet — veuillez réessayer")
         }
@@ -847,12 +962,10 @@ class SourceImport(
         emitFinalizing()
         // Rebuild the isFavorite mirrors from the favorites table (§2.4).
         rebuildFavoriteMirrors(profile.id)
-        // ANALYZE after a bulk load so the planner's statistics are
-        // honest (local-database §4.8).
-        emitFinalizing()
-        runCatching {
-            db.openHelper.writableDatabase.execSQL("ANALYZE")
-        }
+        // No ANALYZE on the import path: it scans every index of a
+        // just-loaded library and can take minutes on a low-end phone
+        // while the user waits at 100%. The paging queries are served
+        // by their composite indexes without planner statistics.
         return ImportResult.Done(
             channels = realChannels,
             films = realMovies,
@@ -865,21 +978,28 @@ class SourceImport(
 
     /** Rebuilds the `isFavorite` mirrors from the `favorites` table after import (§2.4). */
     private suspend fun rebuildFavoriteMirrors(profileId: String) {
+        // Canonical kind is FILM (ContentKind.name, as written by
+        // ContentStore.toggleFavorite); "MOVIE" is read as a legacy
+        // alias so any older row still restores its mirror.
         val favorites = db.favoriteDao().favoritesByProfileAndKind(profileId, "CHANNEL") +
+            db.favoriteDao().favoritesByProfileAndKind(profileId, "FILM") +
             db.favoriteDao().favoritesByProfileAndKind(profileId, "MOVIE") +
             db.favoriteDao().favoritesByProfileAndKind(profileId, "SERIES")
         val catalog = db.catalogDao()
-        favorites.forEach { fav ->
-            when (fav.kind) {
-                "CHANNEL" -> catalog.setChannelFavorite(fav.contentKey, true)
-                "MOVIE" -> catalog.setMovieFavorite(fav.contentKey, true)
-                "SERIES" -> catalog.setSeriesFavorite(fav.contentKey, true)
+        favorites.groupBy { it.kind }.forEach { (kind, rows) ->
+            val ids = rows.map { it.contentKey }.distinct()
+            ids.chunked(DELETE_CHUNK_SIZE).forEach { chunk ->
+                when (kind) {
+                    "CHANNEL" -> catalog.setChannelFavorites(chunk)
+                    "FILM", "MOVIE" -> catalog.setMovieFavorites(chunk)
+                    "SERIES" -> catalog.setSeriesFavorites(chunk)
+                }
             }
         }
     }
 
     private fun readerOf(stream: java.io.InputStream): BufferedReader =
-        BufferedReader(InputStreamReader(stream, Charsets.UTF_8), COPY_BUFFER_BYTES)
+        BufferedReader(InputStreamReader(stream, Charsets.UTF_8), READ_BUFFER_BYTES)
 }
 
 /**

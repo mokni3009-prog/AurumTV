@@ -66,6 +66,12 @@ jobs:
             exit 1
           fi
 
+      - name: Run unit tests
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew testReleaseUnitTest --console=plain --stacktrace
+
       - name: Build signed release APK
         run: |
           set -euo pipefail

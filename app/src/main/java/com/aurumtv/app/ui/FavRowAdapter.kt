@@ -22,7 +22,7 @@ class FavRowAdapter(
 
     data class FavRowItem(
         val stableId: String,
-        val kind: String, // CHANNEL / MOVIE / SERIES
+        val kind: String, // CHANNEL / FILM / SERIES
         val name: String,
         val sub: String,
         val thumbUrl: String?,
