@@ -235,8 +235,24 @@ class ExoEngine(context: Context) : IPlayerEngine {
     override fun attachSurface(surface: Surface?) {
         runOnMain {
             if (released) return@runOnMain
-            pendingSurface = surface
-            player?.setVideoSurface(surface)
+            val validSurface = surface?.takeIf { it.isValid }
+            if (surface != null && validSurface == null) {
+                ErrorReporter.reportTechnical(
+                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                    "player", "exo-surface-invalid",
+                    mapOf("engine" to "EXO"),
+                )
+            }
+            if (pendingSurface !== validSurface) {
+                // A recreated surface has rendered nothing yet, even if
+                // the previous surface had. Audio alone is not Playing.
+                firstFrameRendered = false
+                if (_state.value is EngineState.Playing) {
+                    _state.value = EngineState.Buffering
+                }
+            }
+            pendingSurface = validSurface
+            player?.setVideoSurface(validSurface)
         }
     }
 
@@ -257,6 +273,14 @@ class ExoEngine(context: Context) : IPlayerEngine {
         _state.value = EngineState.Preparing
         val exo = player ?: buildPlayer().also { player = it }
         maxQualityTrackSelectionParameters(exo)
+        if (pendingSurface?.isValid != true) {
+            pendingSurface = null
+            ErrorReporter.reportTechnical(
+                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                "player", "exo-surface-missing",
+                mapOf("engine" to "EXO", "live" to item.isLive.toString()),
+            )
+        }
         exo.setVideoSurface(pendingSurface)
         exo.setMediaItem(buildMediaItem(item))
         exo.prepare()

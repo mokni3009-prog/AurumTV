@@ -48,20 +48,78 @@ object UiMonitor {
             val found = mutableListOf<String>()
             for (id in ids) {
                 val view = activity.findViewById<View>(id)
-                when {
-                    view == null -> found += "$screen:missing-view"
-                    view.visibility == View.GONE -> found += "$screen:gone-view"
+                val actual = when {
+                    view == null -> "missing"
+                    view.visibility == View.GONE -> "gone"
+                    view.visibility != View.VISIBLE -> "not-visible"
+                    !view.isEnabled -> "disabled"
+                    view.isClickable && !view.isFocusable -> "not-focusable"
+                    else -> "visible-enabled"
+                }
+                if (actual != "visible-enabled") {
+                    found += "$screen:$actual-view"
+                    val anomaly = UiMovementMonitor.button(
+                        action = "screen-entry",
+                        expected = "visible-enabled",
+                        actual = actual,
+                    )
+                    if (anomaly != null) {
+                        ErrorReporter.reportUiMovement(
+                            activity, screen, anomaly.area, anomaly.operation,
+                            anomaly.action, anomaly.expected, anomaly.actual,
+                        )
+                    }
                 }
             }
-            if (activity.resources.configuration.orientation !=
-                Configuration.ORIENTATION_LANDSCAPE
-            ) {
+            val orientation = activity.resources.configuration.orientation
+            if (orientation != Configuration.ORIENTATION_LANDSCAPE) {
                 found += "$screen:not-landscape"
+                val anomaly = UiMovementMonitor.screen(
+                    action = "orientation",
+                    expected = "landscape",
+                    actual = orientation.toString(),
+                )
+                if (anomaly != null) {
+                    ErrorReporter.reportUiMovement(
+                        activity, screen, anomaly.area, anomaly.operation,
+                        anomaly.action, anomaly.expected, anomaly.actual,
+                    )
+                }
             }
             val decor = activity.window?.decorView
             if (decor != null && decor.width > 0 && decor.height > decor.width) {
                 found += "$screen:portrait-window"
+                val anomaly = UiMovementMonitor.screen(
+                    action = "window-shape",
+                    expected = "landscape-window",
+                    actual = "portrait-window",
+                )
+                if (anomaly != null) {
+                    ErrorReporter.reportUiMovement(
+                        activity, screen, anomaly.area, anomaly.operation,
+                        anomaly.action, anomaly.expected, anomaly.actual,
+                    )
+                }
             }
+            // Fullscreen is re-applied on resume; give WindowInsets one
+            // settle interval so transient bars are not false anomalies.
+            decor?.postDelayed({
+                val barsVisible = androidx.core.view.ViewCompat.getRootWindowInsets(decor)
+                    ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                if (barsVisible == true && !activity.isFinishing) {
+                    val anomaly = UiMovementMonitor.screen(
+                        action = "fullscreen",
+                        expected = "system-bars-hidden",
+                        actual = "system-bars-visible",
+                    )
+                    if (anomaly != null) {
+                        ErrorReporter.reportUiMovement(
+                            activity, screen, anomaly.area, anomaly.operation,
+                            anomaly.action, anomaly.expected, anomaly.actual,
+                        )
+                    }
+                }
+            }, 750L)
             verifiedScreens++
             faults = found
             if (found.isNotEmpty()) {

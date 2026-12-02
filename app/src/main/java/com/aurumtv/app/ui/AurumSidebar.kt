@@ -132,6 +132,8 @@ class AurumSidebar @JvmOverloads constructor(
 
     fun isCollapsed(): Boolean = collapsed
 
+    fun highlightedScreen(): Screen? = highlightedScreen
+
     fun setCollapsed(collapse: Boolean) {
         if (collapsed == collapse) return
         collapsed = collapse

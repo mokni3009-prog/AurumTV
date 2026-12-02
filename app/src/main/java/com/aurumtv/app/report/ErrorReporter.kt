@@ -727,6 +727,72 @@ object ErrorReporter {
         report(context, TYPE_UI_BUTTON, fault, mapOf("activity" to activity, "fault" to fault))
     }
 
+    data class UiMovementReportSpec(
+        val type: String,
+        val message: String,
+        val extra: Map<String, String>,
+    )
+
+    /**
+     * Pure report construction for UI movement anomalies. This is the
+     * exact spec [reportUiMovement] enqueues and flushes through
+     * [report]; unit tests assert it without sending a fake report.
+     */
+    fun uiMovementReportSpec(
+        screen: String,
+        area: String,
+        operation: String,
+        action: String,
+        expected: String,
+        actual: String,
+    ): UiMovementReportSpec {
+        val type = when (area) {
+            "sidebar" -> TYPE_UI_RAIL
+            "button" -> TYPE_UI_BUTTON
+            "navigation" -> TYPE_NAVIGATION_ERROR
+            else -> TYPE_UI_ERROR
+        }
+        val featureId = when (area) {
+            "sidebar" -> "sidebar"
+            "navigation" -> "navigation"
+            "list" -> "highlight"
+            "screen" -> "orientation-fullscreen"
+            else -> "touch"
+        }
+        return UiMovementReportSpec(
+            type = type,
+            message = "$area:$operation",
+            extra = mapOf(
+                "screen" to screen,
+                "area" to area,
+                "operation" to operation,
+                "action" to action,
+                "expected" to expected,
+                "actual" to actual,
+                "featureId" to featureId,
+            ),
+        )
+    }
+
+    /**
+     * Emit one generic expected-vs-actual UI movement anomaly.
+     * [report] owns queueing (fsync) and immediate flush; duplicate
+     * suppression is short-window and fingerprint-specific.
+     */
+    fun reportUiMovement(
+        context: Context,
+        screen: String,
+        area: String,
+        operation: String,
+        action: String,
+        expected: String,
+        actual: String,
+    ) {
+        if (expected == actual) return
+        val spec = uiMovementReportSpec(screen, area, operation, action, expected, actual)
+        report(context, spec.type, spec.message, spec.extra)
+    }
+
     // ------------------------------------------------------------------
     // Process-state summary — what the dead process was doing (API 30+).
     // Allow-listed constants only, ≤ 128 bytes. Written on phase change

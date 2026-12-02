@@ -117,8 +117,27 @@ class PlayerController(
     }
 
     fun attachSurface(surface: Surface) {
+        if (!surface.isValid) {
+            ErrorReporter.reportTechnical(
+                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                "player", "surface-invalid-on-attach",
+                mapOf("engine" to (activeEngine?.id?.name ?: "none")),
+            )
+            return
+        }
         this.surface = surface
         activeEngine?.attachSurface(surface)
+    }
+
+    /**
+     * The host surface died. Drop it immediately: retaining a destroyed
+     * Surface and re-attaching it to the next engine produces audio
+     * with a black picture. Only the matching surface is detached.
+     */
+    fun detachSurface(surface: Surface) {
+        if (this.surface !== surface) return
+        this.surface = null
+        activeEngine?.attachSurface(null)
     }
 
     fun play(item: PlaybackItem) {
@@ -287,6 +306,19 @@ class PlayerController(
             is EngineState.Ended -> AttemptOutcome.Ended
             null -> {
                 WatchdogSupervisor.record(WatchdogSupervisor.W4)
+                // Playing requires a rendered video frame, never audio
+                // alone. This is the black-frame/audio-only anomaly.
+                ErrorReporter.reportTechnical(
+                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                    "player", "no-rendered-video-frame",
+                    mapOf(
+                        "engine" to engine.id.name,
+                        "expected" to "rendered-video-frame",
+                        "actual" to engine.state.value.javaClass.simpleName,
+                        "surfaceAttached" to (surface?.isValid == true).toString(),
+                        "live" to item.isLive.toString(),
+                    ),
+                )
                 AttemptOutcome.Failed(PlaybackError.EngineCrash("prepare-timeout"))
             }
             else -> AttemptOutcome.Failed(PlaybackError.EngineCrash("unexpected-state"))
@@ -713,7 +745,16 @@ class PlayerController(
                 EngineId.VLC -> VlcEngine(appContext)
             }
             activeEngine = engine
-            surface?.let { engine.attachSurface(it) }
+            val validSurface = surface?.takeIf { it.isValid }
+            if (surface != null && validSurface == null) {
+                surface = null
+                ErrorReporter.reportTechnical(
+                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                    "player", "surface-invalid-on-engine-create",
+                    mapOf("engine" to engineId.name),
+                )
+            }
+            validSurface?.let { engine.attachSurface(it) }
             engine.setVolumeGain(volumeGainPercent)
             (engine as? ExoEngine)?.setSubtitleView(subtitleView)
             return engine

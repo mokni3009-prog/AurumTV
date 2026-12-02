@@ -139,10 +139,44 @@ abstract class ListScreenBase : AurumActivity() {
 
     /** Report a detectable UI/navigation/highlight anomaly (generic only). */
     protected fun reportUiAnomaly(operation: String, extra: Map<String, String> = emptyMap()) {
-        ErrorReporter.reportTechnical(
-            this, ErrorReporter.TYPE_UI_ERROR, "ui", operation,
-            mapOf("screen" to javaClass.simpleName) + extra,
+        val area = when {
+            operation.startsWith("sidebar-") -> "sidebar"
+            operation == "wrong-destination" -> "navigation"
+            operation.contains("focus") || operation.contains("click") ||
+                operation.contains("open") || operation.contains("preview") -> "list"
+            else -> "ui"
+        }
+        ErrorReporter.reportUiMovement(
+            context = this,
+            screen = javaClass.simpleName,
+            area = area,
+            operation = operation,
+            action = extra["action"] ?: operation,
+            expected = extra["expected"] ?: "valid-outcome",
+            actual = extra["actual"] ?: operation,
         )
+    }
+
+    private fun reportMovement(anomaly: UiMovementMonitor.Anomaly?) {
+        anomaly ?: return
+        ErrorReporter.reportUiMovement(
+            context = this,
+            screen = javaClass.simpleName,
+            area = anomaly.area,
+            operation = anomaly.operation,
+            action = anomaly.action,
+            expected = anomaly.expected,
+            actual = anomaly.actual,
+        )
+    }
+
+    private fun verifySidebar(action: String, expectedCollapsed: Boolean) {
+        val bar = sidebar ?: return
+        bar.post {
+            reportMovement(
+                UiMovementMonitor.sidebarState(action, expectedCollapsed, bar.isCollapsed()),
+            )
+        }
     }
 
     /**
@@ -196,12 +230,9 @@ abstract class ListScreenBase : AurumActivity() {
     protected fun setupSidebar(view: AurumSidebar) {
         sidebar = view
         val expected = expectedScreen
-        if (expected != null && System.currentTimeMillis() - expectedScreenAtMs < 10_000L &&
-            expected != sidebarScreen
-        ) {
-            reportUiAnomaly(
-                "wrong-destination",
-                mapOf("expected" to expected.name, "actual" to (sidebarScreen?.name ?: "none")),
+        if (expected != null && System.currentTimeMillis() - expectedScreenAtMs < 10_000L) {
+            reportMovement(
+                UiMovementMonitor.destination(expected.name, sidebarScreen?.name),
             )
         }
         if (expected == sidebarScreen) expectedScreen = null
@@ -219,16 +250,32 @@ abstract class ListScreenBase : AurumActivity() {
         // Expanded initially and on section taps; collapse happens
         // only on entry into package/channel lists (owner rule).
         view.setCollapsed(false)
-        view.post {
-            if (view.isCollapsed()) {
-                reportUiAnomaly("sidebar-collapsed-on-entry")
-            }
-        }
+        verifySidebar("screen-entry", expectedCollapsed = false)
         view.onNavigate = { screen ->
             view.setCollapsed(false)
+            verifySidebar("section-tap", expectedCollapsed = false)
+            view.post {
+                reportMovement(
+                    UiMovementMonitor.sidebarHighlight(
+                        expected = screen.name,
+                        actual = view.highlightedScreen()?.name,
+                    ),
+                )
+            }
             navigateTo(screen)
         }
-        view.onItemFocused = { view.setCollapsed(false) }
+        view.onItemFocused = { screen ->
+            view.setCollapsed(false)
+            verifySidebar("section-focus", expectedCollapsed = false)
+            view.post {
+                reportMovement(
+                    UiMovementMonitor.sidebarHighlight(
+                        expected = screen.name,
+                        actual = view.highlightedScreen()?.name,
+                    ),
+                )
+            }
+        }
         view.onHighlighted = { clearListHighlights() }
         // Initial single highlight = the current section, visibly gold
         // even before Android focus lands (touch mode). Claiming a
@@ -271,11 +318,7 @@ abstract class ListScreenBase : AurumActivity() {
                 override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
                     if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                         sidebar?.setCollapsed(true)
-                        rv.post {
-                            if (sidebar?.isCollapsed() != true) {
-                                reportUiAnomaly("sidebar-not-collapsed-on-list-entry")
-                            }
-                        }
+                        verifySidebar("list-touch-entry", expectedCollapsed = true)
                     }
                     return false
                 }
@@ -287,6 +330,22 @@ abstract class ListScreenBase : AurumActivity() {
         val listener = ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
             if (newFocus != null && lists.any { isDescendantOf(newFocus, it) }) {
                 sidebar?.setCollapsed(true)
+                verifySidebar("list-focus-entry", expectedCollapsed = true)
+                newFocus.post {
+                    if (newFocus.isFocused) {
+                        reportMovement(
+                            UiMovementMonitor.list(
+                                action = "focus",
+                                expected = "highlighted-row",
+                                actual = if (newFocus.isActivated || newFocus.isSelected) {
+                                    "highlighted-row"
+                                } else {
+                                    "focused-without-highlight"
+                                },
+                            ),
+                        )
+                    }
+                }
             }
         }
         listFocusListener = listener

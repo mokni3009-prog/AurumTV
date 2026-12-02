@@ -18,6 +18,7 @@ import com.aurumtv.app.settings.KidsLock
 import com.aurumtv.app.settings.LocaleHelper
 import com.aurumtv.app.settings.SettingsStore
 import com.aurumtv.app.settings.SleepTimer
+import com.aurumtv.app.ui.UiMovementMonitor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -774,6 +775,36 @@ object SelfTest {
 
     private fun checkUiMonitor(env: Env): Check {
         return try {
+            // Prove movement-anomaly generation + the exact report spec
+            // that reportUiMovement queues/flushes, without sending a
+            // synthetic error report on every launch.
+            val anomalies = listOfNotNull(
+                UiMovementMonitor.sidebarState("section-tap", false, true),
+                UiMovementMonitor.destination("MOVIES", "LIVE"),
+                UiMovementMonitor.button("tap", "visible-enabled", "disabled"),
+                UiMovementMonitor.list("open", "valid-outcome", "missing-row"),
+                UiMovementMonitor.screen("fullscreen", "system-bars-hidden", "system-bars-visible"),
+            )
+            if (anomalies.size != 5) {
+                return fail("ui-monitor", "ui", "movement anomaly generation incomplete")
+            }
+            val specs = anomalies.map {
+                ErrorReporter.uiMovementReportSpec(
+                    "SelfTest", it.area, it.operation, it.action, it.expected, it.actual,
+                )
+            }
+            val expectedTypes = listOf(
+                ErrorReporter.TYPE_UI_RAIL,
+                ErrorReporter.TYPE_NAVIGATION_ERROR,
+                ErrorReporter.TYPE_UI_BUTTON,
+                ErrorReporter.TYPE_UI_ERROR,
+                ErrorReporter.TYPE_UI_ERROR,
+            )
+            if (specs.map { it.type } != expectedTypes ||
+                specs.any { it.extra["expected"].isNullOrBlank() || it.extra["actual"].isNullOrBlank() }
+            ) {
+                return fail("ui-monitor", "ui", "movement report spec incomplete")
+            }
             val monitor = Contracts.loadUiMonitor()
                 ?: return fail("ui-monitor", "ui", "UiMonitor not present")
             // The last rail/button verifications it recorded are clean.

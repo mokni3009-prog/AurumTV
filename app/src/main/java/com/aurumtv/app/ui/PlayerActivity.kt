@@ -247,6 +247,7 @@ class PlayerActivity : AurumActivity() {
 
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
             override fun surfaceDestroyed(holder: SurfaceHolder) {
+                controller.detachSurface(holder.surface)
                 // Normal when backgrounded; only a fault in foreground.
                 if (!isFinishing && url.isNotEmpty() &&
                     lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)

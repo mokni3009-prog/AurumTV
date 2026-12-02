@@ -46,8 +46,8 @@ import com.aurumtv.app.report.ErrorReporter
  * ExoPlayer → VLC fallback the old preview stayed black on "Chargement..."
  * because the state left Buffering on the Playing event while no frame was
  * ever rendered. Here `EngineState.Playing` is emitted only after a
- * `Playing` event AND a first advancing `TimeChanged` — i.e. only once
- * VLC is actually rendering into the attached Surface. The Controller
+ * `Playing` event, advancing time, a Vout, a non-empty video layout,
+ * and a selected video track — never on audio alone. The Controller
  * therefore keeps showing Buffering until video is really on screen.
  *
  * NOTE (verify at build time): the `IVLCVout` method names/signatures are
@@ -85,6 +85,9 @@ class VlcEngine(context: Context) : IPlayerEngine {
     private var currentItem: PlaybackItem? = null
     private var released: Boolean = false
     private var playingSignalled: Boolean = false
+    @Volatile private var voutCount: Int = 0
+    @Volatile private var videoLayoutReady: Boolean = false
+    @Volatile private var timeAdvanced: Boolean = false
     private var pendingSeekMs: Long = 0L
     private var lastTimeMs: Long = 0L
     private var durationMs: Long = 0L
@@ -92,11 +95,16 @@ class VlcEngine(context: Context) : IPlayerEngine {
     private var attachGeneration: Int = 0
 
     private val voutCallback = object : IVLCVout.Callback {
-        override fun onSurfacesCreated(vout: IVLCVout) = Unit
+        override fun onSurfacesCreated(vout: IVLCVout) {
+            // Surface existence alone is not a rendered frame; the Vout
+            // event + layout + selected track complete the proof.
+        }
 
         override fun onSurfacesDestroyed(vout: IVLCVout) {
             // The surface died (rotation, background, HDMI switch). The
             // Controller re-attaches a fresh surface via attachSurface().
+            videoLayoutReady = false
+            voutCount = 0
             if (_state.value is EngineState.Playing) {
                 ErrorReporter.reportTechnical(
                     appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
@@ -112,7 +120,22 @@ class VlcEngine(context: Context) : IPlayerEngine {
     }
 
     override fun attachSurface(surface: Surface?) {
-        pendingSurface = surface
+        val validSurface = surface?.takeIf { it.isValid }
+        if (surface != null && validSurface == null) {
+            ErrorReporter.reportTechnical(
+                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                "player", "vlc-surface-invalid",
+                mapOf("engine" to "VLC"),
+            )
+        }
+        if (pendingSurface !== validSurface) {
+            videoLayoutReady = false
+            voutCount = 0
+            if (_state.value is EngineState.Playing) {
+                _state.value = EngineState.Buffering
+            }
+        }
+        pendingSurface = validSurface
         val mp = player ?: return
         attachGeneration++
         val generation = attachGeneration
@@ -130,6 +153,9 @@ class VlcEngine(context: Context) : IPlayerEngine {
         }
         currentItem = item
         playingSignalled = false
+        voutCount = 0
+        videoLayoutReady = false
+        timeAdvanced = false
         pendingSeekMs = if (item.isLive) 0L else startPositionMs
         lastTimeMs = 0L
         durationMs = 0L
@@ -306,7 +332,11 @@ class VlcEngine(context: Context) : IPlayerEngine {
         vout.removeCallback(voutCallback) // re-attach must not double-register
         vout.setVideoSurface(surface, null)
         vout.addCallback(voutCallback)
-        vout.attachViews()
+        vout.attachViews { _, width, height, visibleWidth, visibleHeight, _, _ ->
+            videoLayoutReady = width > 0 && height > 0 &&
+                visibleWidth > 0 && visibleHeight > 0
+            maybeEmitPlaying()
+        }
     }
 
     /**
@@ -351,18 +381,22 @@ class VlcEngine(context: Context) : IPlayerEngine {
                         player?.setTime(pendingSeekMs)
                         pendingSeekMs = 0L
                     }
-                    // Do NOT emit Playing yet: no frame is proven. The
-                    // first advancing TimeChanged below is the proof.
+                    // Do NOT emit Playing yet: audio can advance with
+                    // no picture. Video proof is checked centrally.
                     if (_state.value !is EngineState.Playing) {
                         _state.value = EngineState.Buffering
                     }
+                    maybeEmitPlaying()
                 }
                 MediaPlayer.Event.TimeChanged -> {
+                    if (event.timeChanged > lastTimeMs) timeAdvanced = true
                     lastTimeMs = event.timeChanged
-                    if (playingSignalled && _state.value !is EngineState.Playing) {
-                        // Playing + position advancing = video rendering.
-                        _state.value = EngineState.Playing
-                    }
+                    maybeEmitPlaying()
+                }
+                MediaPlayer.Event.Vout -> {
+                    voutCount = event.voutCount
+                    if (voutCount <= 0) videoLayoutReady = false
+                    maybeEmitPlaying()
                 }
                 MediaPlayer.Event.LengthChanged -> {
                     durationMs = event.lengthChanged
@@ -400,6 +434,29 @@ class VlcEngine(context: Context) : IPlayerEngine {
                     _state.value = EngineState.Error(PlaybackError.Unknown("vlc-error"))
                 }
             }
+        }
+    }
+
+    /**
+     * Emit Playing only with video proof: VLC Playing + advancing time
+     * + live Vout + non-empty layout + selected video track. Any
+     * missing piece keeps Buffering until the
+     * Controller deadline, which reports audio-only/black-frame and
+     * falls back instead of claiming success.
+     */
+    private fun maybeEmitPlaying() {
+        if (!playingSignalled || !timeAdvanced || voutCount <= 0 ||
+            !videoLayoutReady || pendingSurface?.isValid != true ||
+            _state.value is EngineState.Playing
+        ) return
+        val mp = player ?: return
+        val videoReady = runCatching {
+            // Layout dimensions above are the rendered-size proof;
+            // currentVideoTrack metadata can lag on live HLS.
+            mp.videoTrack != -1 && mp.videoTracksCount > 0
+        }.getOrDefault(false)
+        if (videoReady) {
+            _state.value = EngineState.Playing
         }
     }
 
