@@ -146,6 +146,9 @@ class VlcEngine(context: Context) : IPlayerEngine {
         // P-01: Media from a Uri, never from a raw String URL.
         val media = Media(vlc, Uri.parse(item.url))
         media.addOption(":network-caching=1500")
+        // Max quality: never cap adaptive rendition below source.
+        media.addOption(":adaptive-maxwidth=7680")
+        media.addOption(":adaptive-maxheight=4320")
         if (item.isLive) media.addOption(":live-caching=1000")
         // HW decode with software fallback (P-09).
         media.setHWDecoderEnabled(true, true)
@@ -177,6 +180,76 @@ class VlcEngine(context: Context) : IPlayerEngine {
     override fun positionMs(): Long = lastTimeMs
 
     override fun durationMs(): Long = durationMs
+
+    override fun audioTracks(): List<EngineTrack> {
+        val mp = player ?: return emptyList()
+        return runCatching {
+            val selectedId = mp.audioTrack
+            // libVLC lists a "disable" pseudo-track with id -1; it is not
+            // a real audio track and never belongs in the menu.
+            mp.audioTracks.orEmpty()
+                .filter { it.id != -1 }
+                .mapIndexed { index, track ->
+                    EngineTrack(
+                        id = track.id.toString(),
+                        // Display only — never logged or reported.
+                        label = track.name?.takeIf { it.isNotBlank() }
+                            ?: "Audio ${index + 1}",
+                        language = null, // TrackDescription exposes no language
+                        selected = track.id == selectedId,
+                    )
+                }
+        }.getOrElse {
+            ErrorReporter.reportTechnical(
+                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                "player", "vlc-audio-tracks-unavailable",
+                mapOf("engine" to "VLC"),
+            )
+            emptyList()
+        }
+    }
+
+    override fun subtitleTracks(): List<EngineTrack> {
+        val mp = player ?: return emptyList()
+        return runCatching {
+            val selectedId = mp.spuTrack
+            // id -1 is libVLC's "disable subtitles" entry; the menu adds
+            // its own Off row, so only real tracks are listed here.
+            // VLC renders the selected spu track natively into the surface.
+            mp.spuTracks.orEmpty()
+                .filter { it.id != -1 }
+                .mapIndexed { index, track ->
+                    EngineTrack(
+                        id = track.id.toString(),
+                        // Display only — never logged or reported.
+                        label = track.name?.takeIf { it.isNotBlank() }
+                            ?: "Subtitle ${index + 1}",
+                        language = null, // TrackDescription exposes no language
+                        selected = track.id == selectedId,
+                    )
+                }
+        }.getOrElse {
+            ErrorReporter.reportTechnical(
+                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                "player", "vlc-subtitle-tracks-unavailable",
+                mapOf("engine" to "VLC"),
+            )
+            emptyList()
+        }
+    }
+
+    override fun selectAudioTrack(id: String) {
+        val trackId = id.toIntOrNull() ?: return
+        player?.setAudioTrack(trackId)
+    }
+
+    override fun selectSubtitleTrack(id: String?) {
+        // libVLC: spu track -1 = subtitles off.
+        player?.setSpuTrack(id?.toIntOrNull() ?: -1)
+    }
+
+    /** libVLC exposes no Android audio session id — honest 0, no fake EQ attach. */
+    override fun audioSessionId(): Int = 0
 
     override fun release() {
         if (released) return

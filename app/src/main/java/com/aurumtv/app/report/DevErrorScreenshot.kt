@@ -77,8 +77,9 @@ object DevErrorScreenshot {
                     registerDialogTracking(activity)
                     // Warm the last-frame cache for crash/ANR paths where
                     // the main thread may no longer be able to draw.
+                    // One cached-frame refresh per resume only: drawing +
+                    // JPEG on main is heavy on low-end devices (ANR).
                     mainHandler.postDelayed({ refreshCache() }, 350L)
-                    mainHandler.postDelayed({ refreshCache() }, 2_500L)
                 }
                 override fun onActivityPaused(activity: Activity) {
                     refreshCache()

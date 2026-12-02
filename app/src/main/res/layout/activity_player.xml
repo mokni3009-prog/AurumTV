@@ -15,6 +15,14 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <!-- Subtitle overlay (ExoPlayer cues; VLC renders natively):
+         above the picture, below tapArea/controls so gestures and
+         controls are never blocked. -->
+    <androidx.media3.ui.SubtitleView
+        android:id="@+id/subtitleView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
     <View
         android:id="@+id/tapArea"
         android:layout_width="match_parent"

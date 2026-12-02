@@ -481,6 +481,7 @@ internal object Contracts {
     // ------------------------------------------------------------------
     fun loadGestureHandler(): Class<*>? = firstClass(
         "com.aurumtv.app.player.GestureHandler",
+        "com.aurumtv.app.ui.GestureLogic",
         "com.aurumtv.app.remote.GestureHandler"
     )
 
@@ -506,6 +507,7 @@ internal object Contracts {
     )
 
     fun loadVlcUserAgent(): Class<*>? = firstClass(
+        "com.aurumtv.app.VlcUserAgent",
         "com.aurumtv.app.engine.VlcUserAgent",
         "com.aurumtv.app.player.VlcUserAgent"
     )

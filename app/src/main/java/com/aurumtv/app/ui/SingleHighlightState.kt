@@ -33,3 +33,65 @@ interface HighlightOwner {
     var onHighlighted: (() -> Unit)?
     fun clearHighlight()
 }
+
+/**
+ * Posts highlight `notifyItemChanged` calls to the main looper.
+ *
+ * Focus recovery can run inside RecyclerView layout/scroll, where a
+ * synchronous adapter notify throws IllegalStateException
+ * (assertNotInLayoutOrScroll — owner phone crash in Live TV). The
+ * highlight state itself is claimed synchronously, so binding and the
+ * focused-state drawable are correct immediately; only the rebind
+ * notification is deferred one message, coalesced by id, and resolved
+ * against the adapter's current items when it runs.
+ */
+class SafeHighlightNotifier(
+    private val positionOf: (String) -> Int,
+    private val notifyChanged: (Int) -> Unit,
+    private val post: (Runnable) -> Unit = { runnable ->
+        android.os.Handler(android.os.Looper.getMainLooper()).post(runnable)
+    },
+) {
+    private val pendingIds = linkedSetOf<String>()
+    private var scheduled = false
+    private var recyclerView: androidx.recyclerview.widget.RecyclerView? = null
+
+    fun attach(recyclerView: androidx.recyclerview.widget.RecyclerView) {
+        this.recyclerView = recyclerView
+    }
+
+    fun detach() {
+        recyclerView = null
+    }
+
+    /** Queue rebinds for [ids]; never notifies synchronously. */
+    fun notifyIds(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        pendingIds.addAll(ids)
+        if (scheduled) return
+        scheduled = true
+        post(
+            Runnable {
+                scheduled = false
+                val toNotify = pendingIds.toList()
+                pendingIds.clear()
+                for (id in toNotify) {
+                    positionOf(id).takeIf { it >= 0 }?.let(notifyChanged)
+                }
+            },
+        )
+    }
+
+    /**
+     * Run a data-set replacement + notify now, unless the RecyclerView
+     * is computing layout, in which case both are deferred together so
+     * the adapter data never changes ahead of its notification.
+     */
+    fun runDataSetUpdate(update: () -> Unit) {
+        if (recyclerView?.isComputingLayout == true) {
+            post(Runnable { update() })
+        } else {
+            update()
+        }
+    }
+}

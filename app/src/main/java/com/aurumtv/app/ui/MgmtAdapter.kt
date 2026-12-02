@@ -26,22 +26,30 @@ class MgmtAdapter(
 
     private var items: List<MgmtRow> = emptyList()
     private val highlight = SingleHighlightState()
+    private val safeNotify = SafeHighlightNotifier({ positionOf(it) }, { notifyItemChanged(it) })
     override var onHighlighted: (() -> Unit)? = null
 
     private fun positionOf(id: String): Int = items.indexOfFirst { it.id == id }
 
     fun setHighlighted(id: String) {
         val previous = highlight.claim(id)
-        if (previous != null && previous != id) {
-            positionOf(previous).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
-        }
-        positionOf(id).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+        safeNotify.notifyIds(listOfNotNull(previous?.takeIf { it != id }, id))
         onHighlighted?.invoke()
     }
 
     override fun clearHighlight() {
         val previous = highlight.clear() ?: return
-        positionOf(previous).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+        safeNotify.notifyIds(listOf(previous))
+    }
+
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        super.onAttachedToRecyclerView(recyclerView)
+        safeNotify.attach(recyclerView)
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        safeNotify.detach()
+        super.onDetachedFromRecyclerView(recyclerView)
     }
 
     init {
@@ -51,8 +59,10 @@ class MgmtAdapter(
     override fun getItemId(position: Int): Long = items[position].id.hashCode().toLong()
 
     fun setItems(newItems: List<MgmtRow>) {
-        items = newItems
-        notifyDataSetChanged()
+        safeNotify.runDataSetUpdate {
+            items = newItems
+            notifyDataSetChanged()
+        }
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {

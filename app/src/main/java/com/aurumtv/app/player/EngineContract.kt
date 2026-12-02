@@ -62,7 +62,11 @@ sealed class PlaybackError(val debugDetail: String) {
 
     val warrantsEngineSwitch: Boolean
         get() = this is Decoder || this is EngineCrash || this is Unknown ||
-            this is EngineUnavailable
+            this is EngineUnavailable ||
+            // BehindLiveWindow only reaches the machine after ExoEngine's
+            // seek-to-live-edge-once recovery is already consumed, so a
+            // second occurrence escalates to the next engine.
+            this is BehindLiveWindow
 }
 
 /**
@@ -81,6 +85,21 @@ sealed interface EngineState {
     data object Ended : EngineState
     data object Released : EngineState
 }
+
+/**
+ * One selectable audio or subtitle track of the current stream, as
+ * enumerated by the active engine. [id] is opaque and engine-specific
+ * (only meaningful to the engine that produced it, only for the current
+ * item). [label] is display text for the track menu ONLY — it can carry
+ * stream-provided text, so it must never be logged or reported.
+ * [language] is the stream's language code when the engine exposes one.
+ */
+data class EngineTrack(
+    val id: String,
+    val label: String,
+    val language: String?,
+    val selected: Boolean,
+)
 
 /**
  * The one contract every engine implements. Engines never know about each
@@ -114,6 +133,24 @@ interface IPlayerEngine {
     fun positionMs(): Long
     fun durationMs(): Long
 
+    /** Real audio tracks of the current item; empty when none/not ready. */
+    fun audioTracks(): List<EngineTrack>
+
+    /** Real subtitle tracks of the current item; empty when none/not ready. */
+    fun subtitleTracks(): List<EngineTrack>
+
+    /** Select the audio track with [id] (from [audioTracks]). */
+    fun selectAudioTrack(id: String)
+
+    /** Select the subtitle track with [id] (from [subtitleTracks]); `null` = subtitles off. */
+    fun selectSubtitleTrack(id: String?)
+
+    /**
+     * Android audio session id of the engine's audio output, for attaching
+     * audio effects (equalizer). 0 when the engine exposes none.
+     */
+    fun audioSessionId(): Int
+
     /**
      * Full release. Must be called on the Main thread: surface detach is
      * synchronous there, native teardown continues on a background thread.
@@ -123,4 +160,4 @@ interface IPlayerEngine {
 }
 
 /** User-Agent for every HTTP request of the ExoPlayer path (plan rule 12-b). */
-internal const val VLC_USER_AGENT: String = "VLC/3.7.8 LibVLC/3.7.8"
+internal const val VLC_USER_AGENT: String = com.aurumtv.app.VlcUserAgent.value

@@ -2,7 +2,6 @@ package com.aurumtv.app.player
 
 import android.content.Context
 import android.net.Uri
-import android.os.Build
 import android.view.Surface
 import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.AudioAttributes
@@ -11,13 +10,15 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
+import androidx.media3.ui.SubtitleView
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
-import androidx.media3.datasource.HttpEngineDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
@@ -25,15 +26,14 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
-import android.net.http.HttpEngine
-import java.util.concurrent.Executor
-import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.min
 import kotlin.random.Random
+import com.aurumtv.app.data.DnsModule
 import com.aurumtv.app.report.ErrorReporter
+import com.aurumtv.app.settings.SettingsStore
 
 /**
  * Media3 ExoPlayer wrapper — the primary engine.
@@ -48,11 +48,12 @@ import com.aurumtv.app.report.ErrorReporter
  *   load retry with full-jitter exponential backoff (1s/2s/4s, cap 8s,
  *   3 attempts); `C.TIME_UNSET` (no retry) on HTTP 884, on permanent 4xx,
  *   and once the budget is spent, so the machine escalates to layer 2.
- * - `media3-datasources-networking` — preferred stack order: HttpEngine
- *   (API 34+) first, `DefaultHttpDataSource` as fallback; User-Agent,
- *   timeouts and redirects centralised here; URLs are never built by UI.
- *   Plan rule 12-b: every HTTP request carries `VLC/<version>
- *   LibVLC/<version>`.
+ * - `media3-datasources-networking` — HTTP goes through OkHttp
+ *   ([OkHttpDataSource]) on the app client from [DnsModule], so playback
+ *   resolves through the user's chosen DoH provider; the client's
+ *   interceptor stamps the User-Agent and the client owns timeouts and
+ *   redirects. URLs are never built by UI. Plan rule 12-b: every HTTP
+ *   request carries `VLC/<version> LibVLC/<version>`.
  * - `media3-hls-dash-adaptive-streaming` — MIME type set explicitly when
  *   the URI extension is unreliable (`.m3u8` → `APPLICATION_M3U8`).
  * - `media3-live-only-streaming` — behind-live-window is recovered by
@@ -84,6 +85,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
     private val gainProcessor = GainAudioProcessor()
     private var player: ExoPlayer? = null
     private var pendingSurface: Surface? = null
+    private var subtitleView: SubtitleView? = null
     private var currentItem: PlaybackItem? = null
     private var firstFrameRendered: Boolean = false
     private var liveWindowRecoveredOnce: Boolean = false
@@ -154,6 +156,13 @@ class ExoEngine(context: Context) : IPlayerEngine {
             }
         }
 
+        override fun onCues(cueGroup: CueGroup) {
+            // Subtitle rendering: ExoPlayer decodes text tracks to cues;
+            // the host's SubtitleView draws them. Cue text is display
+            // only — never logged or reported.
+            subtitleView?.setCues(cueGroup.cues)
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW &&
                 !liveWindowRecoveredOnce
@@ -183,6 +192,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
         liveWindowRecoveredOnce = false
         _state.value = EngineState.Preparing
         val exo = player ?: buildPlayer().also { player = it }
+        maxQualityTrackSelectionParameters(exo)
         exo.setVideoSurface(pendingSurface)
         exo.setMediaItem(buildMediaItem(item))
         exo.prepare()
@@ -224,9 +234,99 @@ class ExoEngine(context: Context) : IPlayerEngine {
         return if (d == C.TIME_UNSET) 0L else d
     }
 
+    /**
+     * Attach (or detach, with `null`) the host's subtitle overlay. Only
+     * the ExoPlayer path needs it: VLC renders subtitles natively into
+     * the video surface. Detaching clears any cues still on screen.
+     */
+    fun setSubtitleView(view: SubtitleView?) {
+        if (subtitleView !== view) subtitleView?.setCues(emptyList())
+        subtitleView = view
+    }
+
+    override fun audioTracks(): List<EngineTrack> = tracksOfType(C.TRACK_TYPE_AUDIO)
+
+    override fun subtitleTracks(): List<EngineTrack> = tracksOfType(C.TRACK_TYPE_TEXT)
+
+    override fun selectAudioTrack(id: String) {
+        val exo = player ?: return
+        val (group, trackIndex) = resolveTrack(id, C.TRACK_TYPE_AUDIO) ?: return
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
+            .build()
+    }
+
+    override fun selectSubtitleTrack(id: String?) {
+        val exo = player ?: return
+        if (id == null) {
+            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                .build()
+            subtitleView?.setCues(emptyList())
+            return
+        }
+        val (group, trackIndex) = resolveTrack(id, C.TRACK_TYPE_TEXT) ?: return
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
+            .build()
+    }
+
+    override fun audioSessionId(): Int = player?.audioSessionId ?: 0
+
+    /**
+     * Enumerate the current item's tracks of [type]. The id encodes the
+     * group index within `currentTracks.groups` plus the track index
+     * inside the group, so [resolveTrack] can find the same track again.
+     * Labels are display-only (never logged/reported).
+     */
+    private fun tracksOfType(type: Int): List<EngineTrack> {
+        val exo = player ?: return emptyList()
+        val result = mutableListOf<EngineTrack>()
+        exo.currentTracks.groups.forEachIndexed { groupIndex, group ->
+            if (group.type != type) return@forEachIndexed
+            for (trackIndex in 0 until group.length) {
+                val format = group.getTrackFormat(trackIndex)
+                val language = format.language?.takeIf { it.isNotBlank() }
+                val label = format.label?.takeIf { it.isNotBlank() }
+                    ?: language?.uppercase()
+                    ?: if (type == C.TRACK_TYPE_AUDIO) {
+                        "Audio ${result.size + 1}"
+                    } else {
+                        "Subtitle ${result.size + 1}"
+                    }
+                result += EngineTrack(
+                    id = "$groupIndex:$trackIndex",
+                    label = label,
+                    language = language,
+                    selected = group.isTrackSelected(trackIndex),
+                )
+            }
+        }
+        return result
+    }
+
+    /** Resolve an id from [tracksOfType] back to its group + track index. */
+    private fun resolveTrack(id: String, type: Int): Pair<Tracks.Group, Int>? {
+        val exo = player ?: return null
+        val parts = id.split(":")
+        if (parts.size != 2) return null
+        val groupIndex = parts[0].toIntOrNull() ?: return null
+        val trackIndex = parts[1].toIntOrNull() ?: return null
+        val group = exo.currentTracks.groups.getOrNull(groupIndex) ?: return null
+        if (group.type != type || trackIndex !in 0 until group.length) return null
+        return group to trackIndex
+    }
+
     override fun release() {
         if (released) return
         released = true
+        // No stale cues left on screen when the ladder moves to VLC
+        // (which renders its own subtitles natively).
+        subtitleView?.setCues(emptyList())
+        subtitleView = null
         player?.removeListener(listener)
         player?.release()
         player = null
@@ -267,39 +367,42 @@ class ExoEngine(context: Context) : IPlayerEngine {
             }
     }
 
-    private fun dataSourceFactory(): DataSource.Factory {
-        val httpFactory: HttpDataSource.Factory = httpEngineFactory()
-            ?: DefaultHttpDataSource.Factory()
-                .setUserAgent(VLC_USER_AGENT)
-                .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(HTTP_TIMEOUT_MS)
-                .setReadTimeoutMs(HTTP_TIMEOUT_MS)
-        // DefaultDataSource handles file/content URIs; HTTP goes to the
-        // factory above. One factory, one User-Agent, one timeout policy.
-        return DefaultDataSource.Factory(appContext, httpFactory)
+    /**
+     * Highest-rendition policy: no video/audio caps and the highest
+     * supported bitrate forced, so adaptive streams always pick their
+     * best rendition (max-quality promise). The ONLY exception is the
+     * user's explicit `lower_quality_after_cuts` setting (default OFF):
+     * when enabled, forcing is lifted and ABR may step down after cuts.
+     * Applied on every prepare via buildUpon, so audio-offload prefs and
+     * any track overrides already set are preserved.
+     */
+    private fun maxQualityTrackSelectionParameters(exo: ExoPlayer) {
+        val lowerQualityAfterCuts = SettingsStore(appContext).lowerQualityAfterCuts
+        exo.trackSelectionParameters = exo.trackSelectionParameters
+            .buildUpon()
+            .apply {
+                if (lowerQualityAfterCuts) {
+                    setForceHighestSupportedBitrate(false)
+                } else {
+                    setMaxVideoBitrate(Int.MAX_VALUE)
+                    setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+                    setMaxAudioBitrate(Int.MAX_VALUE)
+                    setForceHighestSupportedBitrate(true)
+                }
+            }
+            .build()
     }
 
-    /**
-     * Preferred stack first (media3-datasources-networking): HttpEngine on
-     * API 34+. Returns null when unavailable so the caller falls back to
-     * DefaultHttpDataSource.
-     */
-    private fun httpEngineFactory(): HttpDataSource.Factory? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
-        return try {
-            val engine = HttpEngine.Builder(appContext).build()
-            HttpEngineDataSource.Factory(engine, httpEngineExecutor)
-                .setUserAgent(VLC_USER_AGENT)
-                .setConnectionTimeoutMs(HTTP_TIMEOUT_MS)
-                .setReadTimeoutMs(HTTP_TIMEOUT_MS)
-        } catch (throwable: Exception) {
-            ErrorReporter.reportThrowable(
-                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                "player", "http-engine-fallback", throwable,
-                mapOf("engine" to "EXO"),
-            )
-            null
-        }
+    private fun dataSourceFactory(): DataSource.Factory {
+        // HTTP(S) through OkHttp on the DoH app client: the chosen DNS
+        // provider (Settings #23) resolves playback hosts, the client
+        // interceptor stamps the VLC User-Agent, and timeouts/redirects
+        // come from the client. DefaultDataSource still handles
+        // file/content URIs around it.
+        val httpFactory: HttpDataSource.Factory = OkHttpDataSource.Factory(
+            DnsModule.appClient(appContext, DnsModule.selectedProvider(appContext)),
+        )
+        return DefaultDataSource.Factory(appContext, httpFactory)
     }
 
     private fun buildMediaItem(item: PlaybackItem): MediaItem {
@@ -351,10 +454,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
     }
 
     companion object {
-        private const val HTTP_TIMEOUT_MS = 8_000
         internal const val HTTP_PROVIDER_REFUSAL_884 = 884
-        /** Single background thread for HttpEngine callbacks (Factory needs an Executor). */
-        private val httpEngineExecutor: Executor = Executors.newSingleThreadExecutor()
     }
 }
 

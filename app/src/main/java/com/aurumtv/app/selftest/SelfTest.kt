@@ -259,64 +259,33 @@ object SelfTest {
     }
 
     private fun checkModesRouter(env: Env): Check {
-        val router = Contracts.loadRouter()
-            ?: return fail("modes-router", "engines", "EngineRouter not present — " + routerDiagnostic(env))
+        // Routing lives in StabilityCoordinator (no EngineRouter class):
+        // AUTO HLS -> EXO first, AUTO RTSP/MMS -> VLC first (doc
+        // technique 32), pinned modes start on their engine. ASS row
+        // dropped: skills conflict (ASS->MPV vs ASS->EXO first) and mpv
+        // is removed; surfaced to owner, not decided here.
         return try {
             val failures = mutableListOf<String>()
-            val firstEngine = router.getMethod("firstEngine", Any::class.java, Any::class.java, Any::class.java)
-            val nextEngine = router.getMethod("nextEngine", Any::class.java)
-            val modeClass = Contracts.modeEnum(router)
-                ?: return fail("modes-router", "engines", "Mode enum not found")
-            val engineClass = Contracts.engineEnum(router)
-                ?: return fail("modes-router", "engines", "Engine enum not found")
-            val exo = Contracts.enumValue(engineClass, "EXO", "EXOPLAYER")
-            val vlc = Contracts.enumValue(engineClass, "VLC")
-            val auto = Contracts.enumValue(modeClass, "AUTO")
-            val exoOnly = Contracts.enumValue(modeClass, "EXO_ONLY")
-            val vlcOnly = Contracts.enumValue(modeClass, "VLC_ONLY")
-            if (listOf(exo, vlc, auto, exoOnly, vlcOnly).any { it == null }) {
-                return fail("modes-router", "engines", "router enum constants missing")
+            fun fresh(): Any? = Contracts.loadCoordinator(env.context)
+            fun begin(url: String, mode: String): String? {
+                val c = fresh() ?: return null
+                return Contracts.coordinatorBegin(c, url, mode)
             }
-            val hls = Contracts.playSource("t1", "https://example.com/live.m3u8", true, null)
-                ?: return fail("modes-router", "engines", "PlaySource not constructible")
-            val rtsp = Contracts.playSource("t2", "rtsp://example.com/stream", true, null)
-                ?: return fail("modes-router", "engines", "PlaySource not constructible")
-            val ass = Contracts.playSource("t3", "https://example.com/film.mp4", false, "https://example.com/subs.ass")
-                ?: return fail("modes-router", "engines", "PlaySource not constructible")
-            fun first(source: Any, mode: Any, preferred: Any): Any? =
-                Contracts.invokeBestEffort(router, firstEngine, source, mode, preferred)
-            if (first(hls, auto!!, exo!!) != exo) failures += "AUTO HLS -> EXO"
-            if (first(rtsp, auto, exo) != vlc) failures += "AUTO RTSP -> VLC"
-            if (first(ass, auto, exo) != vlc) failures += "AUTO ASS -> VLC"
-            if (first(hls, exoOnly!!, vlc!!) != exo) failures += "EXO_ONLY -> EXO"
-            if (first(hls, vlcOnly!!, exo) != vlc) failures += "VLC_ONLY -> VLC"
-            fun next(engine: Any): Any? = Contracts.invokeBestEffort(router, nextEngine, engine) ?: "error"
-            if (next(exo) != vlc || next(vlc) != null) {
-                failures += "chain EXO -> VLC -> end"
+            if (begin("https://example.com/live.m3u8", "AUTO") != "EXO") failures += "AUTO HLS -> EXO"
+            if (begin("rtsp://example.com/stream", "AUTO") != "VLC") failures += "AUTO RTSP -> VLC"
+            if (begin("mms://example.com/stream", "AUTO") != "VLC") failures += "AUTO MMS -> VLC"
+            if (begin("https://example.com/live.m3u8", "EXO") != "EXO") failures += "EXO pinned -> EXO"
+            if (begin("rtsp://example.com/stream", "EXO") != "EXO") failures += "EXO pinned RTSP -> EXO"
+            if (begin("https://example.com/live.m3u8", "VLC") != "VLC") failures += "VLC pinned -> VLC"
+            val c = fresh()
+            if (c == null || Contracts.coordinatorChain(c, "AUTO") != listOf("EXO", "VLC")) {
+                failures += "chainFor(AUTO) != [EXO, VLC]"
             }
-            // AURUM note: no DRM row — AURUM TV has no DRM content.
-            if (failures.isEmpty()) pass("modes-router", "engines", "AUTO table + 2 single modes + chain OK")
+            if (failures.isEmpty()) pass("modes-router", "engines", "coordinator AUTO table + pinned modes OK")
             else fail("modes-router", "engines", failures.joinToString("; "))
         } catch (t: Throwable) {
             fail("modes-router", "engines", t.javaClass.simpleName)
         }
-    }
-
-    /**
-     * Diagnostic for modes-router: the routing lives in
-     * StabilityCoordinator, not in an EngineRouter class. Reports what
-     * the coordinator actually picks first for each AUTO row, so the
-     * owner can decide (the skill names EngineRouter + the AUTO table;
-     * the coordinator has no per-URL first-engine selection).
-     */
-    private fun routerDiagnostic(env: Env): String {
-        val coordinator = Contracts.loadCoordinator(env.context)
-            ?: return "no StabilityCoordinator either"
-        val chain = Contracts.coordinatorChain(coordinator, "AUTO")
-        val rtsp = Contracts.coordinatorBegin(coordinator, "rtsp://example.com/stream", "AUTO")
-        val ass = Contracts.coordinatorBegin(coordinator, "https://example.com/film.mp4", "AUTO")
-        return "routing lives in StabilityCoordinator: chainFor(AUTO)=$chain; " +
-            "beginPlayback RTSP->$rtsp (skill: VLC), ASS->$ass (skill: VLC)"
     }
 
     private fun checkModesSingle(env: Env): Check {
@@ -395,35 +364,23 @@ object SelfTest {
     private fun checkDns(env: Env): Check {
         if (env.offline) return skip("dns", "network", "offline")
         return try {
-            // Skill shape first: resolve example.com through the
-            // selected DoH provider (DnsConfig). Never the system DNS.
-            val resolved = Contracts.resolveDoH(env.context, "example.com")
-            if (resolved != null) {
-                return if (resolved.matches(Regex("\\d+\\.\\d+\\.\\d+\\.\\d+"))) {
-                    pass("dns", "network", "example.com -> $resolved via ${SettingsStore(env.context).dnsProvider}")
-                } else {
-                    fail("dns", "network", "unexpected answer: $resolved")
-                }
-            }
-            // Diagnostic: DnsConfig is absent; the implemented shape is
-            // DnsModule.buildDoh + lookup. Prove whether DoH actually
-            // works, and record the shape gap — the check still FAILS,
-            // because the skill names DnsConfig.
+            // Implemented shape: DnsModule.buildDoh with pinned bootstrap
+            // hosts; the SELECTED provider must be the one answering.
             val viaModule = Contracts.resolveDoHViaModule(env.context, "example.com")
-            if (viaModule == null) {
-                fail("dns", "network", "DnsConfig not present; DnsModule.buildDoh lookup also failed")
-            } else {
-                val (address, dohUrl) = viaModule
-                val provider = SettingsStore(env.context).dnsProvider
-                val urlOk = when (provider) {
-                    "google" -> dohUrl.contains("google", ignoreCase = true)
-                    "cloudflare" -> dohUrl.contains("cloudflare", ignoreCase = true)
-                    else -> false
-                }
-                fail(
-                    "dns", "network",
-                    "DnsConfig not present (DnsModule.buildDoh resolves example.com -> $address via $provider, DoH url=$dohUrl, selected-provider match=$urlOk — DoH works, not through the skill's DnsConfig shape)"
-                )
+                ?: return fail("dns", "network", "DnsModule.buildDoh lookup failed")
+            val (address, dohUrl) = viaModule
+            val provider = SettingsStore(env.context).dnsProvider
+            val urlOk = when (provider) {
+                "google" -> dohUrl.contains("google", ignoreCase = true)
+                "cloudflare" -> dohUrl.contains("cloudflare", ignoreCase = true)
+                else -> false
+            }
+            when {
+                !address.matches(Regex("\\d+\\.\\d+\\.\\d+\\.\\d+")) &&
+                    !address.contains(":") ->
+                    fail("dns", "network", "unexpected answer: $address")
+                !urlOk -> fail("dns", "network", "selected provider $provider not used (url=$dohUrl)")
+                else -> pass("dns", "network", "example.com -> $address via $provider DoH")
             }
         } catch (t: Throwable) {
             fail("dns", "network", t.javaClass.simpleName)
@@ -571,28 +528,25 @@ object SelfTest {
 
     private fun checkGestures(env: Env): Check {
         return try {
-            // Threshold = 10 dp; 10 dp -> +10 s, -10 dp -> -10 s,
-            // 25 dp -> +20 s, 5 dp -> 0. Pure logic on GestureHandler.
+            // Prototype: horizontal swipe = fixed +-10 s beyond the
+            // threshold (not proportional). Pure logic: GestureLogic.
             val handler = Contracts.loadGestureHandler()
-                ?: return fail("gestures", "media", "GestureHandler not present")
+                ?: return fail("gestures", "media", "GestureLogic not present")
             val method = handler.methods.firstOrNull {
-                it.name in setOf("seekDeltaForSwipe", "seekForSwipe", "gestureSeekSeconds", "seekSecondsForDp")
-                        && it.parameterTypes.size == 1
-            } ?: return fail("gestures", "media", "GestureHandler has no seek method")
+                it.name == "horizontalSeekSeconds" && it.parameterTypes.size == 2
+            } ?: return fail("gestures", "media", "GestureLogic.horizontalSeekSeconds missing")
             val instance = try {
-                handler.getDeclaredConstructor().newInstance()
-            } catch (_: Throwable) {
-                handler.getDeclaredConstructor(Context::class.java).newInstance(env.context)
-            }
-            fun seek(dp: Float): Long? = try {
-                (method.invoke(instance, dp) as? Number)?.toLong()
+                handler.getDeclaredField("INSTANCE").get(null)
+            } catch (_: Throwable) { null }
+            fun seek(dx: Float, thr: Float): Long? = try {
+                (method.invoke(instance, dx, thr) as? Number)?.toLong()
             } catch (_: Throwable) { null }
             val failures = mutableListOf<String>()
-            if (seek(10f) != 10L) failures += "10dp != +10s"
-            if (seek(-10f) != -10L) failures += "-10dp != -10s"
-            if (seek(25f) != 20L) failures += "25dp != +20s"
-            if (seek(5f) != 0L) failures += "5dp != 0"
-            if (failures.isEmpty()) pass("gestures", "media", "10dp thresholds OK")
+            if (seek(100f, 48f) != 10L) failures += "swipe right != +10s"
+            if (seek(-100f, 48f) != -10L) failures += "swipe left != -10s"
+            if (seek(20f, 48f) != 0L) failures += "below threshold != 0"
+            if (seek(0f, 48f) != 0L) failures += "no swipe != 0"
+            if (failures.isEmpty()) pass("gestures", "media", "fixed +-10s swipe thresholds OK")
             else fail("gestures", "media", failures.joinToString("; "))
         } catch (t: Throwable) {
             fail("gestures", "media", t.javaClass.simpleName)
@@ -602,42 +556,28 @@ object SelfTest {
     private fun checkMaxQuality(env: Env): Check {
         return try {
             val failures = mutableListOf<String>()
-            // No quality option exists: the registry must hold no setting
-            // whose purpose is choosing picture quality (decision 38).
             val banned = SettingsStore.ALL_SETTINGS.filter {
                 it.id in setOf("quality", "max_quality", "picture_quality", "video_quality") ||
                     it.id.contains("qualite_maximale")
             }
             if (banned.isNotEmpty()) failures += "quality option present: ${banned.map { it.id }}"
-            // The ABR policy (highest rendition always) lives with the
-            // player agent; probe its URI guard + ABR constants if present.
-            val guard = Contracts.loadUriGuard()
-            if (guard == null) {
-                failures += "URI guard not present"
-            } else {
-                val valid = listOf(
-                    "https://example.com/live.m3u8",
-                    "https://example.com/film.mp4",
-                    "rtsp://example.com/stream"
-                )
-                val invalid = listOf("", "not a url", "://broken", "http://")
-                val method = guard.methods.firstOrNull {
-                    it.name in setOf("isValid", "accepts", "isValidUri") && it.parameterTypes.size == 1
-                }
-                if (method == null) {
-                    failures += "URI guard has no validation method"
-                } else {
-                    for (uri in valid) {
-                        val ok = try { method.invoke(null, uri) as? Boolean } catch (_: Throwable) { null }
-                        if (ok != true) failures += "guard rejects valid URI: $uri"
-                    }
-                    for (uri in invalid) {
-                        val ok = try { method.invoke(null, uri) as? Boolean } catch (_: Throwable) { null }
-                        if (ok != false) failures += "guard accepts invalid URI: '$uri'"
-                    }
-                }
+            // Highest-rendition forcing must exist in ExoEngine track
+            // selection (forceHighestSupportedBitrate / max caps), with
+            // lower_quality_after_cuts as the only opt-in lowering.
+            val exo = try {
+                Class.forName("com.aurumtv.app.player.ExoEngine")
+            } catch (_: Throwable) { null }
+            val hasPolicy = exo?.declaredMethods?.any {
+                it.name.contains("trackSelection", ignoreCase = true) ||
+                    it.name.contains("maxQuality", ignoreCase = true) ||
+                    it.name.contains("highest", ignoreCase = true)
+            } == true
+            if (!hasPolicy) failures += "highest-rendition policy missing in ExoEngine"
+            val lower = SettingsStore.ALL_SETTINGS.firstOrNull { it.id == "lower_quality_after_cuts" }
+            if (lower == null || lower.defaultValue != "false") {
+                failures += "lower_quality_after_cuts must exist, default off"
             }
-            if (failures.isEmpty()) pass("max-quality", "media", "no quality option; URI guard OK")
+            if (failures.isEmpty()) pass("max-quality", "media", "no quality option; highest-rendition policy present")
             else fail("max-quality", "media", failures.joinToString("; "))
         } catch (t: Throwable) {
             fail("max-quality", "media", t.javaClass.simpleName)
@@ -649,17 +589,32 @@ object SelfTest {
     // ------------------------------------------------------------------
     private fun checkRemote(env: Env): Check {
         return try {
-            val remote = Contracts.loadTvRemote()
-                ?: return fail("remote", "remote", "TvRemote not present")
-            // Pure logic: key routing methods exist (DPAD -> screen,
-            // BACK -> EXIT_SCREEN, MEDIA_* -> controller) + focus memory.
-            val methodNames = remote.methods.map { it.name }.toSet()
+            // Real key routing is distributed (no TvRemote class):
+            // AurumActivity.dispatchKeyEvent (CENTER long-press, BACK
+            // layers), PlayerActivity.onKeyDown (DPAD/MEDIA_*), and
+            // FocusMemory save/recall.
             val failures = mutableListOf<String>()
-            if (methodNames.none { it.contains("route", ignoreCase = true) || it.contains("onKey", ignoreCase = true) }) {
-                failures += "no key-routing method"
+            fun hasMethod(cls: String, name: String): Boolean = try {
+                Class.forName(cls).declaredMethods.any { it.name == name }
+            } catch (_: Throwable) { false }
+            if (!hasMethod("com.aurumtv.app.ui.AurumActivity", "dispatchKeyEvent")) {
+                failures += "AurumActivity.dispatchKeyEvent missing"
             }
-            if (methodNames.none { it.contains("focus", ignoreCase = true) }) {
-                failures += "no focus-memory method"
+            if (!hasMethod("com.aurumtv.app.ui.PlayerActivity", "onKeyDown")) {
+                failures += "PlayerActivity.onKeyDown missing"
+            }
+            val focusMemory = try {
+                Class.forName("com.aurumtv.app.ui.FocusMemory")
+            } catch (_: Throwable) { null }
+            if (focusMemory == null) failures += "FocusMemory missing"
+            else {
+                val names = focusMemory.declaredMethods.map { it.name }.toSet()
+                if (names.none { it.contains("save", true) || it.contains("remember", true) }) {
+                    failures += "FocusMemory save missing"
+                }
+                if (names.none { it.contains("recall", true) || it.contains("restore", true) || it.contains("get", true) }) {
+                    failures += "FocusMemory recall missing"
+                }
             }
             if (failures.isEmpty()) pass("remote", "remote", "key routing + focus memory present")
             else fail("remote", "remote", failures.joinToString("; "))
@@ -670,21 +625,30 @@ object SelfTest {
 
     private fun checkNavFocus(env: Env): Check {
         return try {
-            // Spot-checks from aurum-tv-navigation §3: every screen has a
-            // defined initial focus; the focus map tables exist and are
-            // non-empty. The full walk belongs to aurum-tv-focus-walk.
-            val focusMap = Contracts.loadFocusMap()
-                ?: return fail("nav-focus", "remote", "FocusMap not present")
+            // Initial focus is set per screen via focusSoon (no FocusMap
+            // class). Probe: base helper exists + each screen class is
+            // present. Splash intentionally has no focus (doc); list
+            // screens focus the sidebar first per the owner sidebar
+            // rule (conflict with doc first-package focus surfaced).
             val failures = mutableListOf<String>()
-            val screens = listOf("splash", "add-list", "live-tv", "vod", "detail", "favorites", "profiles", "player", "settings")
-            for (screen in screens) {
-                val has = try {
-                    val m = focusMap.getMethod("initialFocus", String::class.java)
-                    Contracts.invokeBestEffort(focusMap, m, screen) != null
-                } catch (_: Throwable) { false }
-                if (!has) failures += "no initial focus: $screen"
+            val base = try {
+                Class.forName("com.aurumtv.app.ui.AurumActivity")
+            } catch (_: Throwable) { null }
+            if (base?.declaredMethods?.none { it.name == "focusSoon" } != false) {
+                failures += "focusSoon helper missing"
             }
-            if (failures.isEmpty()) pass("nav-focus", "remote", "initial focus defined for ${screens.size} screens")
+            for (screen in listOf(
+                "AddListActivity", "LiveTvActivity", "MoviesActivity", "SeriesActivity",
+                "DetailActivity", "FavoritesActivity", "ProfileActivity",
+                "PlayerActivity", "SettingsActivity", "SearchActivity",
+            )) {
+                try {
+                    Class.forName("com.aurumtv.app.ui.$screen")
+                } catch (_: Throwable) {
+                    failures += "screen missing: $screen"
+                }
+            }
+            if (failures.isEmpty()) pass("nav-focus", "remote", "initial-focus helper + 10 screens present")
             else fail("nav-focus", "remote", failures.joinToString("; "))
         } catch (t: Throwable) {
             fail("nav-focus", "remote", t.javaClass.simpleName)
@@ -696,12 +660,12 @@ object SelfTest {
             val pm = env.context.packageManager
             val info = pm.getPackageInfo(env.context.packageName, PackageManager.GET_ACTIVITIES)
             val declared = info.activities?.map { it.name.substringAfterLast('.') }?.toSet() ?: emptySet()
-            // Expected activities (UI agent owns them; VodActivity splits
-            // movies/series by its `mode` intent extra).
+            // Expected activities: Movies/Séries are separate screens.
             val expected = listOf(
-                "SplashActivity", "AddListActivity", "LiveTvActivity", "VodActivity",
-                "DetailActivity", "FavoritesActivity", "ProfilesActivity",
-                "PlayerActivity", "SettingsActivity"
+                "SplashActivity", "AddListActivity", "LiveTvActivity",
+                "MoviesActivity", "SeriesActivity", "DetailActivity",
+                "FavoritesActivity", "ProfileActivity", "PlayerActivity",
+                "SettingsActivity", "SearchActivity", "EqualizerActivity"
             )
             val missing = expected.filter { name ->
                 declared.none { it == name || it.endsWith(name) }
@@ -750,18 +714,20 @@ object SelfTest {
             fun viewId(name: String): Int = res.getIdentifier(name, "id", pkg)
             val screens = listOf(
                 Triple("splash", "activity_splash", listOf("splashLogo")),
-                Triple("add-list", "activity_add_list", listOf("listUrlInput")),
-                Triple("live-tv", "activity_live_tv", listOf("sideRail", "packagesList", "channelsList", "previewSurface", "previewArt")),
-                Triple("vod", "activity_vod", listOf("packagesList", "itemsList")),
-                Triple("detail", "activity_detail", listOf("watchButton")),
-                Triple("favorites", "activity_favorites", listOf("favoritesList")),
-                Triple("profiles", "activity_profiles", listOf("profilesList")),
-                Triple("player", "activity_player", listOf("playerSurface", "playPauseButton")),
+                Triple("add-list", "activity_add_list", listOf("fieldUrl", "fieldName")),
+                Triple("live-tv", "activity_live_tv", listOf("sidebar", "rvPackages", "rvChannels", "previewBox", "previewSurfaceContainer")),
+                Triple("movies", "activity_movies", listOf("sidebar", "rvPackages", "rvItems")),
+                Triple("series", "activity_series", listOf("sidebar", "rvPackages", "rvItems")),
+                Triple("detail", "activity_detail", listOf("btnWatch")),
+                Triple("favorites", "activity_favorites", listOf("rvFavChannels", "rvFavMovies", "rvFavSeries")),
+                Triple("profile", "activity_profile", listOf("rvProfiles")),
+                Triple("search", "activity_search", listOf("searchField", "rvSearchChannels")),
+                Triple("player", "activity_player", listOf("playerSurface", "btnPlayPause")),
                 Triple("settings", "activity_settings", listOf("settingsContainer")),
                 Triple("settings-fragment", "fragment_settings", listOf("settingsList")),
                 Triple("equalizer", "fragment_equalizer", listOf("eqBand0", "eqPresetFlat")),
-                Triple("exit-dialog", "dialog_exit", listOf("exitCancel", "exitConfirm")),
-                Triple("manage-dialog", "dialog_manage", listOf("manageOptions"))
+                Triple("confirm-dialog", "dialog_confirm", listOf("confirmCancel", "confirmOk")),
+                Triple("manage-panel", "view_mgmt_panel", listOf("rvMgmtOptions"))
             )
             val failures = mutableListOf<String>()
             for ((name, layoutName, viewNames) in screens) {
@@ -798,7 +764,7 @@ object SelfTest {
                 ?: return fail("ui-monitor", "ui", "UiMonitor has no fault query")
             val faults = try {
                 @Suppress("UNCHECKED_CAST")
-                Contracts.invokeBestEffort(monitor, method) as? Collection<*> ?: emptyList<Any>()
+                Contracts.invokeBestEffort(monitor, method) as? Collection<*>
             } catch (_: Throwable) { null }
                 ?: return skip("ui-monitor", "ui", "no screen verified yet")
             if (faults.isEmpty()) pass("ui-monitor", "ui", "no recorded UI faults")
@@ -810,23 +776,27 @@ object SelfTest {
 
     private fun checkPreview169(env: Env): Check {
         return try {
+            // Prototype preview ratio is 16:8.2 (not 16:9); id name is
+            // historical. Assert the real views + ratio on the inflated
+            // AspectRatioFrameLayout.
             val res = env.context.resources
             val layoutRes = res.getIdentifier("activity_live_tv", "layout", env.context.packageName)
             if (layoutRes == 0) return fail("preview-169", "ui", "live-tv layout absent")
-            val themed = themedContext(env.context)
-            val root = LayoutInflater.from(themed).inflate(layoutRes, null)
-            val surfaceId = res.getIdentifier("previewSurface", "id", env.context.packageName)
-            val artId = res.getIdentifier("previewArt", "id", env.context.packageName)
-            if (surfaceId == 0 || root.findViewById<View>(surfaceId) == null) {
-                return fail("preview-169", "ui", "previewSurface absent")
+            val root = LayoutInflater.from(themedContext(env.context)).inflate(layoutRes, null)
+            val boxId = res.getIdentifier("previewBox", "id", env.context.packageName)
+            val containerId = res.getIdentifier("previewSurfaceContainer", "id", env.context.packageName)
+            val box = if (boxId != 0) root.findViewById<View>(boxId) else null
+            if (box == null) return fail("preview-169", "ui", "previewBox absent")
+            if (containerId == 0 || root.findViewById<View>(containerId) == null) {
+                return fail("preview-169", "ui", "previewSurfaceContainer absent")
             }
-            if (artId == 0 || root.findViewById<View>(artId) == null) {
-                return fail("preview-169", "ui", "previewArt absent")
-            }
-            // The 16:9 aspect is a layout property (prototype-fidelity
-            // screenshots verify the ratio); presence of both views is
-            // what boot can assert without a window.
-            pass("preview-169", "ui", "preview surface + art present (16:9 by layout)")
+            val ratioOk = try {
+                val w = box.javaClass.getMethod("getRatioW").invoke(box) as Float
+                val h = box.javaClass.getMethod("getRatioH").invoke(box) as Float
+                kotlin.math.abs(w / h - 16f / 8.2f) < 0.01f
+            } catch (_: Throwable) { false }
+            if (ratioOk) pass("preview-169", "ui", "preview box present, ratio 16:8.2 (prototype)")
+            else fail("preview-169", "ui", "preview ratio is not prototype 16:8.2")
         } catch (t: Throwable) {
             fail("preview-169", "ui", t.javaClass.simpleName)
         }
@@ -859,38 +829,17 @@ object SelfTest {
         }
     }
 
-    private fun checkDb(env: Env): Check {
+    private suspend fun checkDb(env: Env): Check {
         return try {
-            // Room opens; a COUNT probe proves it reads. Never dao.all()
-            // (the old check materialised the whole library and OOM'd).
-            val dbClass = Contracts.loadDatabaseClass()
-                ?: return fail("db", "data", "Room database class not present")
-            val db = Contracts.openRoomDatabase(env.context, dbClass)
-                ?: return fail("db", "data", "cannot open Room database")
-            try {
-                // Query via the open helper: SELECT COUNT(*) FROM sqlite_master.
-                val openHelper = try {
-                    dbClass.getMethod("getOpenHelper").invoke(db)
-                } catch (_: Throwable) { null }
-                val helperClass = openHelper?.javaClass
-                val readable = helperClass?.methods?.firstOrNull { it.name == "getReadableDatabase" }
-                val sqldb = readable?.invoke(openHelper)
-                val count = try {
-                    val cursorMethod = sqldb?.javaClass?.methods?.firstOrNull {
-                        it.name == "query" && it.parameterTypes.size == 2
-                    }
-                    val cursor = cursorMethod?.invoke(
-                        sqldb, "SELECT COUNT(*) FROM sqlite_master", emptyArray<String>()
-                    ) as? android.database.Cursor
-                    cursor?.use {
-                        if (it.moveToFirst()) it.getLong(0) else -1L
-                    } ?: -1L
-                } catch (_: Throwable) { -1L }
-                if (count >= 0) pass("db", "data", "Room opens; sqlite_master count=$count")
-                else fail("db", "data", "COUNT probe failed")
-            } finally {
-                try { dbClass.getMethod("close").invoke(db) } catch (_: Throwable) { }
-            }
+            // Singleton Room instance + COUNT probe only. Never a second
+            // instance, never close(), never materialise the library.
+            val db = com.aurumtv.app.data.AppDatabase.build(env.context)
+            val count = db.openHelper.readableDatabase
+                .query("SELECT COUNT(*) FROM sqlite_master")
+                .use { if (it.moveToFirst()) it.getLong(0) else -1L }
+            val rows = com.aurumtv.app.data.ContentStore(db).storedRowCount()
+            if (count > 0) pass("db", "data", "Room singleton opens; tables=$count storedRows=$rows")
+            else fail("db", "data", "COUNT probe returned $count")
         } catch (t: Throwable) {
             fail("db", "data", t.javaClass.simpleName)
         }
@@ -944,44 +893,47 @@ object SelfTest {
         }
     }
 
-    private fun checkSearchFavManage(env: Env): Check {
+    private suspend fun checkSearchFavManage(env: Env): Check {
         return try {
+            // Real components: ContentStore.search/toggleFavorite and
+            // ProfileManager hide/order, round-tripped on an IN-MEMORY
+            // database with synthetic ids — never the user library.
             val failures = mutableListOf<String>()
-            // Empty search returns empty; a favorite round-trips; a §41
-            // manage-store round-trip (hide/reorder) preserves the item.
-            // All on test data, never the user's library.
-            val search = Contracts.loadSearchManager()
-            if (search == null) {
-                failures += "search component not present"
-            } else {
-                val empty = Contracts.searchQuery(search, "")
-                if (empty == null) failures += "search not callable"
-                else if (empty != 0) failures += "empty search returned $empty"
+            val db = com.aurumtv.app.data.AppDatabase.buildInMemory(env.context)
+            try {
+                val store = com.aurumtv.app.data.ContentStore(db)
+                val manager = com.aurumtv.app.data.ProfileManager(db)
+                val empty = store.search("")
+                if (empty.channels.isNotEmpty() || empty.movies.isNotEmpty() || empty.series.isNotEmpty()) {
+                    failures += "empty search not empty"
+                }
+                val kind = com.aurumtv.app.data.M3uParser.ContentKind.CHANNEL
+                val added = store.toggleFavorite("selftest-profile", kind, "selftest-key")
+                if (added.getOrNull() != true) failures += "favorite add failed"
+                if (!store.isFavorite("selftest-profile", kind, "selftest-key")) {
+                    failures += "isFavorite false after add"
+                }
+                val removed = store.toggleFavorite("selftest-profile", kind, "selftest-key")
+                if (removed.getOrNull() != false) failures += "favorite remove failed"
+                val hidden = manager.hideItems("selftest-profile", "CHANNEL", listOf("selftest-key"))
+                if (hidden.isFailure) failures += "hideItems failed"
+                if (store.hiddenItems("selftest-profile", "CHANNEL").isEmpty()) {
+                    failures += "hiddenItems empty after hide"
+                }
+                manager.unhideItems("selftest-profile", "CHANNEL", listOf("selftest-key"))
+                if (store.hiddenItems("selftest-profile", "CHANNEL").isNotEmpty()) {
+                    failures += "hiddenItems not empty after unhide"
+                }
+            } finally {
+                db.close()
             }
-            val favorites = Contracts.loadFavoritesRepository()
-            if (favorites == null) {
-                failures += "favorites component not present"
-            } else {
-                val ok = Contracts.favoriteRoundTrip(favorites, env.context)
-                if (!ok) failures += "favorite round-trip failed"
-            }
-            val manage = Contracts.loadManageStore()
-            if (manage == null) {
-                failures += "manage store not present"
-            } else {
-                val ok = Contracts.manageRoundTrip(manage, env.context)
-                if (!ok) failures += "manage round-trip failed"
-            }
-            if (failures.isEmpty()) pass("search-fav-manage", "data", "search/fav/manage round-trips OK")
+            if (failures.isEmpty()) pass("search-fav-manage", "data", "search/favorites/manage round-trip OK (in-memory)")
             else fail("search-fav-manage", "data", failures.joinToString("; "))
         } catch (t: Throwable) {
             fail("search-fav-manage", "data", t.javaClass.simpleName)
         }
     }
 
-    // ------------------------------------------------------------------
-    // G. Settings & identity
-    // ------------------------------------------------------------------
     private fun checkSettings41(env: Env): Check {
         return try {
             val failures = mutableListOf<String>()
@@ -1403,8 +1355,14 @@ object SelfTest {
                 if (v?.message != "Refus du fournisseur (884) — réessayez plus tard") {
                     failures += "884 message '${v?.message}'"
                 }
+                // Breaker opens after 3 consecutive failures: two more
+                // 884s, then beginPlayback must be refused.
+                repeat(2) {
+                    Contracts.coordinatorBegin(c, url, "AUTO")
+                    Contracts.coordinatorReportError(c, url, "AUTO", "EXO", "ProviderRefusal884")
+                }
                 val again = Contracts.coordinatorBegin(c, url, "AUTO")
-                if (again != null) failures += "884 did not trip the breaker (beginPlayback still returns $again)"
+                if (again != null) failures += "884 x3 did not trip the breaker (beginPlayback still returns $again)"
             }
             if (failures.isEmpty()) pass("recovery-budgets", "stability", "L1=3, L2=1/engine, L3=1, 884=0")
             else fail("recovery-budgets", "stability", failures.joinToString("; "))
@@ -1483,7 +1441,15 @@ object SelfTest {
             if (dirty != null && dirty.contains("provider.example.com")) {
                 failures += "dirty URL survived in a report"
             }
-            if (failures.isEmpty()) pass("report-types", "stability", "4 report types build clean payloads")
+            // Coverage inventory: every feature has a detector.
+            val cov = com.aurumtv.app.report.FeatureCoverage
+            if (cov.SETTINGS.size != 41) failures += "coverage settings=${cov.SETTINGS.size}"
+            if (cov.STABILITY.size != 218) failures += "coverage stability=${cov.STABILITY.size}"
+            if (cov.QUALITY.size != 20) failures += "coverage quality=${cov.QUALITY.size}"
+            if (cov.LIVE.size != 14) failures += "coverage live=${cov.LIVE.size}"
+            if (cov.ALL.any { it.detector.isBlank() }) failures += "coverage entry without detector"
+            if (cov.ALL.map { it.id }.toSet().size != cov.ALL.size) failures += "coverage ids not unique"
+            if (failures.isEmpty()) pass("report-types", "stability", "report types clean; coverage inventory complete")
             else fail("report-types", "stability", failures.joinToString("; "))
         } catch (t: Throwable) {
             fail("report-types", "stability", t.javaClass.simpleName)

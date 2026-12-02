@@ -102,7 +102,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 class SourceImport(
     private val context: Context,
     private val db: AppDatabase,
-    private val client: OkHttpClient = DnsModule.appClient(context, DnsProvider.GOOGLE),
+    private val client: OkHttpClient = DnsModule.appClient(context, DnsModule.selectedProvider(context)),
 ) {
 
     companion object {
@@ -1309,6 +1309,14 @@ enum class DnsProvider { GOOGLE, CLOUDFLARE }
  */
 object DnsModule {
 
+    /** Provider chosen in Settings (#23 dns); default Google. */
+    fun selectedProvider(context: Context): DnsProvider {
+        val value = context.applicationContext
+            .getSharedPreferences("aurum_settings", Context.MODE_PRIVATE)
+            .getString("dns", "google")
+        return if (value == "cloudflare") DnsProvider.CLOUDFLARE else DnsProvider.GOOGLE
+    }
+
     private const val GOOGLE_DOH_URL = "https://dns.google/dns-query"
     private const val CLOUDFLARE_DOH_URL = "https://cloudflare-dns.com/dns-query"
 
@@ -1318,7 +1326,7 @@ object DnsModule {
      * numbers here when the bundled libVLC is upgraded; never send an
      * empty UA, never the app's own UA (playlist-download §4.2).
      */
-    const val VLC_USER_AGENT: String = "VLC/3.0.20 LibVLC/3.0.20"
+    const val VLC_USER_AGENT: String = com.aurumtv.app.VlcUserAgent.value
 
     /** Plain bootstrap client — NO custom dns (P-01). */
     fun bootstrapClient(context: Context): OkHttpClient =

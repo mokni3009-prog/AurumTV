@@ -76,6 +76,7 @@ abstract class AurumActivity : AppCompatActivity() {
             },
         )
         ErrorReporter.markSessionStart(this, javaClass.simpleName)
+        UiMonitor.verify(this)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

@@ -17,6 +17,7 @@ import com.aurumtv.app.ui.AurumFullScreen
 import com.aurumtv.app.R
 import com.aurumtv.app.selftest.SelfTestRunner
 import com.aurumtv.app.ui.HighlightOwner
+import com.aurumtv.app.ui.SafeHighlightNotifier
 import com.aurumtv.app.ui.SingleHighlightState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -331,6 +332,10 @@ class SettingsFragment : Fragment() {
         private val onSelfTestRerun: () -> Unit
     ) : RecyclerView.Adapter<RecyclerView.ViewHolder>(), HighlightOwner {
         private val highlight = SingleHighlightState()
+        private val safeNotify = SafeHighlightNotifier(
+            { id -> items.indexOfFirst { idOf(it) == id } },
+            { notifyItemChanged(it) },
+        )
         override var onHighlighted: (() -> Unit)? = null
 
         private fun idOf(item: Item): String? = when (item) {
@@ -341,19 +346,23 @@ class SettingsFragment : Fragment() {
 
         fun setHighlighted(id: String) {
             val previous = highlight.claim(id)
-            if (previous != null && previous != id) {
-                items.indexOfFirst { idOf(it) == previous }
-                    .takeIf { it >= 0 }?.let { notifyItemChanged(it) }
-            }
-            items.indexOfFirst { idOf(it) == id }
-                .takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+            safeNotify.notifyIds(listOfNotNull(previous?.takeIf { it != id }, id))
             onHighlighted?.invoke()
         }
 
         override fun clearHighlight() {
             val previous = highlight.clear() ?: return
-            items.indexOfFirst { idOf(it) == previous }
-                .takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+            safeNotify.notifyIds(listOf(previous))
+        }
+
+        override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+            super.onAttachedToRecyclerView(recyclerView)
+            safeNotify.attach(recyclerView)
+        }
+
+        override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+            safeNotify.detach()
+            super.onDetachedFromRecyclerView(recyclerView)
         }
 
         fun isHighlighted(id: String): Boolean = highlight.isHighlighted(id)
@@ -373,8 +382,10 @@ class SettingsFragment : Fragment() {
         private var items: List<Item> = buildItems()
 
         fun refresh() {
-            items = buildItems()
-            notifyDataSetChanged()
+            safeNotify.runDataSetUpdate {
+                items = buildItems()
+                notifyDataSetChanged()
+            }
         }
 
         private fun buildItems(): List<Item> {

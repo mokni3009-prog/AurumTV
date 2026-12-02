@@ -98,6 +98,7 @@ object ErrorReporter {
     const val TYPE_UPDATE_ERROR = "update-error"
     const val TYPE_INSTALL_ERROR = "install-error"
     const val TYPE_BOOTSTRAP_ERROR = "bootstrap-error"
+    const val TYPE_FEATURE_ERROR = "feature-error"
 
     /** The 16 allow-listed phases (`local-database` §9). `setPhase` rejects anything else. */
     val PHASES = setOf(
@@ -353,8 +354,18 @@ object ErrorReporter {
         }
     }
 
-    /** Public report entry point (non-crash path). Enqueues, then flushes. */
+    /**
+     * Public report entry point (non-crash path). NEVER blocks the main
+     * thread: payload build (screenshot/JPEG) + queue fsync run on the
+     * sender executor (ANR 2026-12-02: synchronous reporting blocked
+     * main for 5 s). Crash path enqueues synchronously elsewhere.
+     */
     fun report(context: Context, type: String, message: String?, extra: Map<String, String> = emptyMap()) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            val appContext = context.applicationContext
+            sender.execute { report(appContext, type, message, extra) }
+            return
+        }
         val appContext = context.applicationContext
         try {
             if (!isReportingEnabled(appContext)) {
@@ -379,6 +390,11 @@ object ErrorReporter {
         stack: String?,
         extra: Map<String, String> = emptyMap(),
     ) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            val appContext = context.applicationContext
+            sender.execute { reportWithStack(appContext, type, message, stack, extra) }
+            return
+        }
         val appContext = context.applicationContext
         try {
             if (!isReportingEnabled(appContext)) return
@@ -444,8 +460,73 @@ object ErrorReporter {
         val merged = LinkedHashMap<String, String>()
         merged["area"] = area
         merged["operation"] = operation
+        // Coverage inventory: every technical report carries the generic
+        // feature ID it belongs to (FeatureCoverage), when derivable.
+        if ("featureId" !in extra) {
+            featureIdFor(area, type)?.let { merged["featureId"] = it }
+        }
         merged.putAll(extra)
         report(context, type, "$area:$operation", merged)
+    }
+
+    /** Map a report area/type to a FeatureCoverage generic feature ID. */
+    fun featureIdFor(area: String, type: String): String? = when (area) {
+        "player", "playback" -> "full-player"
+        "import", "add-list" -> "import-link"
+        "profile", "profiles" -> "profiles"
+        "search" -> "search"
+        "favorites" -> "favorites"
+        "management", "kids-lock" -> if (area == "kids-lock") "kids-lock" else "management"
+        "settings" -> "settings"
+        "database", "db" -> "database"
+        "network", "dns" -> "network"
+        "navigation", "remote" -> "navigation"
+        "update" -> "update-check"
+        "install" -> "update-install"
+        "content", "live-tv" -> "content-display"
+        "ui", "sidebar", "highlight" -> if (area == "ui") "touch" else area
+        else -> when (type) {
+            TYPE_IMPORT_ERROR -> "import-link"
+            TYPE_DATABASE_ERROR -> "database"
+            TYPE_PLAYBACK_ERROR, TYPE_ENGINE_ERROR -> "full-player"
+            TYPE_SETTINGS_ERROR -> "settings"
+            TYPE_PROFILE_ERROR -> "profiles"
+            TYPE_SEARCH_ERROR -> "search"
+            TYPE_FAVORITES_ERROR -> "favorites"
+            TYPE_MANAGEMENT_ERROR -> "management"
+            TYPE_NETWORK_ERROR -> "network"
+            TYPE_NAVIGATION_ERROR -> "navigation"
+            TYPE_UPDATE_ERROR -> "update-check"
+            TYPE_INSTALL_ERROR -> "update-install"
+            TYPE_CONTENT_EMPTY, TYPE_CONTENT_LOAD_ERROR -> "content-display"
+            TYPE_UI_ERROR, TYPE_UI_BUTTON -> "touch"
+            TYPE_UI_RAIL -> "sidebar"
+            TYPE_SELF_TEST, TYPE_SELF_TEST_ERROR -> "self-test"
+            TYPE_CRASH, TYPE_ANR -> "crash-catcher"
+            else -> null
+        }
+    }
+
+    /**
+     * Automatic failure report for one inventoried feature: generic
+     * feature ID + status + counts only. Screenshot is attached by
+     * buildPayload for UI-related failures (temporary dev feature).
+     * Unknown IDs are dropped rather than inventing coverage.
+     */
+    fun reportFeatureFailure(
+        context: Context,
+        featureId: String,
+        status: String,
+        counts: Map<String, Int> = emptyMap(),
+    ) {
+        val entry = FeatureCoverage.entry(featureId) ?: return
+        val extra = LinkedHashMap<String, String>()
+        extra["featureId"] = entry.id
+        extra["status"] = status.take(48)
+        extra["detector"] = entry.detector
+        extra["uiRelated"] = entry.uiRelated.toString()
+        counts.forEach { (k, v) -> extra["count_$k"] = v.toString() }
+        report(context, TYPE_FEATURE_ERROR, "feature:${entry.id}", extra)
     }
 
     /** Stack frames only: class/method/file/line, no exception message. */

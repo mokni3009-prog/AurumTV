@@ -35,20 +35,28 @@ class SearchRowAdapter(
 
     private var items: List<SearchRowItem> = emptyList()
     private val highlight = SingleHighlightState()
+    private val safeNotify = SafeHighlightNotifier({ positionOf(it) }, { notifyItemChanged(it) })
     override var onHighlighted: (() -> Unit)? = null
 
     fun setHighlighted(stableId: String) {
         val previous = highlight.claim(stableId)
-        if (previous != null && previous != stableId) {
-            positionOf(previous).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
-        }
-        positionOf(stableId).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+        safeNotify.notifyIds(listOfNotNull(previous?.takeIf { it != stableId }, stableId))
         onHighlighted?.invoke()
     }
 
     override fun clearHighlight() {
         val previous = highlight.clear() ?: return
-        positionOf(previous).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+        safeNotify.notifyIds(listOf(previous))
+    }
+
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        super.onAttachedToRecyclerView(recyclerView)
+        safeNotify.attach(recyclerView)
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        safeNotify.detach()
+        super.onDetachedFromRecyclerView(recyclerView)
     }
 
     init {
@@ -58,8 +66,10 @@ class SearchRowAdapter(
     override fun getItemId(position: Int): Long = items[position].stableId.hashCode().toLong()
 
     fun setItems(newItems: List<SearchRowItem>) {
-        items = newItems
-        notifyDataSetChanged()
+        safeNotify.runDataSetUpdate {
+            items = newItems
+            notifyDataSetChanged()
+        }
     }
 
     fun positionOf(stableId: String): Int = items.indexOfFirst { it.stableId == stableId }

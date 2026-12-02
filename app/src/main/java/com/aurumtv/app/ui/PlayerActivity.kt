@@ -21,11 +21,15 @@ import com.aurumtv.app.R
 import com.aurumtv.app.data.ChannelEntity
 import com.aurumtv.app.data.ContentStore
 import com.aurumtv.app.data.M3uParser
+import androidx.media3.ui.SubtitleView
 import com.aurumtv.app.player.EngineMode
+import com.aurumtv.app.player.EngineTrack
 import com.aurumtv.app.player.PlaybackItem
+import com.aurumtv.app.player.PlaybackService
 import com.aurumtv.app.player.PlayerController
 import com.aurumtv.app.player.PlayerState
 import com.aurumtv.app.report.ErrorReporter
+import com.aurumtv.app.settings.AudioFxManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -52,15 +56,16 @@ import kotlinx.coroutines.withContext
  * left-half vertical swipe = zap, right-half = volume, long-press
  * centre (controls hidden) = popup lists (D31).
  *
- * Track model (prototype): audio FR/EN/AR, subtitles Off/FR/EN/AR —
- * session-local preferences that drive the button labels exactly
- * like the prototype. There is NO track-enumeration API in
- * PlayerController / EngineContract, so these preferences do not
- * (yet) switch real stream tracks — surfaced in the final report.
+ * Track model: the menu lists the REAL audio/subtitle tracks of the
+ * current stream (PlayerController.audioTracks()/subtitleTracks(),
+ * plus an Off row for subtitles) and selection switches the active
+ * engine's track. Track labels are display-only — never logged or
+ * reported. An empty list is shown honestly (no fake FR/EN/AR rows).
  */
 class PlayerActivity : AurumActivity() {
 
     private lateinit var controller: PlayerController
+    private var playbackStarted: Boolean = false
     private lateinit var surfaceView: View
     private lateinit var controlsRoot: View
     private lateinit var btnPlayPause: ImageView
@@ -84,6 +89,7 @@ class PlayerActivity : AurumActivity() {
     private lateinit var playerErrorMsg: TextView
 
     private var url: String = ""
+    private var alternateUrl: String? = null
     private var title: String = ""
     private var isLive: Boolean = true
     private var contentKind: String = M3uParser.ContentKind.CHANNEL.name
@@ -97,10 +103,14 @@ class PlayerActivity : AurumActivity() {
     private var currentIndex: Int = -1
     private var packageName: String = ""
 
-    private var audioPref: String = "FR"
-    private var subPref: String = "Off"
-    private val audioTracks = listOf("FR", "EN", "AR")
-    private val subTracks = listOf("Off", "FR", "EN", "AR")
+    // Real tracks of the current stream, refreshed from the controller.
+    // chosen* remember the user's pick so the menu checkmark and button
+    // labels update immediately, before the engine confirms selection.
+    private var lastAudioTracks: List<EngineTrack> = emptyList()
+    private var lastSubTracks: List<EngineTrack> = emptyList()
+    private var chosenAudioId: String? = null
+    private var chosenSubId: String? = null
+    private var subOffChosen: Boolean = false
 
     private val hideHandler = Handler(Looper.getMainLooper())
     private val hideRunnable = Runnable { hideControls() }
@@ -139,6 +149,9 @@ class PlayerActivity : AurumActivity() {
         contentId = intent.getStringExtra(NavArgs.EXTRA_CHANNEL_ID).orEmpty()
         profileId = intent.getStringExtra(NavArgs.EXTRA_PROFILE_ID).orEmpty()
         resumePositionMs = intent.getLongExtra(NavArgs.EXTRA_POSITION_MS, 0L)
+        // Optional L3 failover source; no caller supplies it yet.
+        alternateUrl = intent.getStringExtra(EXTRA_ALTERNATE_URL)
+            ?.takeIf { it.isNotBlank() }
 
         surfaceView = findViewById(R.id.playerSurface)
         controlsRoot = findViewById(R.id.controlsRoot)
@@ -217,15 +230,27 @@ class PlayerActivity : AurumActivity() {
         controller = PlayerController(this)
         controller.setEngine(engineMode)
         controller.setVolumeGain(if (settings.getBoolean("volume_boost_200")) 200 else 100)
+        // ExoPlayer draws subtitle cues into this overlay; VLC renders
+        // subtitles natively. Re-applied by the controller on engine switch.
+        controller.attachSubtitleView(findViewById<SubtitleView>(R.id.subtitleView))
         (surfaceView as android.view.SurfaceView).holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
                 controller.attachSurface(holder.surface)
-                startPlayback()
+                // First surface starts playback; a recreated surface
+                // (background return) only re-attaches — restarting
+                // would lose VOD position and re-hammer the source.
+                if (!playbackStarted) {
+                    playbackStarted = true
+                    startPlayback()
+                }
             }
 
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
             override fun surfaceDestroyed(holder: SurfaceHolder) {
-                if (!isFinishing && url.isNotEmpty()) {
+                // Normal when backgrounded; only a fault in foreground.
+                if (!isFinishing && url.isNotEmpty() &&
+                    lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+                ) {
                     ErrorReporter.reportTechnical(
                         this@PlayerActivity, ErrorReporter.TYPE_PLAYBACK_ERROR,
                         "player", "surface-destroyed",
@@ -249,13 +274,34 @@ class PlayerActivity : AurumActivity() {
 
     private fun startPlayback() {
         playerErrorRoot.visibility = View.GONE
-        controller.play(PlaybackItem(url, title, isLive))
+        // New item/engine: previous track ids and picks no longer apply.
+        lastAudioTracks = emptyList()
+        lastSubTracks = emptyList()
+        chosenAudioId = null
+        chosenSubId = null
+        subOffChosen = false
+        syncTrackButtons()
+        controller.play(PlaybackItem(url, title, isLive, alternateUrl))
+        syncPlaybackService()
         tickerJob?.cancel()
         tickerJob = lifecycleScope.launch {
             while (true) {
                 delay(500)
                 updateProgress()
             }
+        }
+    }
+
+    /**
+     * Background playback foreground service: started on play/playing
+     * only when the setting is on; when off it is never started (and
+     * stopped here in case the setting was just turned off).
+     */
+    private fun syncPlaybackService() {
+        if (UiData.settings(this).backgroundPlayback) {
+            PlaybackService.start(this)
+        } else {
+            PlaybackService.stop(this)
         }
     }
 
@@ -268,9 +314,14 @@ class PlayerActivity : AurumActivity() {
     private fun onPlayerState(state: PlayerState) {
         when (state) {
             is PlayerState.Playing -> {
+                syncPlaybackService()
                 playerBuffering.visibility = View.GONE
                 playerErrorRoot.visibility = View.GONE
                 btnPlayPause.setImageResource(R.drawable.ic_pause)
+                // Tracks are enumerable now; labels follow the real stream.
+                refreshTrackLists()
+                syncTrackButtons()
+                maybeAttachEqualizer()
                 findViewById<TextView>(R.id.playerSub)?.text = ""
                 if (!resumed) {
                     resumed = true
@@ -279,6 +330,7 @@ class PlayerActivity : AurumActivity() {
                 scheduleHide()
             }
             is PlayerState.Paused -> {
+                PlaybackService.stop(this)
                 playerBuffering.visibility = View.GONE
                 btnPlayPause.setImageResource(R.drawable.ic_play)
                 showControls()
@@ -287,12 +339,14 @@ class PlayerActivity : AurumActivity() {
                 playerBuffering.visibility = View.VISIBLE
             }
             is PlayerState.Error -> {
+                PlaybackService.stop(this)
                 playerBuffering.visibility = View.GONE
                 playerErrorMsg.text = state.message
                 playerErrorRoot.visibility = View.VISIBLE
                 showControls()
             }
             is PlayerState.Ended -> {
+                PlaybackService.stop(this)
                 playerBuffering.visibility = View.GONE
                 btnPlayPause.setImageResource(R.drawable.ic_play)
                 showControls()
@@ -447,6 +501,7 @@ class PlayerActivity : AurumActivity() {
     private fun playChannel(channel: ChannelEntity) {
         contentId = channel.id
         url = channel.url
+        alternateUrl = null // alternate belonged to the previous item
         title = channel.displayNameOverride ?: channel.name
         currentIndex = packageChannels.indexOfFirst { it.id == channel.id }
         findViewById<TextView>(R.id.playerTitle).text = title
@@ -634,25 +689,48 @@ class PlayerActivity : AurumActivity() {
     // Audio / subtitles menu (D25) + INFO panel (D32)
     // ------------------------------------------------------------------
 
+    private fun refreshTrackLists() {
+        lastAudioTracks = controller.audioTracks()
+        lastSubTracks = controller.subtitleTracks()
+    }
+
+    /** The audio track the UI treats as current: user's pick, else engine's. */
+    private fun currentAudioTrack(): EngineTrack? =
+        lastAudioTracks.firstOrNull { it.id == chosenAudioId }
+            ?: lastAudioTracks.firstOrNull { it.selected }
+
+    /** The subtitle track the UI treats as current; null = off. */
+    private fun currentSubTrack(): EngineTrack? = when {
+        subOffChosen -> null
+        chosenSubId != null -> lastSubTracks.firstOrNull { it.id == chosenSubId }
+        else -> lastSubTracks.firstOrNull { it.selected }
+    }
+
     private fun openTrackMenu() {
-        ErrorReporter.reportTechnical(
-            this, ErrorReporter.TYPE_PLAYBACK_ERROR,
-            "player", "track-enumeration-unavailable",
-            mapOf("live" to isLive.toString(), "kind" to contentKind),
-        )
+        refreshTrackLists()
         trackMenuRoot.visibility = View.VISIBLE
         showControls()
+        // Real tracks only: an empty list stays empty (honest), no
+        // hardcoded FR/EN/AR rows. Labels are display-only.
+        val currentAudioId = currentAudioTrack()?.id
         trackAdapter.setItems(
-            audioTracks.map {
-                MgmtAdapter.MgmtRow.Check(it, it, it == audioPref)
+            lastAudioTracks.map {
+                MgmtAdapter.MgmtRow.Check(it.id, it.label, it.id == currentAudioId)
             },
         )
+        val currentSubId = currentSubTrack()?.id
         subAdapter.setItems(
-            subTracks.map {
-                MgmtAdapter.MgmtRow.Check(it, if (it == "Off") getString(R.string.sub_btn_off) else it, it == subPref)
+            listOf(
+                MgmtAdapter.MgmtRow.Check(
+                    SUB_OFF_ID, getString(R.string.sub_btn_off), currentSubId == null,
+                ),
+            ) + lastSubTracks.map {
+                MgmtAdapter.MgmtRow.Check(it.id, it.label, it.id == currentSubId)
             },
         )
-        rvTracks.post { rvTracks.getChildAt(0)?.requestFocus() }
+        rvTracks.post {
+            (rvTracks.getChildAt(0) ?: rvSubs.getChildAt(0))?.requestFocus()
+        }
     }
 
     private fun closeTrackMenu() {
@@ -661,40 +739,85 @@ class PlayerActivity : AurumActivity() {
     }
 
     private fun onTrackRow(row: MgmtAdapter.MgmtRow) {
-        audioPref = row.id
+        controller.selectAudioTrack(row.id)
+        chosenAudioId = row.id
         syncTrackButtons()
         openTrackMenu()
     }
 
     private fun onSubRow(row: MgmtAdapter.MgmtRow) {
-        subPref = row.id
+        if (row.id == SUB_OFF_ID) {
+            controller.selectSubtitleTrack(null)
+            chosenSubId = null
+            subOffChosen = true
+        } else {
+            controller.selectSubtitleTrack(row.id)
+            chosenSubId = row.id
+            subOffChosen = false
+        }
         syncTrackButtons()
         openTrackMenu()
     }
 
-    /** Blue: next audio track FR → EN → AR → FR (D33, prototype). */
+    /** Blue: next real audio track, wrapping (D33). */
     private fun cycleAudioTrack() {
-        val i = audioTracks.indexOf(audioPref)
-        audioPref = audioTracks[(i + 1) % audioTracks.size]
+        refreshTrackLists()
+        if (lastAudioTracks.isNotEmpty()) {
+            val i = lastAudioTracks.indexOfFirst { it.id == currentAudioTrack()?.id }
+            val next = lastAudioTracks[(i + 1) % lastAudioTracks.size]
+            controller.selectAudioTrack(next.id)
+            chosenAudioId = next.id
+        }
         syncTrackButtons()
         if (trackMenuRoot.visibility == View.VISIBLE) openTrackMenu()
         android.widget.Toast.makeText(this, pbtnAudio.text, android.widget.Toast.LENGTH_SHORT).show()
     }
 
-    /** Green: subtitles Off ↔ FR (D33, prototype). */
+    /** Green: subtitles off ↔ first real subtitle track (D33). */
     private fun toggleSubtitles() {
-        subPref = if (subPref == "Off") "FR" else "Off"
+        refreshTrackLists()
+        if (currentSubTrack() != null) {
+            controller.selectSubtitleTrack(null)
+            chosenSubId = null
+            subOffChosen = true
+        } else {
+            val first = lastSubTracks.firstOrNull()
+            if (first != null) {
+                controller.selectSubtitleTrack(first.id)
+                chosenSubId = first.id
+                subOffChosen = false
+            }
+        }
         syncTrackButtons()
         if (trackMenuRoot.visibility == View.VISIBLE) openTrackMenu()
     }
 
     private fun syncTrackButtons() {
-        pbtnAudio.text = getString(R.string.audio_btn, audioPref)
-        pbtnSubtitles.text = if (subPref == "Off") {
+        val audioLabel = currentAudioTrack()?.label
+        pbtnAudio.text = if (audioLabel == null) {
+            getString(R.string.menu_audio)
+        } else {
+            getString(R.string.audio_btn, audioLabel)
+        }
+        val subLabel = currentSubTrack()?.label
+        pbtnSubtitles.text = if (subLabel == null) {
             getString(R.string.sub_btn_off)
         } else {
-            getString(R.string.sub_btn_off).substringBefore("·").trim() + " · $subPref"
+            getString(R.string.sub_btn_off).substringBefore("·").trim() + " · $subLabel"
         }
+    }
+
+    /**
+     * Equalizer attach (setting equalizer_enabled): effects attach to the
+     * engine's audio session, once playback is actually playing. VLC
+     * exposes no session id (0) — then nothing attaches, honestly.
+     * Re-called on every Playing, so an engine switch re-attaches to the
+     * new session; AudioFxManager no-ops on the same session.
+     */
+    private fun maybeAttachEqualizer() {
+        if (!UiData.settings(this).getBoolean("equalizer_enabled")) return
+        val sessionId = controller.audioSessionId()
+        if (sessionId != 0) AudioFxManager.get(this).attach(sessionId)
     }
 
     private fun toggleInfoPanel() {
@@ -770,11 +893,14 @@ class PlayerActivity : AurumActivity() {
                     val dx = event.x - downX
                     val dy = event.y - downY
                     val dt = System.currentTimeMillis() - downAt
+                    // 48dp swipe threshold (density-based, not raw px).
+                    val thresholdPx = 48f * resources.displayMetrics.density
+                    val seekSeconds = GestureLogic.horizontalSeekSeconds(dx, thresholdPx)
                     when {
-                        Math.abs(dx) > 120 && Math.abs(dx) > Math.abs(dy) -> {
-                            seekBy(if (dx > 0) 10 else -10)
+                        seekSeconds != 0L && Math.abs(dx) > Math.abs(dy) -> {
+                            seekBy(seekSeconds)
                         }
-                        Math.abs(dy) > 120 && Math.abs(dy) > Math.abs(dx) -> {
+                        Math.abs(dy) > thresholdPx && Math.abs(dy) > Math.abs(dx) -> {
                             if (downX < view.width / 2) zap(if (dy < 0) 1 else -1)
                             else adjustVolume(dy < 0)
                         }
@@ -841,6 +967,23 @@ class PlayerActivity : AurumActivity() {
                         zap(-1)
                         return true
                     }
+                }
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY,
+                KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                    if (event.repeatCount == 0) controller.togglePlayPause()
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                    if (event.repeatCount == 0) seekBy(10)
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                    if (event.repeatCount == 0) seekBy(-10)
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_STOP -> {
+                    controller.pause()
+                    return true
                 }
                 KeyEvent.KEYCODE_MENU -> {
                     openTrackMenu()
@@ -915,10 +1058,32 @@ class PlayerActivity : AurumActivity() {
     }
 
     override fun onDestroy() {
+        PlaybackService.stop(this)
         hideHandler.removeCallbacksAndMessages(null)
         tickerJob?.cancel()
         digitJob?.cancel()
         controller.release()
         super.onDestroy()
+    }
+
+    private companion object {
+        /** Menu row id for "subtitles off" — never a real engine track id. */
+        const val SUB_OFF_ID = "__subtitles_off__"
+
+        /** Optional L3 failover source extra. No caller supplies it yet. */
+        const val EXTRA_ALTERNATE_URL: String = "alternate_url"
+    }
+}
+
+/**
+ * Pure swipe-seek logic (prototype D31): a horizontal swipe past the
+ * threshold seeks a fixed ±10 s; anything shorter seeks nothing.
+ * Threshold is supplied in px by the caller (48dp × density).
+ */
+object GestureLogic {
+    fun horizontalSeekSeconds(dxPx: Float, thresholdPx: Float): Long = when {
+        dxPx > thresholdPx -> 10L
+        dxPx < -thresholdPx -> -10L
+        else -> 0L
     }
 }

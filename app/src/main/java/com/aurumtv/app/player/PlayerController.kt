@@ -1,7 +1,12 @@
 package com.aurumtv.app.player
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.view.Surface
+import androidx.media3.ui.SubtitleView
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,8 +19,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import com.aurumtv.app.report.ErrorReporter
+import com.aurumtv.app.settings.SettingsStore
+import kotlin.coroutines.resume
 
 /**
  * The API the UI layer (`PlayerActivity`) consumes. This is the exact
@@ -55,7 +63,13 @@ import com.aurumtv.app.report.ErrorReporter
  */
 enum class EngineMode { AUTO, EXO, VLC }
 
-data class PlaybackItem(val url: String, val title: String, val isLive: Boolean)
+data class PlaybackItem @JvmOverloads constructor(
+    val url: String,
+    val title: String,
+    val isLive: Boolean,
+    /** Optional L3 failover source; null keeps every existing caller unchanged. */
+    val alternateUrl: String? = null,
+)
 
 sealed interface PlayerState {
     data object Playing : PlayerState
@@ -81,6 +95,7 @@ class PlayerController(
     private var engineMode: EngineMode = EngineMode.AUTO
     private var volumeGainPercent: Int = 100
     private var surface: Surface? = null
+    private var subtitleView: SubtitleView? = null
 
     private var activeEngine: IPlayerEngine? = null
     private var currentItem: PlaybackItem? = null
@@ -92,6 +107,14 @@ class PlayerController(
     private var watchdogJob: Job? = null
     private var recoveryJob: Job? = null
 
+    // Offline defer (coexist S3): bounded waits for the network to return.
+    private var offlineDeferCount: Int = 0
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    init {
+        WatchdogSupervisor.init(appContext)
+    }
+
     fun attachSurface(surface: Surface) {
         this.surface = surface
         activeEngine?.attachSurface(surface)
@@ -100,6 +123,8 @@ class PlayerController(
     fun play(item: PlaybackItem) {
         // A new play() cancels everything of the previous item — including
         // a recovery in flight — and releases the old engine first.
+        unregisterNetworkCallbackForDefer()
+        offlineDeferCount = 0
         playbackJob?.cancel()
         recoveryJob?.cancel()
         observerJob?.cancel()
@@ -187,12 +212,45 @@ class PlayerController(
 
     fun durationMs(): Long = activeEngine?.durationMs() ?: 0L
 
+    // ---- audio / subtitle tracks (passthrough to the active engine) ----
+
+    /** Real audio tracks of the current item; empty when none/not ready. */
+    fun audioTracks(): List<EngineTrack> = activeEngine?.audioTracks() ?: emptyList()
+
+    /** Real subtitle tracks of the current item; empty when none/not ready. */
+    fun subtitleTracks(): List<EngineTrack> = activeEngine?.subtitleTracks() ?: emptyList()
+
+    fun selectAudioTrack(id: String) {
+        activeEngine?.selectAudioTrack(id)
+    }
+
+    /** [id] from [subtitleTracks]; `null` = subtitles off. */
+    fun selectSubtitleTrack(id: String?) {
+        activeEngine?.selectSubtitleTrack(id)
+    }
+
+    /** Audio session id for effects attach; 0 when the engine exposes none (VLC). */
+    fun audioSessionId(): Int = activeEngine?.audioSessionId() ?: 0
+
+    /**
+     * Attach (or detach, with `null`) the host's subtitle overlay. Stored
+     * here and re-applied to every newly created engine: ExoPlayer draws
+     * cues into it, VLC renders subtitles natively and ignores it.
+     */
+    fun attachSubtitleView(view: SubtitleView?) {
+        subtitleView = view
+        (activeEngine as? ExoEngine)?.setSubtitleView(view)
+    }
+
     fun release() {
+        unregisterNetworkCallbackForDefer()
+        offlineDeferCount = 0
         playbackJob?.cancel()
         recoveryJob?.cancel()
         observerJob?.cancel()
         watchdogJob?.cancel()
         releaseActiveEngine()
+        subtitleView = null
         currentItem = null
         scope.cancel()
     }
@@ -226,7 +284,10 @@ class PlayerController(
             is EngineState.Playing -> AttemptOutcome.Playing
             is EngineState.Error -> AttemptOutcome.Failed(outcome.error)
             is EngineState.Ended -> AttemptOutcome.Ended
-            null -> AttemptOutcome.Failed(PlaybackError.EngineCrash("prepare-timeout"))
+            null -> {
+                WatchdogSupervisor.record(WatchdogSupervisor.W4)
+                AttemptOutcome.Failed(PlaybackError.EngineCrash("prepare-timeout"))
+            }
             else -> AttemptOutcome.Failed(PlaybackError.EngineCrash("unexpected-state"))
         }
     }
@@ -247,27 +308,41 @@ class PlayerController(
     ) {
         var currentEngine = engine
         var currentEngineId = engineId
+        // activeItem changes only on L3 failover (alternateUrl consumed).
+        var activeItem = item
         var outcome: AttemptOutcome = if (firstError != null) {
             AttemptOutcome.Failed(firstError)
         } else {
-            attemptOn(currentEngine, item, resumePositionFor(item))
+            attemptOn(currentEngine, activeItem, resumePositionFor(activeItem))
         }
         while (true) {
             when (outcome) {
                 is AttemptOutcome.Playing -> {
-                    coordinator.reportPlaying(item, currentEngineId)
-                    startObserverAndWatchdog(currentEngine, item, currentEngineId)
+                    clearOfflineDefer()
+                    coordinator.reportPlaying(activeItem, currentEngineId)
+                    startObserverAndWatchdog(currentEngine, activeItem, currentEngineId)
                     return
                 }
                 is AttemptOutcome.Ended -> {
+                    clearOfflineDefer()
                     ErrorReporter.clearPlaybackMarker(appContext)
                     _state.value = PlayerState.Ended
                     return
                 }
                 is AttemptOutcome.Failed -> {
-                    reportPlaybackFailure(currentEngineId, item, outcome.error)
+                    reportPlaybackFailure(currentEngineId, activeItem, outcome.error)
+                    // Coexist S3: offline + resume-after-cut on → defer
+                    // instead of burning the recovery ladder (see
+                    // deferUntilNetworkReturns). Checked before the
+                    // coordinator so budgets stay intact while offline.
+                    if (shouldDeferOffline(outcome.error)) {
+                        outcome = deferUntilNetworkReturns(
+                            activeItem, currentEngine, currentEngineId, outcome.error,
+                        )
+                        continue
+                    }
                     when (val decision = coordinator.reportError(
-                        item, engineMode, currentEngineId, outcome.error,
+                        activeItem, engineMode, currentEngineId, outcome.error,
                     )) {
                         is StabilityCoordinator.LadderDecision.RetrySameEngine -> {
                             ErrorReporter.reportTechnical(
@@ -276,15 +351,16 @@ class PlayerController(
                                 mapOf(
                                     "engine" to currentEngineId.name,
                                     "delayMs" to decision.delayMs.toString(),
-                                    "isLive" to item.isLive.toString(),
+                                    "isLive" to activeItem.isLive.toString(),
                                 ),
                             )
                             delay(decision.delayMs)
                             outcome = attemptOn(
-                                currentEngine, item, resumePositionFor(item),
+                                currentEngine, activeItem, resumePositionFor(activeItem),
                             )
                         }
                         is StabilityCoordinator.LadderDecision.TryEngine -> {
+                            WatchdogSupervisor.record(WatchdogSupervisor.W5)
                             ErrorReporter.reportCoordSwitchFailed(
                                 appContext, currentEngineId.name, decision.engine.name,
                                 outcome.error.javaClass.simpleName,
@@ -292,7 +368,66 @@ class PlayerController(
                             currentEngineId = decision.engine
                             currentEngine = createEngine(currentEngineId)
                             outcome = attemptOn(
-                                currentEngine, item, resumePositionFor(item),
+                                currentEngine, activeItem, resumePositionFor(activeItem),
+                            )
+                        }
+                        is StabilityCoordinator.LadderDecision.TryAlternate -> {
+                            // L3 failover: play the alternate source once.
+                            // alternateUrl is consumed (null on the retry
+                            // item) so it can never loop; VOD position is
+                            // preserved, live resumes at the live edge.
+                            WatchdogSupervisor.record(WatchdogSupervisor.W5)
+                            val alternateUrl = activeItem.alternateUrl
+                            if (alternateUrl.isNullOrBlank()) {
+                                ErrorReporter.clearPlaybackMarker(appContext)
+                                releaseActiveEngine()
+                                _state.value = PlayerState.Error(
+                                    StabilityCoordinator.USER_MESSAGE_GENERIC,
+                                )
+                                return
+                            }
+                            if (!activeItem.isLive) {
+                                savedPositionMs = maxOf(
+                                    savedPositionMs, currentEngine.positionMs(),
+                                )
+                            }
+                            val alternateItem = activeItem.copy(
+                                url = alternateUrl, alternateUrl = null,
+                            )
+                            ErrorReporter.reportTechnical(
+                                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                                "playback", "l3-failover",
+                                mapOf(
+                                    "engine" to currentEngineId.name,
+                                    "isLive" to activeItem.isLive.toString(),
+                                    "errorClass" to outcome.error.javaClass.simpleName,
+                                ),
+                            )
+                            val firstEngine = coordinator.beginPlayback(
+                                alternateItem, engineMode,
+                            )
+                            if (firstEngine == null) {
+                                ErrorReporter.reportTechnical(
+                                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                                    "playback", "circuit-breaker-open",
+                                    mapOf(
+                                        "engineMode" to engineMode.name,
+                                        "isLive" to alternateItem.isLive.toString(),
+                                    ),
+                                )
+                                ErrorReporter.clearPlaybackMarker(appContext)
+                                releaseActiveEngine()
+                                _state.value = PlayerState.Error(
+                                    coordinator.breakerMessage(alternateItem),
+                                )
+                                return
+                            }
+                            activeItem = alternateItem
+                            currentItem = alternateItem
+                            currentEngineId = firstEngine
+                            currentEngine = createEngine(currentEngineId)
+                            outcome = attemptOn(
+                                currentEngine, activeItem, resumePositionFor(activeItem),
                             )
                         }
                         is StabilityCoordinator.LadderDecision.Fail -> {
@@ -312,6 +447,124 @@ class PlayerController(
                 }
             }
         }
+    }
+
+    // ---- offline defer (coexist S3) ----
+
+    /**
+     * Defer instead of failing when the failure looks like a network cut
+     * (TransientNetwork/Unknown), the device is actually offline, the
+     * resume-after-network-cut setting is on, and the defer budget
+     * (max [MAX_OFFLINE_DEFERS] per play) is not exhausted. Setting off
+     * or device online → fail exactly as before, via the coordinator.
+     */
+    private fun shouldDeferOffline(error: PlaybackError): Boolean {
+        if (error !is PlaybackError.TransientNetwork &&
+            error !is PlaybackError.Unknown
+        ) {
+            return false
+        }
+        if (offlineDeferCount >= MAX_OFFLINE_DEFERS) return false
+        if (!SettingsStore(appContext).resumeAfterNetworkCut) return false
+        return isDeviceOffline()
+    }
+
+    /** Offline = no active network, or it has no NET_CAPABILITY_INTERNET. */
+    private fun isDeviceOffline(): Boolean {
+        return try {
+            val connectivityManager =
+                appContext.getSystemService(ConnectivityManager::class.java)
+                    ?: return false
+            val network = connectivityManager.activeNetwork ?: return true
+            val capabilities = connectivityManager.getNetworkCapabilities(network)
+                ?: return true
+            !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_: Throwable) {
+            false // Cannot tell: fail as today, never defer blindly.
+        }
+    }
+
+    /**
+     * Wait (state Buffering) for connectivity to return, then retry the
+     * same item once on the same engine. One retry per reconnect; the
+     * caller re-checks [shouldDeferOffline] if that retry also fails
+     * offline, bounded by [MAX_OFFLINE_DEFERS]. Cancellation (play() /
+     * release()) unregisters the callback via invokeOnCancellation.
+     */
+    private suspend fun deferUntilNetworkReturns(
+        item: PlaybackItem,
+        engine: IPlayerEngine,
+        engineId: EngineId,
+        error: PlaybackError,
+    ): AttemptOutcome {
+        offlineDeferCount++
+        _state.value = PlayerState.Buffering
+        ErrorReporter.reportTechnical(
+            appContext, ErrorReporter.TYPE_NETWORK_ERROR,
+            "playback", "offline-defer",
+            mapOf(
+                "engine" to engineId.name,
+                "errorClass" to error.javaClass.simpleName,
+                "deferCount" to offlineDeferCount.toString(),
+                "isLive" to item.isLive.toString(),
+            ),
+        )
+        awaitNetworkAvailableForDefer()
+        unregisterNetworkCallbackForDefer()
+        _state.value = PlayerState.Buffering
+        return attemptOn(engine, item, resumePositionFor(item))
+    }
+
+    private suspend fun awaitNetworkAvailableForDefer() {
+        suspendCancellableCoroutine { continuation ->
+            val connectivityManager =
+                appContext.getSystemService(ConnectivityManager::class.java)
+            if (connectivityManager == null) {
+                if (continuation.isActive) continuation.resume(Unit)
+                return@suspendCancellableCoroutine
+            }
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    if (continuation.isActive) continuation.resume(Unit)
+                }
+            }
+            networkCallback = callback
+            continuation.invokeOnCancellation { unregisterNetworkCallbackForDefer() }
+            try {
+                connectivityManager.registerNetworkCallback(
+                    NetworkRequest.Builder()
+                        .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                        .build(),
+                    callback,
+                )
+            } catch (throwable: Throwable) {
+                // Registration failed: retry now rather than hang forever.
+                if (networkCallback === callback) networkCallback = null
+                ErrorReporter.reportTechnical(
+                    appContext, ErrorReporter.TYPE_NETWORK_ERROR,
+                    "playback", "offline-defer-register-failed",
+                    mapOf("errorClass" to throwable.javaClass.simpleName),
+                )
+                if (continuation.isActive) continuation.resume(Unit)
+            }
+        }
+    }
+
+    private fun unregisterNetworkCallbackForDefer() {
+        val callback = networkCallback ?: return
+        networkCallback = null
+        try {
+            appContext.getSystemService(ConnectivityManager::class.java)
+                ?.unregisterNetworkCallback(callback)
+        } catch (_: Throwable) {
+            // Already unregistered.
+        }
+    }
+
+    /** Success/ended: no defer pending, budget restored for the next cut. */
+    private fun clearOfflineDefer() {
+        unregisterNetworkCallbackForDefer()
+        offlineDeferCount = 0
     }
 
     private fun reportPlaybackFailure(
@@ -402,6 +655,13 @@ class PlayerController(
                 when (verdict) {
                     StallDetector.Verdict.FROZEN,
                     StallDetector.Verdict.BUFFERING_WEDGED -> {
+                        WatchdogSupervisor.record(
+                            if (verdict == StallDetector.Verdict.FROZEN) {
+                                WatchdogSupervisor.W1
+                            } else {
+                                WatchdogSupervisor.W3
+                            },
+                        )
                         scope.launch {
                             if (activeEngine === engine) {
                                 ErrorReporter.reportEngineHang(
@@ -456,6 +716,7 @@ class PlayerController(
             activeEngine = engine
             surface?.let { engine.attachSurface(it) }
             engine.setVolumeGain(volumeGainPercent)
+            (engine as? ExoEngine)?.setSubtitleView(subtitleView)
             return engine
         } catch (throwable: Throwable) {
             ErrorReporter.reportThrowable(
@@ -485,5 +746,6 @@ class PlayerController(
         private const val PREPARE_TIMEOUT_LIVE_MS: Long = 10_000L
         private const val WATCHDOG_SAMPLE_MS: Long = 2_000L
         private const val HEALTHY_RESET_MS: Long = 30_000L
+        private const val MAX_OFFLINE_DEFERS: Int = 5
     }
 }

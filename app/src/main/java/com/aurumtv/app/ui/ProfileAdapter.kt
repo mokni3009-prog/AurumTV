@@ -28,20 +28,28 @@ class ProfileAdapter(
 
     private var items: List<ContentStore.ProfileCard> = emptyList()
     private val highlight = SingleHighlightState()
+    private val safeNotify = SafeHighlightNotifier({ positionOf(it) }, { notifyItemChanged(it) })
     override var onHighlighted: (() -> Unit)? = null
 
     fun setHighlighted(profileId: String) {
         val previous = highlight.claim(profileId)
-        if (previous != null && previous != profileId) {
-            positionOf(previous).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
-        }
-        positionOf(profileId).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+        safeNotify.notifyIds(listOfNotNull(previous?.takeIf { it != profileId }, profileId))
         onHighlighted?.invoke()
     }
 
     override fun clearHighlight() {
         val previous = highlight.clear() ?: return
-        positionOf(previous).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+        safeNotify.notifyIds(listOf(previous))
+    }
+
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        super.onAttachedToRecyclerView(recyclerView)
+        safeNotify.attach(recyclerView)
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        safeNotify.detach()
+        super.onDetachedFromRecyclerView(recyclerView)
     }
 
     init {
@@ -51,8 +59,10 @@ class ProfileAdapter(
     override fun getItemId(position: Int): Long = items[position].profile.id.hashCode().toLong()
 
     fun setItems(newItems: List<ContentStore.ProfileCard>) {
-        items = newItems
-        notifyDataSetChanged()
+        safeNotify.runDataSetUpdate {
+            items = newItems
+            notifyDataSetChanged()
+        }
     }
 
     fun positionOf(profileId: String): Int = items.indexOfFirst { it.profile.id == profileId }

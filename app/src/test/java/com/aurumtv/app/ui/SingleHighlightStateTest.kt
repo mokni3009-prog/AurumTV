@@ -28,3 +28,28 @@ class SingleHighlightStateTest {
         assertNull(state.clear())
     }
 }
+
+class SafeHighlightNotifierTest {
+
+    @Test
+    fun `highlight notify is deferred and coalesced, never synchronous`() {
+        val posted = mutableListOf<Runnable>()
+        val notified = mutableListOf<Int>()
+        val positions = mapOf("a" to 0, "b" to 1)
+        val notifier = SafeHighlightNotifier(
+            positionOf = { positions[it] ?: -1 },
+            notifyChanged = { notified += it },
+            post = { posted += it },
+        )
+
+        // Simulates focus recovery during RecyclerView layout: the
+        // call itself must not notify (that is the phone crash).
+        notifier.notifyIds(listOf("a", "b"))
+        notifier.notifyIds(listOf("b", "missing"))
+        assertTrue(notified.isEmpty())
+        assertEquals(1, posted.size)
+
+        posted.single().run()
+        assertEquals(listOf(0, 1), notified)
+    }
+}

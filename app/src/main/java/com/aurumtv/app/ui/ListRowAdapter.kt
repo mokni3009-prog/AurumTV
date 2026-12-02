@@ -34,6 +34,7 @@ class ListRowAdapter(
 
     private var items: List<RowItem> = emptyList()
     private val highlight = SingleHighlightState()
+    private val safeNotify = SafeHighlightNotifier({ positionOf(it) }, { notifyItemChanged(it) })
 
     /** Host hook: this list claimed the single highlight — clear siblings. */
     override var onHighlighted: (() -> Unit)? = null
@@ -48,8 +49,10 @@ class ListRowAdapter(
     override fun getItemId(position: Int): Long = items[position].stableId.hashCode().toLong()
 
     fun setItems(newItems: List<RowItem>) {
-        items = newItems
-        notifyDataSetChanged()
+        safeNotify.runDataSetUpdate {
+            items = newItems
+            notifyDataSetChanged()
+        }
     }
 
     fun itemAt(position: Int): RowItem? = items.getOrNull(position)
@@ -59,16 +62,23 @@ class ListRowAdapter(
     /** Highlight [stableId] (gold gradient via state_activated). */
     fun setHighlighted(stableId: String) {
         val previous = highlight.claim(stableId)
-        if (previous != null && previous != stableId) {
-            positionOf(previous).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
-        }
-        positionOf(stableId).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+        safeNotify.notifyIds(listOfNotNull(previous?.takeIf { it != stableId }, stableId))
         onHighlighted?.invoke()
     }
 
     override fun clearHighlight() {
         val previous = highlight.clear() ?: return
-        positionOf(previous).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+        safeNotify.notifyIds(listOf(previous))
+    }
+
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        super.onAttachedToRecyclerView(recyclerView)
+        safeNotify.attach(recyclerView)
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        safeNotify.detach()
+        super.onDetachedFromRecyclerView(recyclerView)
     }
 
     fun highlightedId(): String? = highlight.highlightedId

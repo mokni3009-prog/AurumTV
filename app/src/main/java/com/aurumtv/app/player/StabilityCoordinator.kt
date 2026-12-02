@@ -13,7 +13,9 @@ import kotlin.math.min
  * decides.
  *
  * Rules enforced (do not weaken without a coach decision):
- * - Chain (Auto): ExoPlayer → VLC, one attempt per engine per item.
+ * - Chain (Auto): ExoPlayer → VLC, one attempt per engine per item —
+ *   except rtsp:// and mms:// sources, which start on VLC first
+ *   (doc technique 32) with ExoPlayer as the fallback.
  *   A tried engine is never tried again for the same item in the same
  *   session (session blacklist, per item key).
  * - Pinned mode (EXO / VLC): ONLY that engine. Failure shows
@@ -23,8 +25,10 @@ import kotlin.math.min
  * - Budgets: L1 ≤ 2 same-engine re-prepares (ExoPlayer's own 3-attempt
  *   policy lives inside its LoadErrorHandlingPolicy; VLC gets its
  *   L1 here because libvlc has no equivalent policy hook).
- *   L2 ≤ 1 switch per item. L3: no alternate source exists in the data
- *   model yet, so L3 is failover-to-nothing → FAILED with a clear message.
+ *   L2 ≤ 1 switch per item. L3: when the ladder is exhausted and the
+ *   item carries an alternateUrl that has not been used yet, one
+ *   failover to that alternate source ([LadderDecision.TryAlternate]);
+ *   884/permanent refusals never fail over.
  *   Whole recovery for one item is capped at ~30 s wall time.
  * - HTTP 884: zero retries at every layer, AND it counts as a source
  *   failure for the circuit breaker (coach decision 2026-12-01).
@@ -51,6 +55,7 @@ class StabilityCoordinator(
         val triedEngines: MutableSet<EngineId> = mutableSetOf(),
         var sameEngineRetries: Int = 0,
         var startedAtMs: Long = 0L,
+        var alternateUsed: Boolean = false,
     )
 
     private var sessionKey: String? = null
@@ -69,6 +74,29 @@ class StabilityCoordinator(
     }
 
     /**
+     * Item-aware chain. In AUTO, rtsp:// and mms:// sources route to VLC
+     * first (doc technique 32 — ExoPlayer has no RTSP/MMS support worth
+     * trying first), with ExoPlayer as fallback; everything else keeps
+     * ExoPlayer → VLC. Pinned modes are never rerouted. The URL scheme is
+     * inspected only — the URL itself is never stored or logged.
+     */
+    fun chainFor(item: PlaybackItem, mode: EngineMode): List<EngineId> =
+        if (mode == EngineMode.AUTO && isVlcFirstScheme(item.url)) {
+            listOf(EngineId.VLC, EngineId.EXO)
+        } else {
+            chainFor(mode)
+        }
+
+    /** First engine to try for [item] in [mode] (AUTO routing applied). */
+    fun firstEngineFor(item: PlaybackItem, mode: EngineMode): EngineId =
+        chainFor(item, mode).first()
+
+    private fun isVlcFirstScheme(url: String): Boolean {
+        val scheme = url.trimStart().lowercase()
+        return scheme.startsWith("rtsp://") || scheme.startsWith("mms://")
+    }
+
+    /**
      * First engine to try for [item] in [mode], or null when the circuit
      * breaker for this source is open (caller shows [breakerMessage]).
      */
@@ -78,7 +106,7 @@ class StabilityCoordinator(
         if (guardUntilMs > clockMs()) return null
         sessionKey = key
         session = ItemSession(startedAtMs = clockMs())
-        return chainFor(mode).first()
+        return firstEngineFor(item, mode)
     }
 
     fun breakerMessage(item: PlaybackItem): String {
@@ -97,6 +125,8 @@ class StabilityCoordinator(
         data class RetrySameEngine(val delayMs: Long) : LadderDecision
         /** Clean handover to [engine] (layer 2). */
         data class TryEngine(val engine: EngineId) : LadderDecision
+        /** Ladder exhausted: fail over once to the item's alternateUrl (layer 3). */
+        data object TryAlternate : LadderDecision
         /** Recovery exhausted: show [message], no further automatic action. */
         data class Fail(val message: String) : LadderDecision
     }
@@ -131,16 +161,19 @@ class StabilityCoordinator(
             return LadderDecision.Fail(USER_MESSAGE_SOURCE_DEAD)
         }
 
-        // Wall-time cap: ~30 s of recovery for one item, then FAILED.
+        // Wall-time cap: ~30 s of recovery for one item, then FAILED
+        // (or one L3 failover to the alternate source, if present).
         if (clockMs() - session.startedAtMs > RECOVERY_WALL_CAP_MS) {
-            return LadderDecision.Fail(userMessageFor(error))
+            return failOrAlternate(item, error, userMessageFor(error))
         }
         // Retry-ratio guard.
         if (isGuardTripped()) {
             return LadderDecision.Fail(userMessageFor(error))
         }
 
-        val chain = chainFor(mode)
+        // Fallback order follows the routed first engine (VLC → EXO for
+        // rtsp:// / mms:// in AUTO, EXO → VLC otherwise).
+        val chain = chainFor(item, mode)
         val pinned = mode != EngineMode.AUTO
 
         // Layer 1 — same-engine retry, transient network only, budget 2.
@@ -171,9 +204,34 @@ class StabilityCoordinator(
 
         // Decoder errors in pinned mode, or ladder exhausted.
         if (error is PlaybackError.Decoder) {
-            return LadderDecision.Fail(USER_MESSAGE_UNSUPPORTED_FORMAT)
+            return failOrAlternate(item, error, USER_MESSAGE_UNSUPPORTED_FORMAT)
         }
-        return LadderDecision.Fail(userMessageFor(error))
+        return failOrAlternate(item, error, userMessageFor(error))
+    }
+
+    /**
+     * Layer 3 verdict: [LadderDecision.TryAlternate] once, when the
+     * ladder is exhausted, the item carries a usable alternateUrl, and
+     * the error is not a permanent refusal (884/permanent never fail
+     * over). Otherwise plain [LadderDecision.Fail] with [message].
+     */
+    private fun failOrAlternate(
+        item: PlaybackItem,
+        error: PlaybackError,
+        message: String,
+    ): LadderDecision {
+        val alternate = item.alternateUrl
+        if (!error.isPermanent &&
+            error !is PlaybackError.SourceDead &&
+            !alternate.isNullOrBlank() &&
+            alternate != item.url &&
+            !session.alternateUsed
+        ) {
+            session.alternateUsed = true
+            noteRecovery()
+            return LadderDecision.TryAlternate
+        }
+        return LadderDecision.Fail(message)
     }
 
     /** A freeze (watchdog W1/W3) is an engine crash: switch, after release. */
@@ -217,6 +275,14 @@ class StabilityCoordinator(
 
     private fun recordSourceFailure(key: String) {
         val failures = breakerFailures(key) + 1
+        // Breaker opens only after N consecutive failures (skill §5);
+        // a single 884/permanent refusal counts, but must not block
+        // manual retry for 5 minutes on its own.
+        if (failures < BREAKER_FAILURE_THRESHOLD) {
+            prefs?.edit()?.putInt(breakerKey(key, "failures"), failures)?.apply()
+            if (prefs == null) memoryBreaker[key] = BreakerState(failures, 0L)
+            return
+        }
         val backoff = min(
             BREAKER_BASE_COOLDOWN_MS * (1L shl min(failures - 1, 4)),
             BREAKER_MAX_COOLDOWN_MS,
@@ -290,6 +356,7 @@ class StabilityCoordinator(
         const val RATE_LIMIT_DELAY_MS: Long = 10_000L
         const val MAX_RECOVERIES_PER_10S: Int = 8
         const val GUARD_COOLDOWN_MS: Long = 60_000L
+        const val BREAKER_FAILURE_THRESHOLD: Int = 3
         const val BREAKER_BASE_COOLDOWN_MS: Long = 5 * 60_000L
         const val BREAKER_MAX_COOLDOWN_MS: Long = 60 * 60_000L
 
