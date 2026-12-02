@@ -127,12 +127,12 @@ object CrashCatcher {
                 }
                 // Watchdog firing ≠ system ANR (see class KDoc): the type
                 // is `anr` (watchdog), AEI arbitrates the system record.
-                ErrorReporter.report(
+                ErrorReporter.reportWithStack(
                     context, ErrorReporter.TYPE_ANR,
                     "watchdog main-thread blocked ${timeoutMs}ms",
+                    sb.toString().take(6000),
                     mapOf("source" to "watchdog", "timeoutMs" to timeoutMs.toString())
                 )
-                ErrorReporter.log(context, "anr", sb.toString().take(4096))
             } catch (_: Throwable) { }
         }
     }
@@ -181,18 +181,27 @@ object CrashCatcher {
                 // (±60 s, same version) so one crash is not counted twice.
                 // If the handler's report is missing but AEI says CRASH,
                 // the handler failed — that itself is logged locally.
-                ErrorReporter.log(context, "exit-info",
-                    "REASON_CRASH ts=${info.timestamp} (handler report is the record)")
+                if (!ErrorReporter.queuedHasType(context, ErrorReporter.TYPE_CRASH)) {
+                    ErrorReporter.reportTechnical(
+                        context, ErrorReporter.TYPE_HANDLER_MISSED_CRASH,
+                        "crash-catcher", "application-exit-info",
+                        mapOf(
+                            "reason" to info.reason.toString(),
+                            "status" to info.status.toString(),
+                            "pssKb" to info.pss.toString(),
+                            "rssKb" to info.rss.toString(),
+                        ),
+                    )
+                }
             }
             ApplicationExitInfo.REASON_ANR -> {
                 val trace = readTraceCapped(info)
                 val extra = mutableMapOf("signal" to "anr")
                 if (trace == null) extra["trace"] = "missing"
-                ErrorReporter.report(context, ErrorReporter.TYPE_PREV_ANR,
-                    "prev-anr", extra)
-                if (trace != null) {
-                    ErrorReporter.log(context, "prev-anr-trace", trace.take(4096))
-                }
+                ErrorReporter.reportWithStack(
+                    context, ErrorReporter.TYPE_PREV_ANR, "prev-anr",
+                    trace?.take(6000), extra,
+                )
             }
             ApplicationExitInfo.REASON_CRASH_NATIVE -> {
                 // Signal in getStatus() (11 = SIGSEGV, 6 = SIGABRT).
@@ -216,11 +225,18 @@ object CrashCatcher {
                     mapOf("pssKb" to info.pss.toString(), "rssKb" to info.rss.toString()))
             }
             else -> {
-                // REASON_USER_REQUESTED, PACKAGE_UPDATED, EXIT_SELF, OTHER…
-                // Count only (local log). A user force-stopping the app is
-                // not a bug; REASON_OTHER is common and usually unactionable.
-                ErrorReporter.log(context, "exit-info",
-                    "reason=${info.reason} ts=${info.timestamp} (counted only)")
+                // Owner order: every technical exit is reported with
+                // generic reason/status/memory only.
+                ErrorReporter.reportTechnical(
+                    context, ErrorReporter.TYPE_PREV_SESSION_EXIT,
+                    "crash-catcher", "application-exit-info",
+                    mapOf(
+                        "reason" to info.reason.toString(),
+                        "status" to info.status.toString(),
+                        "pssKb" to info.pss.toString(),
+                        "rssKb" to info.rss.toString(),
+                    ),
+                )
             }
         }
     }

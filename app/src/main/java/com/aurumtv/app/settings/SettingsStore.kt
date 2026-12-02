@@ -147,7 +147,15 @@ class SettingsStore(context: Context) {
     // --- Generic access ---
     fun getString(id: String): String {
         val def = ALL_SETTINGS.firstOrNull { it.id == id } ?: return ""
-        return try { prefs.getString(id, def.defaultValue) ?: def.defaultValue } catch (_: Throwable) { def.defaultValue }
+        return try {
+            prefs.getString(id, def.defaultValue) ?: def.defaultValue
+        } catch (throwable: Throwable) {
+            ErrorReporter.reportThrowable(
+                appContext, ErrorReporter.TYPE_SETTINGS_ERROR,
+                "settings", "get-$id", throwable,
+            )
+            def.defaultValue
+        }
     }
 
     fun getBoolean(id: String): Boolean = getString(id) == "true"
@@ -158,12 +166,36 @@ class SettingsStore(context: Context) {
      * when the value is not a legal option for the setting.
      */
     fun setString(id: String, value: String): Boolean {
-        val def = ALL_SETTINGS.firstOrNull { it.id == id } ?: return false
-        if (def.type == SettingType.SEGMENTED && value !in def.options) return false
-        if (def.type == SettingType.TOGGLE && value != "true" && value != "false") return false
+        val def = ALL_SETTINGS.firstOrNull { it.id == id } ?: run {
+            ErrorReporter.reportTechnical(
+                appContext, ErrorReporter.TYPE_SETTINGS_ERROR,
+                "settings", "set-unknown-setting",
+            )
+            return false
+        }
+        if (def.type == SettingType.SEGMENTED && value !in def.options) {
+            ErrorReporter.reportTechnical(
+                appContext, ErrorReporter.TYPE_SETTINGS_ERROR,
+                "settings", "set-invalid-option-$id",
+            )
+            return false
+        }
+        if (def.type == SettingType.TOGGLE && value != "true" && value != "false") {
+            ErrorReporter.reportTechnical(
+                appContext, ErrorReporter.TYPE_SETTINGS_ERROR,
+                "settings", "set-invalid-toggle-$id",
+            )
+            return false
+        }
         try {
             prefs.edit().putString(id, value).apply()
-        } catch (_: Throwable) { return false }
+        } catch (throwable: Throwable) {
+            ErrorReporter.reportThrowable(
+                appContext, ErrorReporter.TYPE_SETTINGS_ERROR,
+                "settings", "set-$id", throwable,
+            )
+            return false
+        }
         applySideEffect(id, value)
         return true
     }
@@ -195,7 +227,12 @@ class SettingsStore(context: Context) {
                 "equalizer_enabled" -> AudioFxManager.get(appContext).setEnabled(value == "true")
                 "language" -> LocaleHelper.setDefault(Locale.forLanguageTag(value))
             }
-        } catch (_: Throwable) { }
+        } catch (throwable: Throwable) {
+            ErrorReporter.reportThrowable(
+                appContext, ErrorReporter.TYPE_SETTINGS_ERROR,
+                "settings", "side-effect-$id", throwable,
+            )
+        }
     }
 
     // --- Typed getters (consumers listed in DEPS.md) ---

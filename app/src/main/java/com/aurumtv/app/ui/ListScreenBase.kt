@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.aurumtv.app.R
 import com.aurumtv.app.data.ContentStore
 import com.aurumtv.app.data.M3uParser
+import com.aurumtv.app.report.ErrorReporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,24 +54,103 @@ abstract class ListScreenBase : AurumActivity() {
     protected var sidebar: AurumSidebar? = null
     private var listFocusListener: ViewTreeObserver.OnGlobalFocusChangeListener? = null
 
+    /** Clear callbacks for every list adapter on this screen. */
+    private val highlightClearers = LinkedHashMap<Any, () -> Unit>()
+
+    /**
+     * Register a list adapter in the screen-wide single-highlight
+     * rule: when it claims the highlight, the sidebar and every other
+     * registered list clear theirs (and vice versa).
+     */
+    protected fun registerHighlightOwner(owner: HighlightOwner) {
+        highlightClearers[owner] = { owner.clearHighlight() }
+        owner.onHighlighted = { claimHighlight(owner) }
+    }
+
+    protected fun claimHighlight(owner: Any) {
+        sidebar?.clearHighlight()
+        for ((candidate, clear) in highlightClearers) {
+            if (candidate !== owner) clear()
+        }
+    }
+
+    private fun clearListHighlights() {
+        for (clear in highlightClearers.values) clear()
+    }
+
     /**
      * Run [block] on IO and deliver the result on the main thread.
      * The single funnel for all list loading in this app.
      */
-    protected fun <T> load(block: suspend () -> T, onResult: (T) -> Unit) {
+    protected fun <T> load(
+        area: String = "content",
+        operation: String = "load",
+        block: suspend () -> T,
+        onResult: (T) -> Unit,
+        onError: ((Throwable) -> Unit)? = null,
+    ) {
         lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { block() }.getOrNull() }
-            if (result != null) onResult(result)
+            val result = withContext(Dispatchers.IO) { runCatching { block() } }
+            result.fold(
+                onSuccess = { onResult(it) },
+                onFailure = { throwable ->
+                    if (throwable !is kotlinx.coroutines.CancellationException) {
+                        ErrorReporter.reportThrowable(
+                            this@ListScreenBase,
+                            ErrorReporter.TYPE_CONTENT_LOAD_ERROR,
+                            area, operation, throwable,
+                            mapOf("screen" to javaClass.simpleName),
+                        )
+                        onError?.invoke(throwable)
+                    }
+                },
+            )
         }
     }
 
-    /** Fire-and-forget IO write (favourite toggle, hide, reorder…). */
-    protected fun write(block: suspend () -> Unit) {
-        lifecycleScope.launch(Dispatchers.IO) { runCatching { block() } }
+    /** IO write (favourite toggle, hide, reorder…); failures are reported. */
+    protected fun write(
+        area: String = "content",
+        operation: String = "write",
+        block: suspend () -> Unit,
+    ) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                block()
+            } catch (throwable: Throwable) {
+                if (throwable !is kotlinx.coroutines.CancellationException) {
+                    ErrorReporter.reportThrowable(
+                        this@ListScreenBase,
+                        ErrorReporter.TYPE_DATABASE_ERROR,
+                        area, operation, throwable,
+                        mapOf("screen" to javaClass.simpleName),
+                    )
+                }
+            }
+        }
+    }
+
+    /** Report a detectable UI/navigation/highlight anomaly (generic only). */
+    protected fun reportUiAnomaly(operation: String, extra: Map<String, String> = emptyMap()) {
+        ErrorReporter.reportTechnical(
+            this, ErrorReporter.TYPE_UI_ERROR, "ui", operation,
+            mapOf("screen" to javaClass.simpleName) + extra,
+        )
     }
 
     protected fun setupSidebar(view: AurumSidebar) {
         sidebar = view
+        ErrorReporter.setPhase(
+            when (sidebarScreen) {
+                AurumSidebar.Screen.LIVE -> "live-tv"
+                AurumSidebar.Screen.MOVIES -> "movies"
+                AurumSidebar.Screen.SERIES -> "series"
+                AurumSidebar.Screen.FAVORITES -> "favorites"
+                AurumSidebar.Screen.SETTINGS -> "settings"
+                AurumSidebar.Screen.PROFILE -> "profiles"
+                else -> "idle"
+            },
+        )
         // Expanded initially and on section taps; collapse happens
         // only on entry into package/channel lists (owner rule).
         view.setCollapsed(false)
@@ -79,10 +159,18 @@ abstract class ListScreenBase : AurumActivity() {
             navigateTo(screen)
         }
         view.onItemFocused = { view.setCollapsed(false) }
-        if (sidebarCollapsesInLists) {
-            sidebarScreen?.let { screen -> view.itemView(screen)?.let { focusSoon(it) } }
+        view.onHighlighted = { clearListHighlights() }
+        // Initial single highlight = the current section, visibly gold
+        // even before Android focus lands (touch mode). Claiming a
+        // package/content row clears it; sidebar focus restores it.
+        sidebarScreen?.let { screen ->
+            view.setHighlighted(screen)
+            if (sidebarCollapsesInLists) {
+                view.itemView(screen)?.let { focusSoon(it) }
+            }
         }
         load(
+            area = "sidebar", operation = "load-profile-summary",
             block = {
                 val expiry = UiData.profiles(this).nearestExpiryMs()
                 val count = UiData.content(this).loadProfileCards().size
@@ -159,9 +247,17 @@ abstract class ListScreenBase : AurumActivity() {
             AurumSidebar.Screen.SETTINGS -> SettingsActivity::class.java
             AurumSidebar.Screen.PROFILE -> ProfileActivity::class.java
         }
-        startActivity(Intent(this, target))
-        overridePendingTransition(0, 0)
-        finish()
+        try {
+            startActivity(Intent(this, target))
+            overridePendingTransition(0, 0)
+            finish()
+        } catch (throwable: Throwable) {
+            ErrorReporter.reportThrowable(
+                this, ErrorReporter.TYPE_NAVIGATION_ERROR,
+                "navigation", "open-section", throwable,
+                mapOf("from" to javaClass.simpleName, "to" to target.simpleName),
+            )
+        }
     }
 
     /** Open the player immediately on selection (§43): no pre-loading, no delay. */

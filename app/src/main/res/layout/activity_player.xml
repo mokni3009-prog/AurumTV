@@ -50,6 +50,7 @@
                 android:clickable="true"
                 android:contentDescription="@string/aria_back"
                 android:focusable="true"
+    android:focusableInTouchMode="true"
                 android:padding="11dp"
                 android:src="@drawable/ic_back"
                 android:tint="@color/aurum_gold" />
@@ -116,6 +117,7 @@
                 android:clickable="true"
                 android:contentDescription="@string/aria_rewind"
                 android:focusable="true"
+    android:focusableInTouchMode="true"
                 android:padding="14dp"
                 android:src="@drawable/ic_rewind"
                 android:tint="@color/aurum_gold" />
@@ -130,6 +132,7 @@
                 android:clickable="true"
                 android:contentDescription="@string/aria_play_pause"
                 android:focusable="true"
+    android:focusableInTouchMode="true"
                 android:padding="20dp"
                 android:src="@drawable/ic_pause"
                 android:tint="@color/aurum_on_gold" />
@@ -142,6 +145,7 @@
                 android:clickable="true"
                 android:contentDescription="@string/aria_forward"
                 android:focusable="true"
+    android:focusableInTouchMode="true"
                 android:padding="14dp"
                 android:src="@drawable/ic_forward"
                 android:tint="@color/aurum_gold" />
@@ -236,7 +240,8 @@
                     android:background="@drawable/bg_btn_blue"
                     android:clickable="true"
                     android:contentDescription="@string/blue_key_aria"
-                    android:focusable="true" />
+                    android:focusable="true"
+    android:focusableInTouchMode="true" />
 
                 <View
                     android:id="@+id/pbtnGreen"
@@ -246,7 +251,8 @@
                     android:background="@drawable/bg_btn_green"
                     android:clickable="true"
                     android:contentDescription="@string/green_key_aria"
-                    android:focusable="true" />
+                    android:focusable="true"
+    android:focusableInTouchMode="true" />
 
                 <View
                     android:layout_width="0dp"

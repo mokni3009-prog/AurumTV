@@ -4,6 +4,14 @@
      highlight rule — every focusable element shows gold on focus).
      Next audio track (D33). -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_activated="true">
+        <shape android:shape="oval">
+            <solid android:color="#1F6FD6" />
+            <stroke
+                android:width="3dp"
+                android:color="@color/aurum_gold" />
+        </shape>
+    </item>
     <item android:state_focused="true">
         <shape android:shape="oval">
             <solid android:color="#1F6FD6" />

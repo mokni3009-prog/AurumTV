@@ -2,6 +2,17 @@
 <!-- Player bottom-row button (prototype .pbtn): gold .08 + line border, 10dp.
      Focused: gold gradient + dark text. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_activated="true">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="135"
+                android:startColor="@color/aurum_gold_grad_start"
+                android:centerColor="@color/aurum_gold"
+                android:endColor="@color/aurum_gold2"
+                android:type="linear" />
+            <corners android:radius="@dimen/aurum_radius_small" />
+        </shape>
+    </item>
     <item android:state_focused="true">
         <shape android:shape="rectangle">
             <gradient

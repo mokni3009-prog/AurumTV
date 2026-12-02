@@ -16,6 +16,8 @@ import com.aurumtv.app.R
 import com.aurumtv.app.data.ContentStore
 import com.aurumtv.app.data.M3uParser
 import com.aurumtv.app.data.ProfileManager
+import com.aurumtv.app.report.ErrorReporter
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -63,6 +65,18 @@ class ManagementPanel : DialogFragment() {
     private lateinit var subView: TextView
     private lateinit var recycler: RecyclerView
     private lateinit var adapter: MgmtAdapter
+
+    private val mgmtExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        if (throwable !is kotlinx.coroutines.CancellationException) {
+            context?.let {
+                ErrorReporter.reportThrowable(
+                    it, ErrorReporter.TYPE_MANAGEMENT_ERROR,
+                    "management", "coroutine", throwable,
+                    mapOf("targetKind" to targetKind.name, "kind" to kindName, "mode" to mode.name),
+                )
+            }
+        }
+    }
 
     companion object {
         private const val ARG_TARGET_KIND = "target_kind"
@@ -273,7 +287,7 @@ class ManagementPanel : DialogFragment() {
             okRes = R.string.btn_rename,
             initialText = targetName,
         ) { newName ->
-            lifecycleScope.launch(Dispatchers.IO) {
+            lifecycleScope.launch(Dispatchers.IO + mgmtExceptionHandler) {
                 val db = UiData.db(host)
                 when {
                     targetKind == TargetKind.PACKAGE -> db.catalogDao().renamePackage(packageId, newName)
@@ -293,11 +307,18 @@ class ManagementPanel : DialogFragment() {
             hintRes = R.string.create_hint,
             okRes = R.string.btn_create_pkg,
         ) { name ->
-            lifecycleScope.launch {
+            lifecycleScope.launch(mgmtExceptionHandler) {
                 val result = withContext(Dispatchers.IO) {
                     UiData.profiles(host).addUserPackage(profileId, kindName, name)
                 }
                 result.onSuccess { onChanged?.invoke(); dismiss() }
+                result.onFailure { throwable ->
+                    ErrorReporter.reportThrowable(
+                        host, ErrorReporter.TYPE_MANAGEMENT_ERROR,
+                        "management", "add-user-package", throwable,
+                        mapOf("kind" to kindName),
+                    )
+                }
             }
         }.show(host.supportFragmentManager, "new_pkg")
     }
@@ -309,7 +330,7 @@ class ManagementPanel : DialogFragment() {
             messageRes = R.string.del_msg,
             okRes = R.string.btn_delete,
             onOk = {
-                lifecycleScope.launch(Dispatchers.IO) {
+                lifecycleScope.launch(Dispatchers.IO + mgmtExceptionHandler) {
                     val db = UiData.db(host)
                     val catalog = db.catalogDao()
                     db.withTransaction {
@@ -354,7 +375,7 @@ class ManagementPanel : DialogFragment() {
 
     private fun toggleLock() {
         val host = activity ?: return
-        lifecycleScope.launch(Dispatchers.IO) {
+        lifecycleScope.launch(Dispatchers.IO + mgmtExceptionHandler) {
             UiData.db(host).catalogDao().setPackageLocked(packageId, !isLocked)
             withContext(Dispatchers.Main) { onChanged?.invoke(); dismiss() }
         }
@@ -362,7 +383,7 @@ class ManagementPanel : DialogFragment() {
 
     private fun toggleFavorite() {
         val host = activity ?: return
-        lifecycleScope.launch(Dispatchers.IO) {
+        lifecycleScope.launch(Dispatchers.IO + mgmtExceptionHandler) {
             UiData.content(host).toggleFavorite(
                 profileId,
                 M3uParser.ContentKind.valueOf(kindName),
@@ -379,7 +400,7 @@ class ManagementPanel : DialogFragment() {
     private fun openChecks(kind: String) {
         checkKind = kind
         val host = activity ?: return
-        lifecycleScope.launch {
+        lifecycleScope.launch(mgmtExceptionHandler) {
             val items = withContext(Dispatchers.IO) {
                 val store = UiData.content(host)
                 if (kind == "PACKAGE") {
@@ -435,7 +456,7 @@ class ManagementPanel : DialogFragment() {
             "apply" -> {
                 val host = activity ?: return
                 val selected = checkedIds.toList()
-                lifecycleScope.launch(Dispatchers.IO) {
+                lifecycleScope.launch(Dispatchers.IO + mgmtExceptionHandler) {
                     UiData.profiles(host).hideItems(profileId, checkKind, selected)
                     withContext(Dispatchers.Main) { onChanged?.invoke(); dismiss() }
                 }
@@ -455,7 +476,7 @@ class ManagementPanel : DialogFragment() {
         checkKind = kind
         reorderParentKey = parentKey
         val host = activity ?: return
-        lifecycleScope.launch {
+        lifecycleScope.launch(mgmtExceptionHandler) {
             val data = withContext(Dispatchers.IO) {
                 val store = UiData.content(host)
                 val stored = store.userOrder(profileId, kind, parentKey)
@@ -500,7 +521,7 @@ class ManagementPanel : DialogFragment() {
             val host = activity ?: return
             val ordered = reorderIds.toList()
             val stored = storedFullOrder
-            lifecycleScope.launch(Dispatchers.IO) {
+            lifecycleScope.launch(Dispatchers.IO + mgmtExceptionHandler) {
                 UiData.profiles(host).saveUserOrder(
                     profileId, checkKind, reorderParentKey, ordered, stored,
                 )
@@ -519,7 +540,7 @@ class ManagementPanel : DialogFragment() {
 
     private fun openTargets() {
         val host = activity ?: return
-        lifecycleScope.launch {
+        lifecycleScope.launch(mgmtExceptionHandler) {
             val pkgs = withContext(Dispatchers.IO) {
                 UiData.content(host)
                     .mergedPackages(M3uParser.ContentKind.valueOf(kindName))
@@ -542,7 +563,7 @@ class ManagementPanel : DialogFragment() {
             return
         }
         val host = activity ?: return
-        lifecycleScope.launch(Dispatchers.IO) {
+        lifecycleScope.launch(Dispatchers.IO + mgmtExceptionHandler) {
             UiData.profiles(host).moveChannels(listOf(contentKey), row.id)
             withContext(Dispatchers.Main) { onChanged?.invoke(); dismiss() }
         }

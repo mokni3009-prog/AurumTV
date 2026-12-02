@@ -457,10 +457,12 @@ object SelfTest {
     private fun checkReporterEndpoint(env: Env): Check {
         if (env.offline) return skip("reporter", "network", "offline")
         val endpoint = ErrorReporter.REPORT_ENDPOINT_URL
-        if (endpoint.isBlank()) return skip("reporter", "network", "endpoint not configured")
+        if (!endpoint.endsWith("/report")) {
+            return fail("reporter", "network", "endpoint missing /report route")
+        }
         return try {
             val code = httpGetCode(endpoint, 5000)
-            pass("reporter", "network", "endpoint answered HTTP $code")
+            pass("reporter", "network", "report endpoint answered HTTP $code")
         } catch (t: Throwable) {
             fail("reporter", "network", t.javaClass.simpleName)
         }
@@ -470,6 +472,11 @@ object SelfTest {
         var conn: HttpURLConnection? = null
         return try {
             conn = URL(url).openConnection() as HttpURLConnection
+            conn.setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 " +
+                    "(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36",
+            )
             conn.connectTimeout = timeoutMs
             conn.readTimeout = timeoutMs
             conn.responseCode
@@ -1687,9 +1694,21 @@ object SelfTestRunner {
         } catch (_: Throwable) { }
     }
 
-    /** Report (type `self-test`): counts + failed check ids + duration only. */
+    /**
+     * Report (type `self-test`): the FULL result — every check id,
+     * group, status and technical detail — plus counts and duration.
+     * Details are built only from technical constants/exception class
+     * names and still pass through ErrorReporter's scrubber.
+     */
     private fun reportResult(context: Context, result: SelfTest.Result, durationMs: Long) {
         try {
+            val checks = result.checks.joinToString(";") { check ->
+                val detail = check.detail
+                    .replace(";", ",")
+                    .replace("\n", " ")
+                    .take(120)
+                "${check.id}:${check.group}:${check.status.name}:$detail"
+            }
             ErrorReporter.report(
                 context.applicationContext,
                 ErrorReporter.TYPE_SELF_TEST,
@@ -1698,8 +1717,10 @@ object SelfTestRunner {
                     "passed" to result.passed.toString(),
                     "failed" to result.failed.toString(),
                     "skipped" to result.skipped.toString(),
+                    "total" to result.checks.size.toString(),
                     "failedIds" to result.failedIds.joinToString(","),
-                    "durationMs" to durationMs.toString()
+                    "durationMs" to durationMs.toString(),
+                    "checks" to checks,
                 )
             )
         } catch (_: Throwable) { }

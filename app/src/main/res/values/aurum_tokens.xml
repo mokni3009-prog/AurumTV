@@ -250,6 +250,7 @@
         <item name="android:paddingEnd">@dimen/aurum_btn_gold_pad_h</item>
         <item name="android:textAllCaps">false</item>
         <item name="android:focusable">true</item>
+        <item name="android:focusableInTouchMode">true</item>
         <item name="android:clickable">true</item>
     </style>
 
@@ -266,6 +267,7 @@
         <item name="android:paddingEnd">@dimen/aurum_btn_gold_pad_h</item>
         <item name="android:textAllCaps">false</item>
         <item name="android:focusable">true</item>
+        <item name="android:focusableInTouchMode">true</item>
         <item name="android:clickable">true</item>
     </style>
 
@@ -287,6 +289,7 @@
         <item name="android:paddingEnd">14dp</item>
         <item name="android:textAllCaps">false</item>
         <item name="android:focusable">true</item>
+        <item name="android:focusableInTouchMode">true</item>
         <item name="android:clickable">true</item>
     </style>
 
@@ -300,6 +303,7 @@
         <item name="android:minHeight">54dp</item>
         <item name="android:textAllCaps">false</item>
         <item name="android:focusable">true</item>
+        <item name="android:focusableInTouchMode">true</item>
         <item name="android:clickable">true</item>
     </style>
 
@@ -315,6 +319,7 @@
         <item name="android:paddingEnd">14dp</item>
         <item name="android:textAllCaps">false</item>
         <item name="android:focusable">true</item>
+        <item name="android:focusableInTouchMode">true</item>
         <item name="android:clickable">true</item>
     </style>
 

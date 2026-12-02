@@ -24,9 +24,25 @@ class ProfileAdapter(
     private val onEdit: ((ContentStore.ProfileCard) -> Unit)? = null,
     private val onDelete: ((ContentStore.ProfileCard) -> Unit)? = null,
     private val onFocus: ((ContentStore.ProfileCard, Int) -> Unit)? = null,
-) : RecyclerView.Adapter<ProfileAdapter.Holder>() {
+) : RecyclerView.Adapter<ProfileAdapter.Holder>(), HighlightOwner {
 
     private var items: List<ContentStore.ProfileCard> = emptyList()
+    private val highlight = SingleHighlightState()
+    override var onHighlighted: (() -> Unit)? = null
+
+    fun setHighlighted(profileId: String) {
+        val previous = highlight.claim(profileId)
+        if (previous != null && previous != profileId) {
+            positionOf(previous).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+        }
+        positionOf(profileId).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+        onHighlighted?.invoke()
+    }
+
+    override fun clearHighlight() {
+        val previous = highlight.clear() ?: return
+        positionOf(previous).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+    }
 
     init {
         setHasStableIds(true)
@@ -68,6 +84,11 @@ class ProfileAdapter(
 
         fun bind(card: ContentStore.ProfileCard, position: Int) {
             val profile = card.profile
+            val highlighted = highlight.isHighlighted(profile.id)
+            root.isActivated = highlighted
+            root.isSelected = highlighted
+            itemView.isActivated = highlighted
+            itemView.isSelected = highlighted
             ava.text = profile.name.firstOrNull()?.uppercase() ?: "A"
             name.text = profile.name
             type.setText(
@@ -98,21 +119,43 @@ class ProfileAdapter(
             )
             status.setText(if (active) R.string.prof_active else R.string.prof_inactive)
             btnActivate.setText(if (active) R.string.prof_deactivate else R.string.prof_activate)
-            FocusFx.attach(root)
-            FocusFx.attach(btnActivate)
-            FocusFx.attach(btnEdit)
-            FocusFx.attach(btnDelete)
+            for (button in listOf(btnActivate, btnEdit, btnDelete)) {
+                button.setOnFocusChangeListener { view, focused ->
+                    FocusFx.apply(view, focused)
+                    if (focused) setHighlighted(profile.id)
+                }
+            }
             root.nextFocusRightId = R.id.btnProfActivate
             btnActivate.nextFocusLeftId = R.id.profRoot
             btnEdit.nextFocusLeftId = R.id.profRoot
             btnDelete.nextFocusLeftId = R.id.profRoot
-            root.setOnFocusChangeListener { _, focused ->
-                if (focused) onFocus?.invoke(card, bindingAdapterPosition)
+            root.setOnFocusChangeListener { view, focused ->
+                FocusFx.apply(view, focused)
+                if (focused) {
+                    setHighlighted(profile.id)
+                    onFocus?.invoke(card, bindingAdapterPosition)
+                }
             }
-            root.setOnClickListener { onActivate?.invoke(card) }
-            btnActivate.setOnClickListener { onActivate?.invoke(card) }
-            btnEdit.setOnClickListener { onEdit?.invoke(card) }
-            btnDelete.setOnClickListener { onDelete?.invoke(card) }
+            root.setOnClickListener {
+                setHighlighted(profile.id)
+                root.requestFocus()
+                onActivate?.invoke(card)
+            }
+            btnActivate.setOnClickListener {
+                setHighlighted(profile.id)
+                btnActivate.requestFocus()
+                onActivate?.invoke(card)
+            }
+            btnEdit.setOnClickListener {
+                setHighlighted(profile.id)
+                btnEdit.requestFocus()
+                onEdit?.invoke(card)
+            }
+            btnDelete.setOnClickListener {
+                setHighlighted(profile.id)
+                btnDelete.requestFocus()
+                onDelete?.invoke(card)
+            }
         }
     }
 }

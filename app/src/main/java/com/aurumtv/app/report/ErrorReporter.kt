@@ -3,8 +3,6 @@ package com.aurumtv.app.report
 import android.app.ActivityManager
 import android.content.Context
 import android.content.SharedPreferences
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
@@ -37,15 +35,11 @@ import java.util.concurrent.atomic.AtomicBoolean
  * across network I/O. All network runs on one single-thread background
  * dispatcher. Flush triggers: at launch, on background (ON_STOP, via
  * [CrashCatcher.registerBackgroundFlush]) and after every [report].
- * Crash/ANR/native reports send on any connection; `self-test` and
- * engine reports wait for unmetered (Wi-Fi).
- *
- * OPEN ISSUE — endpoint: reports go to the shared crash-reporter worker
- * (the same endpoint Zeno TV uses) with `"app": "aurum-tv"` in the
- * payload. The worker URL is deployment configuration owned by the
- * coordinator; [REPORT_ENDPOINT_URL] is empty until it is filled in.
- * While empty, reports are queued locally and the flush is skipped —
- * nothing is ever sent anywhere else, and the app never crashes over it.
+ * Every technical report sends on any connection. The previous
+ * unmetered-only gate could strand self-test/import/UI reports
+ * indefinitely; payloads are small and scrubbed, so delivery wins.
+ * Reports go to the shared crash-reporter worker's `/report` route
+ * with `"app": "aurum-tv"` in the payload.
  */
 object ErrorReporter {
 
@@ -59,11 +53,12 @@ object ErrorReporter {
     const val MAX_QUEUED_REPORTS = 100
 
     /**
-     * Crash-reporter worker endpoint (shared with Zeno TV).
-     * TODO(coordinator): fill in the real worker URL. Empty = send disabled,
-     * queue-only. NEVER point this at a third-party cloud (rule 12-d).
+     * Crash-reporter worker endpoint (shared with Zeno TV). This must
+     * include `/report`: POSTing to the worker root does not store a
+     * report (the 2026-12-02 no-reports defect).
      */
-    var REPORT_ENDPOINT_URL: String = "https://zeno-crash-reporter.streammaster.workers.dev"
+    var REPORT_ENDPOINT_URL: String =
+        "https://zeno-crash-reporter.streammaster.workers.dev/report"
 
     /** Report types. */
     const val TYPE_CRASH = "crash"
@@ -85,6 +80,23 @@ object ErrorReporter {
     const val TYPE_UI_BUTTON = "ui-button"
     const val TYPE_UPDATE = "update"
     const val TYPE_HANDLER_MISSED_CRASH = "handler-missed-crash"
+    const val TYPE_PREV_SESSION_EXIT = "prev-session-exit"
+    const val TYPE_IMPORT_ERROR = "import-error"
+    const val TYPE_CONTENT_EMPTY = "content-empty"
+    const val TYPE_CONTENT_LOAD_ERROR = "content-load-error"
+    const val TYPE_UI_ERROR = "ui-error"
+    const val TYPE_NAVIGATION_ERROR = "navigation-error"
+    const val TYPE_NETWORK_ERROR = "network-error"
+    const val TYPE_PLAYBACK_ERROR = "playback-error"
+    const val TYPE_SETTINGS_ERROR = "settings-error"
+    const val TYPE_PROFILE_ERROR = "profile-error"
+    const val TYPE_SEARCH_ERROR = "search-error"
+    const val TYPE_FAVORITES_ERROR = "favorites-error"
+    const val TYPE_MANAGEMENT_ERROR = "management-error"
+    const val TYPE_DATABASE_ERROR = "database-error"
+    const val TYPE_UPDATE_ERROR = "update-error"
+    const val TYPE_INSTALL_ERROR = "install-error"
+    const val TYPE_BOOTSTRAP_ERROR = "bootstrap-error"
 
     /** The 16 allow-listed phases (`local-database` §9). `setPhase` rejects anything else. */
     val PHASES = setOf(
@@ -94,11 +106,14 @@ object ErrorReporter {
     )
 
     @Volatile private var currentPhase: String = "startup"
+    @Volatile private var appContextRef: Context? = null
     @Volatile private var reportingEnabled: Boolean = true
 
     private val handlerInstalled = AtomicBoolean(false)
     private val crashing = AtomicBoolean(false)
     private val flushRunning = AtomicBoolean(false)
+    private val flushAgain = AtomicBoolean(false)
+    private val recentReports = HashMap<String, Long>()
     private val queueLock = Any()
     private val sender = Executors.newSingleThreadExecutor { r ->
         Thread(r, "aurum-report-sender").apply { isDaemon = true }
@@ -133,6 +148,7 @@ object ErrorReporter {
     // Path 1 — uncaught Java exceptions. Install FIRST, once.
     // ------------------------------------------------------------------
     fun installCrashHandler(context: Context) {
+        appContextRef = context.applicationContext
         if (!handlerInstalled.compareAndSet(false, true)) return
         val appContext = context.applicationContext
         val previous = Thread.getDefaultUncaughtExceptionHandler()
@@ -154,8 +170,8 @@ object ErrorReporter {
                     if (isReportingEnabled(appContext)) {
                         val payload = buildPayload(
                             TYPE_CRASH,
-                            t.message ?: t.javaClass.simpleName,
-                            t.stackTraceToString(),
+                            t.javaClass.simpleName,
+                            safeStackTrace(t),
                             context = appContext
                         )
                         if (payload != null) enqueue(appContext, payload)
@@ -190,23 +206,40 @@ object ErrorReporter {
         context: Context? = null
     ): String? {
         return try {
+            // Scrub field-by-field BEFORE JSON assembly. Scrubbing a
+            // whole JSON document and truncating it could produce
+            // invalid JSON that the worker silently rejects.
+            fun clean(value: String?, max: Int): String? {
+                if (value == null) return null
+                return CrashScrubber.scrub(value.take(max))
+            }
+            val safeType = clean(type, 64)?.takeIf { it.matches(Regex("[a-z0-9-]+")) }
+                ?: return null
+            val safeMessage = clean(message, 512)
+            if (message != null && safeMessage == null) return null
+            val safeStack = clean(stack, 6000)
+            if (stack != null && safeStack == null) return null
             val json = JSONObject()
             json.put("app", "aurum-tv")
-            json.put("type", type)
+            json.put("package", "com.aurumtv.app")
+            json.put("type", safeType)
             json.put("version", BuildConfigVersion.name(context))
             json.put("version_code", BuildConfigVersion.code(context))
             json.put("android", Build.VERSION.SDK_INT)
-            json.put("model", Build.MODEL ?: "unknown")
+            json.put("model", clean(Build.MODEL ?: "unknown", 80) ?: "unknown")
             json.put("phase", currentPhase)
             json.put("timestamp", System.currentTimeMillis())
-            if (message != null) json.put("message", message)
-            if (stack != null) json.put("stack", stack)
+            if (safeMessage != null) json.put("message", safeMessage)
+            if (safeStack != null) json.put("stack", safeStack)
             val extraJson = JSONObject()
-            for ((k, v) in extra) extraJson.put(k, v)
+            for ((k, v) in extra.entries.take(40)) {
+                if (!k.matches(Regex("[A-Za-z][A-Za-z0-9_]{0,40}"))) continue
+                val safeValue = clean(v, if (k == "checks") 6000 else 512) ?: return null
+                extraJson.put(k, safeValue)
+            }
             json.put("extra", extraJson)
             json.put("memory", memorySnapshot(context))
-            // Scrub first, then re-scan: anything surviving drops the report.
-            CrashScrubber.scrubReport(json.toString())
+            json.toString()
         } catch (_: Throwable) {
             null
         }
@@ -265,6 +298,17 @@ object ErrorReporter {
         }
     }
 
+    fun queuedHasType(context: Context, type: String): Boolean {
+        synchronized(queueLock) {
+            return try {
+                val file = File(context.applicationContext.filesDir, QUEUE_FILE)
+                file.exists() && file.readLines().any { line ->
+                    try { JSONObject(line).optString("type") == type } catch (_: Throwable) { false }
+                }
+            } catch (_: Throwable) { false }
+        }
+    }
+
     /** Public report entry point (non-crash path). Enqueues, then flushes. */
     fun report(context: Context, type: String, message: String?, extra: Map<String, String> = emptyMap()) {
         val appContext = context.applicationContext
@@ -277,9 +321,107 @@ object ErrorReporter {
                 LocalLog.write(appContext, "report-dropped", "scrub refused type=$type")
                 return
             }
+            if (isDuplicate(type, message, extra)) return
             enqueue(appContext, payload)
             flushPendingReports(appContext)
         } catch (_: Throwable) { }
+    }
+
+    /** Report with a scrubbed stack (ANR/native/UI diagnostics). */
+    fun reportWithStack(
+        context: Context,
+        type: String,
+        message: String?,
+        stack: String?,
+        extra: Map<String, String> = emptyMap(),
+    ) {
+        val appContext = context.applicationContext
+        try {
+            if (!isReportingEnabled(appContext)) return
+            val payload = buildPayload(type, message, stack, extra, appContext) ?: return
+            if (isDuplicate(type, message, extra)) return
+            enqueue(appContext, payload)
+            flushPendingReports(appContext)
+        } catch (_: Throwable) { }
+    }
+
+    /**
+     * Generic technical failure funnel. Only the exception class and
+     * stack frames leave the device — never [Throwable.message], which
+     * can embed a URL, title, file name or account detail.
+     */
+    fun reportThrowable(
+        context: Context,
+        type: String,
+        area: String,
+        operation: String,
+        throwable: Throwable,
+        extra: Map<String, String> = emptyMap(),
+    ) {
+        val merged = LinkedHashMap<String, String>()
+        merged["area"] = area
+        merged["operation"] = operation
+        merged["exception"] = throwable.javaClass.simpleName
+        merged.putAll(extra)
+        reportWithStack(
+            context, type, "$area:$operation:${throwable.javaClass.simpleName}",
+            safeStackTrace(throwable), merged,
+        )
+    }
+
+    /** Context-free variant for data-layer code (registered at bootstrap). */
+    fun reportThrowable(
+        type: String,
+        area: String,
+        operation: String,
+        throwable: Throwable,
+        extra: Map<String, String> = emptyMap(),
+    ) {
+        appContextRef?.let { reportThrowable(it, type, area, operation, throwable, extra) }
+    }
+
+    fun reportTechnical(
+        type: String,
+        area: String,
+        operation: String,
+        extra: Map<String, String> = emptyMap(),
+    ) {
+        appContextRef?.let { reportTechnical(it, type, area, operation, extra) }
+    }
+
+    /** Generic status/count failure (no throwable available). */
+    fun reportTechnical(
+        context: Context,
+        type: String,
+        area: String,
+        operation: String,
+        extra: Map<String, String> = emptyMap(),
+    ) {
+        val merged = LinkedHashMap<String, String>()
+        merged["area"] = area
+        merged["operation"] = operation
+        merged.putAll(extra)
+        report(context, type, "$area:$operation", merged)
+    }
+
+    /** Stack frames only: class/method/file/line, no exception message. */
+    fun safeStackTrace(throwable: Throwable): String {
+        val out = StringBuilder()
+        var current: Throwable? = throwable
+        var depth = 0
+        while (current != null && depth < 4) {
+            if (depth > 0) out.append("Caused by: ")
+            out.append(current.javaClass.name).append('\n')
+            for (frame in current.stackTrace.take(40)) {
+                out.append("    at ").append(frame.className).append('.')
+                    .append(frame.methodName).append('(')
+                    .append(frame.fileName ?: "Unknown").append(':')
+                    .append(frame.lineNumber).append(")\n")
+            }
+            current = current.cause
+            depth++
+        }
+        return out.toString().take(6000)
     }
 
     /** Local-only log line (never leaves the device). */
@@ -289,23 +431,56 @@ object ErrorReporter {
         } catch (_: Throwable) { }
     }
 
+    /**
+     * Short-window duplicate suppression: the same technical event is
+     * represented once, while a repeating fault cannot flood the
+     * 100-report queue and evict crashes. Distinct operations, counts
+     * or statuses have distinct fingerprints and are all reported.
+     */
+    private fun isDuplicate(type: String, message: String?, extra: Map<String, String>): Boolean {
+        if (type == TYPE_CRASH || type == TYPE_SELF_TEST) return false
+        val fingerprint = type + "|" + (message ?: "") + "|" +
+            extra.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }
+        val now = SystemClock.elapsedRealtime()
+        synchronized(recentReports) {
+            val previous = recentReports[fingerprint]
+            if (previous != null && now - previous < 30_000L) return true
+            recentReports[fingerprint] = now
+            if (recentReports.size > 200) {
+                recentReports.entries.removeAll { now - it.value >= 30_000L }
+            }
+        }
+        return false
+    }
+
     // ------------------------------------------------------------------
     // Flush — launch + background (ON_STOP) + after each report.
     // Up to 3 passes; a pass that sends nothing stops the flush.
     // ------------------------------------------------------------------
     fun flushPendingReports(context: Context) {
         val appContext = context.applicationContext
-        if (REPORT_ENDPOINT_URL.isBlank()) return // endpoint not configured yet
-        if (!flushRunning.compareAndSet(false, true)) return // a second flush is skipped
+        if (REPORT_ENDPOINT_URL.isBlank()) return
+        if (!flushRunning.compareAndSet(false, true)) {
+            // A report enqueued during a flush must not wait for the
+            // next launch: ask the running flush for another pass.
+            flushAgain.set(true)
+            return
+        }
         sender.execute {
             try {
-                for (pass in 0 until 3) {
-                    val sent = flushOnePass(appContext)
-                    if (!sent) break // a pass that sends nothing stops the flush
-                    if (queuedCount(appContext) == 0) break
-                }
+                do {
+                    flushAgain.set(false)
+                    for (pass in 0 until 3) {
+                        val sent = flushOnePass(appContext)
+                        if (!sent) break
+                        if (queuedCount(appContext) == 0) break
+                    }
+                } while (flushAgain.get() && queuedCount(appContext) > 0)
             } catch (_: Throwable) { } finally {
                 flushRunning.set(false)
+                if (flushAgain.getAndSet(false) && queuedCount(appContext) > 0) {
+                    flushPendingReports(appContext)
+                }
             }
         }
     }
@@ -319,18 +494,11 @@ object ErrorReporter {
             lines = try { file.readLines() } catch (_: Throwable) { return false }
         }
         if (lines.isEmpty()) return false
-        val unmetered = isUnmetered(context)
         var sentAny = false
         val remaining = mutableListOf<String>()
         for (line in lines) {
-            val type = try { JSONObject(line).optString("type", "") } catch (_: Throwable) { "" }
-            // Crash/ANR/native send on any connection; self-test and engine
-            // reports wait for unmetered (Wi-Fi).
-            val urgent = type in setOf(TYPE_CRASH, TYPE_ANR, TYPE_PREV_ANR, TYPE_PREV_NATIVE_CRASH, TYPE_PREV_KILLED_MEMORY)
-            if (!urgent && !unmetered) {
-                remaining.add(line)
-                continue
-            }
+            // Owner order: EVERY technical report is sent. No metered
+            // gate — it stranded self-test/import/UI reports.
             if (sendOne(line)) {
                 sentAny = true
             } else {
@@ -361,12 +529,27 @@ object ErrorReporter {
         return try {
             conn = URL(REPORT_ENDPOINT_URL).openConnection() as HttpURLConnection
             conn.requestMethod = "POST"
-            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            conn.setRequestProperty("Accept", "application/json")
+            // Cloudflare bot filtering rejects some default Android
+            // user agents (error 1010); use a real browser UA.
+            conn.setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 " +
+                    "(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36",
+            )
             conn.connectTimeout = 10_000
             conn.readTimeout = 10_000
             conn.doOutput = true
-            conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-            conn.responseCode in 200..299
+            val bytes = payload.toByteArray(Charsets.UTF_8)
+            conn.setFixedLengthStreamingMode(bytes.size)
+            conn.outputStream.use { it.write(bytes) }
+            val code = conn.responseCode
+            try {
+                (if (code in 200..299) conn.inputStream else conn.errorStream)
+                    ?.use { it.readBytes() }
+            } catch (_: Throwable) { }
+            code in 200..299
         } catch (_: Throwable) {
             false
         } finally {
@@ -374,14 +557,6 @@ object ErrorReporter {
         }
     }
 
-    private fun isUnmetered(context: Context): Boolean {
-        return try {
-            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-                ?: return true
-            val caps = cm.getNetworkCapabilities(cm.activeNetwork)
-            caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
-        } catch (_: Throwable) { true }
-    }
 
     // ------------------------------------------------------------------
     // Engine / coordinator / UI reports — wiring, not re-implementation.

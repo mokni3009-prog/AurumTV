@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Splash skip button (prototype .splash-skip): gold border, pill. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_activated="true">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="135"
+                android:startColor="@color/aurum_gold_grad_start"
+                android:centerColor="@color/aurum_gold"
+                android:endColor="@color/aurum_gold2"
+                android:type="linear" />
+            <corners android:radius="@dimen/aurum_radius_pill" />
+        </shape>
+    </item>
     <item android:state_focused="true">
         <shape android:shape="rectangle">
             <gradient

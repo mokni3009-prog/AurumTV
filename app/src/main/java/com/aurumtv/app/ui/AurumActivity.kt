@@ -13,6 +13,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import com.aurumtv.app.R
+import com.aurumtv.app.report.ErrorReporter
 import com.aurumtv.app.settings.LocaleHelper
 import java.lang.ref.WeakReference
 
@@ -59,6 +60,22 @@ abstract class AurumActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         applyFullScreen()
+        ErrorReporter.setPhase(
+            when (javaClass.simpleName) {
+                "SplashActivity" -> "splash"
+                "AddListActivity" -> "add-list"
+                "LiveTvActivity" -> "live-tv"
+                "MoviesActivity" -> "movies"
+                "SeriesActivity" -> "series"
+                "FavoritesActivity" -> "favorites"
+                "DetailActivity" -> "detail"
+                "PlayerActivity" -> "playing"
+                "SettingsActivity", "EqualizerActivity" -> "settings"
+                "ProfileActivity" -> "profiles"
+                else -> "idle"
+            },
+        )
+        ErrorReporter.markSessionStart(this, javaClass.simpleName)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -151,7 +168,11 @@ abstract class AurumActivity : AppCompatActivity() {
             titleRes = R.string.quit_title,
             messageRes = R.string.quit_msg,
             okRes = R.string.btn_quit,
-            onOk = { finishAffinity() },
+            onOk = {
+                ErrorReporter.markCleanExit(this)
+                ErrorReporter.flushPendingReports(this)
+                finishAffinity()
+            },
         ).show(supportFragmentManager, "exit")
     }
 
@@ -160,7 +181,15 @@ abstract class AurumActivity : AppCompatActivity() {
     }
 
     protected fun startScreen(intent: Intent, finishCurrent: Boolean = false) {
-        startActivity(intent)
-        if (finishCurrent) finish()
+        try {
+            startActivity(intent)
+            if (finishCurrent) finish()
+        } catch (throwable: Throwable) {
+            ErrorReporter.reportThrowable(
+                this, ErrorReporter.TYPE_NAVIGATION_ERROR,
+                "navigation", "start-screen", throwable,
+                mapOf("from" to javaClass.simpleName),
+            )
+        }
     }
 }

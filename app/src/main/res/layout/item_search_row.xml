@@ -8,6 +8,7 @@
     android:background="@drawable/bg_list_item"
     android:clickable="true"
     android:focusable="true"
+    android:focusableInTouchMode="true"
     android:gravity="center_vertical"
     android:minHeight="48dp"
     android:orientation="horizontal"
@@ -50,7 +51,7 @@
             android:ellipsize="end"
             android:fontFamily="@font/font_body"
             android:maxLines="1"
-            android:textColor="@color/aurum_ink_faint"
+            android:textColor="@color/text_sub_item"
             android:textSize="12.5sp" />
 
         <ProgressBar
@@ -66,11 +67,12 @@
 
     <TextView
         android:id="@+id/srPct"
+        android:duplicateParentState="true"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
         android:fontFamily="@font/font_body"
-        android:textColor="@color/aurum_gold2"
+        android:textColor="@color/setting_row_value"
         android:textSize="12.5sp"
         android:textStyle="bold"
         android:visibility="gone" />

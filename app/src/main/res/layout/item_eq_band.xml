@@ -27,6 +27,7 @@
         android:layout_weight="1"
         android:clickable="true"
         android:focusable="true"
+    android:focusableInTouchMode="true"
         android:minHeight="96dp" />
 
     <TextView

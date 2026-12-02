@@ -3,6 +3,7 @@
      control — gold gradient (shared bg_seg_focused, one highlight only,
      decision 15). Pressed is the panel token; default is transparent. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_activated="true" android:drawable="@drawable/bg_seg_focused" />
     <item android:state_focused="true" android:drawable="@drawable/bg_seg_focused" />
     <item android:state_pressed="true" android:drawable="@color/aurum_panel" />
     <item android:drawable="@android:color/transparent" />

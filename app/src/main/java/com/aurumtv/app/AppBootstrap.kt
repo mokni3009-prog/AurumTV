@@ -48,50 +48,40 @@ object AppBootstrap {
 
     private const val UPDATE_CHECK_DELAY_MS = 1500L
 
+    private fun step(context: android.content.Context, name: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (throwable: Throwable) {
+            ErrorReporter.reportThrowable(
+                context, ErrorReporter.TYPE_BOOTSTRAP_ERROR,
+                "bootstrap", name, throwable,
+            )
+        }
+    }
+
     fun init(app: Application) {
         val context = app.applicationContext
-        try {
-            ErrorReporter.installCrashHandler(context)
-        } catch (_: Throwable) { }
-        try {
-            // Reporting ON by default; Settings #26 is the opt-out.
+        step(context, "install-crash-handler") { ErrorReporter.installCrashHandler(context) }
+        step(context, "reporting-setting") {
             val store = SettingsStore(context)
             ErrorReporter.setReportingEnabled(context, store.errorReportsEnabled)
-        } catch (_: Throwable) { }
-        try {
-            CrashCatcher.startAnrWatchdog(context)
-        } catch (_: Throwable) { }
-        try {
-            CrashCatcher.checkPreviousExits(context)
-        } catch (_: Throwable) { }
-        try {
-            CrashCatcher.reportPreviousSessionIfNeeded(context)
-        } catch (_: Throwable) { }
-        try {
-            ErrorReporter.flushPendingReports(context)
-        } catch (_: Throwable) { }
-        try {
-            CrashCatcher.registerBackgroundFlush(app)
-        } catch (_: Throwable) { }
-        try {
-            SelfTestRunner.runAsync(context)
-        } catch (_: Throwable) { }
-        try {
-            SleepTimer.rearmAfterRestart(context)
-        } catch (_: Throwable) { }
-        try {
+        }
+        step(context, "anr-watchdog") { CrashCatcher.startAnrWatchdog(context) }
+        step(context, "previous-exits") { CrashCatcher.checkPreviousExits(context) }
+        step(context, "previous-session") { CrashCatcher.reportPreviousSessionIfNeeded(context) }
+        step(context, "flush-reports") { ErrorReporter.flushPendingReports(context) }
+        step(context, "background-flush") { CrashCatcher.registerBackgroundFlush(app) }
+        step(context, "self-test") { SelfTestRunner.runAsync(context) }
+        step(context, "sleep-timer") { SleepTimer.rearmAfterRestart(context) }
+        step(context, "update-check") {
             if (SettingsStore(context).checkUpdatesAtStartup) {
                 Handler(Looper.getMainLooper()).postDelayed(
                     { UpdateChecker.checkOnLaunch(context) },
                     UPDATE_CHECK_DELAY_MS
                 )
             }
-        } catch (_: Throwable) { }
-        try {
-            KidsLock.onAppStart()
-        } catch (_: Throwable) { }
-        try {
-            ErrorReporter.markSessionStart(context, "startup")
-        } catch (_: Throwable) { }
+        }
+        step(context, "kids-lock") { KidsLock.onAppStart() }
+        step(context, "session-marker") { ErrorReporter.markSessionStart(context, "startup") }
     }
 }

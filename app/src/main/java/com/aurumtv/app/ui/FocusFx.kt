@@ -16,15 +16,22 @@ object FocusFx {
     private const val ELEVATION_FOCUSED_DP = 8f
 
     fun attach(view: View, scale: Float = SCALE_FOCUSED) {
+        view.setOnFocusChangeListener { v, focused -> apply(v, focused, scale) }
+    }
+
+    /**
+     * For rows that need their own focus listener: Android views have a
+     * single listener slot, so adapters call this from theirs instead
+     * of [attach] (which their listener would silently replace).
+     */
+    fun apply(view: View, focused: Boolean, scale: Float = SCALE_FOCUSED) {
         val density = view.resources.displayMetrics.density
-        view.setOnFocusChangeListener { v, focused ->
-            v.animate()
-                .scaleX(if (focused) scale else SCALE_NORMAL)
-                .scaleY(if (focused) scale else SCALE_NORMAL)
-                .setDuration(UiConstants.FOCUS_ANIM_MS)
-                .setInterpolator(AccelerateDecelerateInterpolator())
-                .start()
-            v.elevation = if (focused) ELEVATION_FOCUSED_DP * density else 0f
-        }
+        view.animate()
+            .scaleX(if (focused) scale else SCALE_NORMAL)
+            .scaleY(if (focused) scale else SCALE_NORMAL)
+            .setDuration(UiConstants.FOCUS_ANIM_MS)
+            .setInterpolator(AccelerateDecelerateInterpolator())
+            .start()
+        view.elevation = if (focused) ELEVATION_FOCUSED_DP * density else 0f
     }
 }

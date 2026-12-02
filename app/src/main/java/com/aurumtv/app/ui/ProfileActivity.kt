@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.aurumtv.app.R
 import com.aurumtv.app.data.ContentStore
 import com.aurumtv.app.data.SourceImport
+import com.aurumtv.app.report.ErrorReporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -58,6 +59,7 @@ class ProfileActivity : ListScreenBase() {
         rvProfiles.setHasFixedSize(true)
         findViewById<TextView>(R.id.profHead).setText(R.string.prof_head)
         btnAddProfile.setOnClickListener { addProfile() }
+        registerHighlightOwner(adapter)
         loadCards()
     }
 
@@ -68,6 +70,7 @@ class ProfileActivity : ListScreenBase() {
 
     private fun loadCards() {
         load(
+            area = "profiles", operation = "load-profile-cards",
             block = {
                 UiData.content(this).loadProfileCards()
             },
@@ -83,14 +86,28 @@ class ProfileActivity : ListScreenBase() {
             } else {
                 focusSoon(btnAddProfile)
             }
-        },
+            },
+            onError = {
+                profEmpty.visibility = View.VISIBLE
+                toast(R.string.loading_error)
+            },
         )
     }
 
     private fun addProfile() {
         lifecycleScope.launch {
-            val count = withContext(Dispatchers.IO) {
-                UiData.content(this@ProfileActivity).loadProfileCards().size
+            val count = try {
+                withContext(Dispatchers.IO) {
+                    UiData.content(this@ProfileActivity).loadProfileCards().size
+                }
+            } catch (throwable: Throwable) {
+                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                ErrorReporter.reportThrowable(
+                    this@ProfileActivity, ErrorReporter.TYPE_PROFILE_ERROR,
+                    "profiles", "count-before-add", throwable,
+                )
+                toast(R.string.loading_error)
+                return@launch
             }
             if (count >= UiConstants.MAX_PROFILES) {
                 toast(R.string.prof_limit)
@@ -105,22 +122,40 @@ class ProfileActivity : ListScreenBase() {
     /** Import runs on IO with no blocking UI; success reloads the cards. */
     private fun runImport(profileId: String) {
         lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                UiData.importer(this@ProfileActivity).import(profileId)
-            }
-            when (result) {
-                is SourceImport.ImportResult.Done -> loadCards()
-                is SourceImport.ImportResult.Failed -> toast(R.string.list_load_error)
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    UiData.importer(this@ProfileActivity).import(profileId)
+                }
+                when (result) {
+                    is SourceImport.ImportResult.Done -> loadCards()
+                    is SourceImport.ImportResult.Failed -> toast(R.string.list_load_error)
+                }
+            } catch (throwable: Throwable) {
+                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                ErrorReporter.reportThrowable(
+                    this@ProfileActivity, ErrorReporter.TYPE_PROFILE_ERROR,
+                    "profiles", "run-import", throwable,
+                )
+                toast(R.string.list_load_error)
             }
         }
     }
 
     private fun setEnabled(card: ContentStore.ProfileCard, enabled: Boolean) {
         lifecycleScope.launch(Dispatchers.IO) {
-            UiData.profiles(this@ProfileActivity).setEnabled(card.profile.id, enabled)
-            withContext(Dispatchers.Main) {
-                toast(if (enabled) R.string.prof_active else R.string.prof_inactive)
-                loadCards()
+            try {
+                UiData.profiles(this@ProfileActivity).setEnabled(card.profile.id, enabled)
+                withContext(Dispatchers.Main) {
+                    toast(if (enabled) R.string.prof_active else R.string.prof_inactive)
+                    loadCards()
+                }
+            } catch (throwable: Throwable) {
+                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                ErrorReporter.reportThrowable(
+                    this@ProfileActivity, ErrorReporter.TYPE_PROFILE_ERROR,
+                    "profiles", if (enabled) "enable" else "disable", throwable,
+                )
+                withContext(Dispatchers.Main) { toast(R.string.loading_error) }
             }
         }
     }
@@ -141,8 +176,17 @@ class ProfileActivity : ListScreenBase() {
             okRes = R.string.btn_delete,
             onOk = {
                 lifecycleScope.launch(Dispatchers.IO) {
-                    UiData.profiles(this@ProfileActivity).delete(card.profile.id)
-                    withContext(Dispatchers.Main) { loadCards() }
+                    try {
+                        UiData.profiles(this@ProfileActivity).delete(card.profile.id)
+                        withContext(Dispatchers.Main) { loadCards() }
+                    } catch (throwable: Throwable) {
+                        if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                        ErrorReporter.reportThrowable(
+                            this@ProfileActivity, ErrorReporter.TYPE_PROFILE_ERROR,
+                            "profiles", "delete", throwable,
+                        )
+                        withContext(Dispatchers.Main) { toast(R.string.loading_error) }
+                    }
                 }
             },
         ).show(supportFragmentManager, "del_profile")

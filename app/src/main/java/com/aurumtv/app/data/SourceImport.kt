@@ -33,6 +33,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.aurumtv.app.report.ErrorReporter
 import okhttp3.Call
 import okhttp3.Dns
 import okhttp3.OkHttpClient
@@ -206,8 +207,16 @@ class SourceImport(
         onProgress: (ImportProgress) -> Unit = {},
     ): ImportResult = withContext(Dispatchers.IO) {
         val profileDao = db.profileDao()
+        ErrorReporter.setPhase("importing")
         val profile = profileDao.byId(profileId)
-            ?: return@withContext ImportResult.Failed("Profil introuvable: veuillez créer la liste à nouveau")
+        if (profile == null) {
+            ErrorReporter.reportTechnical(
+                context, ErrorReporter.TYPE_IMPORT_ERROR,
+                "import", "profile-missing",
+                mapOf("stage" to "CONNECTING"),
+            )
+            return@withContext ImportResult.Failed("Profil introuvable: veuillez créer la liste à nouveau")
+        }
         if (!profile.enabled) profileDao.setEnabled(profileId, true)
 
         db.importStateDao().put(
@@ -270,6 +279,22 @@ class SourceImport(
             }
             when (result) {
                 is ImportResult.Done -> {
+                    if (result.malformed > 0 || !result.exactMatch) {
+                        ErrorReporter.reportTechnical(
+                            context, ErrorReporter.TYPE_IMPORT_ERROR,
+                            "import", "completed-with-anomalies",
+                            mapOf(
+                                "stage" to "DONE",
+                                "sourceType" to profile.sourceType.name,
+                                "channels" to result.channels.toString(),
+                                "films" to result.films.toString(),
+                                "series" to result.series.toString(),
+                                "packages" to result.packages.toString(),
+                                "malformed" to result.malformed.toString(),
+                                "exactMatch" to result.exactMatch.toString(),
+                            ),
+                        )
+                    }
                     progressSink(
                         ImportProgress(
                             stage = ImportStage.DONE,
@@ -301,31 +326,103 @@ class SourceImport(
                         ),
                     )
                 }
-                is ImportResult.Failed -> recordFailure(profileId, result.message)
+                is ImportResult.Failed -> {
+                    reportImportFailure(
+                        "VerificationFailed", lastProgress.get(),
+                        sourceType = profile.sourceType.name,
+                    )
+                    recordFailure(profileId, result.message)
+                }
             }
             result
         } catch (e: CancellationException) {
             if (!watchdogFired.get()) throw e
             val last = lastProgress.get()
             val message = stalledMessage(last)
+            reportImportFailure("Stalled", last, sourceType = profile.sourceType.name)
             recordFailure(profileId, message)
             ImportResult.Failed(message)
         } catch (e: ImportError.Stalled) {
+            reportImportFailure("Stalled", lastProgress.get(), sourceType = profile.sourceType.name, throwable = e)
             recordFailure(profileId, e.message ?: "Importation bloquée. Réessayez.")
             ImportResult.Failed(e.message ?: "Importation bloquée. Réessayez.")
         } catch (e: ImportError.ProviderRefusal884) {
             // 884 counts as a circuit-breaker failure for the source.
             profileDao.recordFailure(profileId, System.currentTimeMillis())
+            reportImportFailure(
+                "ProviderRefusal884", lastProgress.get(),
+                httpStatus = 884, sourceType = profile.sourceType.name, throwable = e,
+            )
             recordFailure(profileId, e.message ?: "Refus du fournisseur (884)")
             ImportResult.Failed(e.message ?: "Refus du fournisseur (884)")
         } catch (e: ImportError) {
+            reportImportFailure(
+                e.javaClass.simpleName, lastProgress.get(),
+                httpStatus = (e as? ImportError.HttpError)?.code,
+                sourceType = profile.sourceType.name, throwable = e,
+            )
             recordFailure(profileId, e.message ?: "Échec de l'import")
             ImportResult.Failed(e.message ?: "Échec de l'import")
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
-            // Log only the error TYPE — never the URL, never the payload.
+            // Report only the error TYPE — never the URL, never the payload.
+            reportImportFailure(
+                t.javaClass.simpleName, lastProgress.get(),
+                sourceType = profile.sourceType.name, throwable = t,
+            )
             recordFailure(profileId, "Échec de l'import: veuillez réessayer")
             ImportResult.Failed("Échec de l'import: veuillez réessayer")
+        }
+    }
+
+    /**
+     * Every import failure is reported with stage + generic counts /
+     * status only. No URL, host, profile name, title or group name.
+     */
+    private fun reportImportFailure(
+        errorClass: String,
+        progress: ImportProgress,
+        httpStatus: Int? = null,
+        sourceType: String,
+        throwable: Throwable? = null,
+    ) {
+        val extra = linkedMapOf(
+            "stage" to progress.stage.name,
+            "sourceType" to sourceType,
+            "errorClass" to errorClass,
+            "bytesDownloaded" to progress.bytesDownloaded.toString(),
+            "totalBytesKnown" to (progress.totalBytes != null).toString(),
+            "channels" to progress.channels.toString(),
+            "films" to progress.films.toString(),
+            "series" to progress.series.toString(),
+            "totalChannels" to (progress.totalChannels?.toString() ?: "unknown"),
+            "totalFilms" to (progress.totalFilms?.toString() ?: "unknown"),
+            "totalSeries" to (progress.totalSeries?.toString() ?: "unknown"),
+            "entriesProcessed" to progress.entriesProcessed.toString(),
+            "totalEntries" to (progress.totalEntries?.toString() ?: "unknown"),
+        )
+        if (httpStatus != null) extra["httpStatus"] = httpStatus.toString()
+        if (throwable != null) {
+            ErrorReporter.reportThrowable(
+                context, ErrorReporter.TYPE_IMPORT_ERROR,
+                "import", "import-failed", throwable, extra,
+            )
+        } else {
+            ErrorReporter.reportTechnical(
+                context, ErrorReporter.TYPE_IMPORT_ERROR,
+                "import", "import-failed", extra,
+            )
+        }
+        if (httpStatus != null || errorClass in setOf(
+                "Stalled", "NetworkError", "DnsError", "HttpError",
+                "ProviderRefusal884", "SocketTimeoutException",
+                "ConnectException", "UnknownHostException", "IOException",
+            )
+        ) {
+            ErrorReporter.reportTechnical(
+                context, ErrorReporter.TYPE_NETWORK_ERROR,
+                "import", "network-failed", extra,
+            )
         }
     }
 

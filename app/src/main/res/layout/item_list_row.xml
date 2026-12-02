@@ -10,6 +10,7 @@
     android:background="@drawable/bg_list_item"
     android:clickable="true"
     android:focusable="true"
+    android:focusableInTouchMode="true"
     android:gravity="center_vertical"
     android:minHeight="40dp"
     android:orientation="horizontal"

@@ -2,6 +2,14 @@
 <!-- Player back arrow (prototype .player-back): 46dp circle,
      rgba(12,8,0,.65) + gold border. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_activated="true">
+        <shape android:shape="oval">
+            <solid android:color="@color/aurum_gold_25" />
+            <stroke
+                android:width="2dp"
+                android:color="@color/aurum_gold2" />
+        </shape>
+    </item>
     <item android:state_focused="true">
         <shape android:shape="oval">
             <solid android:color="@color/aurum_gold_25" />

@@ -16,6 +16,8 @@ import androidx.recyclerview.widget.RecyclerView
 import com.aurumtv.app.ui.AurumFullScreen
 import com.aurumtv.app.R
 import com.aurumtv.app.selftest.SelfTestRunner
+import com.aurumtv.app.ui.HighlightOwner
+import com.aurumtv.app.ui.SingleHighlightState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -55,6 +57,10 @@ class SettingsFragment : Fragment() {
 
     private lateinit var store: SettingsStore
     private lateinit var adapter: SettingsAdapter
+
+    /** Exposed so the host can join the screen-wide single-highlight rule. */
+    fun highlightOwner(): HighlightOwner? =
+        if (::adapter.isInitialized) adapter else null
     private var host: SettingsStore.SettingsHost? = null
 
     /** PIN flow state (set: first entry → confirm; change: old → new → confirm). */
@@ -323,7 +329,34 @@ class SettingsFragment : Fragment() {
         private val onActivate: (SettingsStore.SettingDef) -> Unit,
         private val onCycle: (SettingsStore.SettingDef, Boolean) -> Unit,
         private val onSelfTestRerun: () -> Unit
-    ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+    ) : RecyclerView.Adapter<RecyclerView.ViewHolder>(), HighlightOwner {
+        private val highlight = SingleHighlightState()
+        override var onHighlighted: (() -> Unit)? = null
+
+        private fun idOf(item: Item): String? = when (item) {
+            is Item.Row -> item.def.id
+            Item.SelfTest -> "__selftest__"
+            is Item.Section -> null
+        }
+
+        fun setHighlighted(id: String) {
+            val previous = highlight.claim(id)
+            if (previous != null && previous != id) {
+                items.indexOfFirst { idOf(it) == previous }
+                    .takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+            }
+            items.indexOfFirst { idOf(it) == id }
+                .takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+            onHighlighted?.invoke()
+        }
+
+        override fun clearHighlight() {
+            val previous = highlight.clear() ?: return
+            items.indexOfFirst { idOf(it) == previous }
+                .takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+        }
+
+        fun isHighlighted(id: String): Boolean = highlight.isHighlighted(id)
 
         companion object {
             private const val TYPE_SECTION = 0
@@ -380,8 +413,16 @@ class SettingsFragment : Fragment() {
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             when (val item = items[position]) {
                 is Item.Section -> (holder as SectionHolder).bind(item.section)
-                is Item.Row -> (holder as RowHolder).bind(item.def, store, onActivate, onCycle)
-                is Item.SelfTest -> (holder as SelfTestHolder).bind(holder.itemView.context, onSelfTestRerun)
+                is Item.Row -> (holder as RowHolder).bind(
+                    item.def, store, onActivate, onCycle,
+                    highlighted = isHighlighted(item.def.id),
+                    onHighlighted = { setHighlighted(item.def.id) },
+                )
+                is Item.SelfTest -> (holder as SelfTestHolder).bind(
+                    holder.itemView.context, onSelfTestRerun,
+                    highlighted = isHighlighted("__selftest__"),
+                    onHighlighted = { setHighlighted("__selftest__") },
+                )
             }
         }
 
@@ -402,8 +443,15 @@ class SettingsFragment : Fragment() {
                 def: SettingsStore.SettingDef,
                 store: SettingsStore,
                 onActivate: (SettingsStore.SettingDef) -> Unit,
-                onCycle: (SettingsStore.SettingDef, Boolean) -> Unit
+                onCycle: (SettingsStore.SettingDef, Boolean) -> Unit,
+                highlighted: Boolean,
+                onHighlighted: () -> Unit,
             ) {
+                itemView.isActivated = highlighted
+                itemView.isSelected = highlighted
+                itemView.setOnFocusChangeListener { _, focused ->
+                    if (focused) onHighlighted()
+                }
                 val context = itemView.context
                 title.setText(settingTitleRes(def.id))
                 summary.setText(settingSummaryRes(def.id))
@@ -440,7 +488,11 @@ class SettingsFragment : Fragment() {
                         else -> context.getString(R.string.pin_code_set_off)
                     }
                 }
-                itemView.setOnClickListener { onActivate(def) }
+                itemView.setOnClickListener {
+                    onHighlighted()
+                    itemView.requestFocus()
+                    onActivate(def)
+                }
                 itemView.setOnKeyListener { _, keyCode, event ->
                     if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
                     when (keyCode) {
@@ -462,7 +514,17 @@ class SettingsFragment : Fragment() {
             private val status: TextView = view.findViewById(R.id.selftestStatus)
             private val rerun: TextView = view.findViewById(R.id.selftestRerun)
 
-            fun bind(context: Context, onRerun: () -> Unit) {
+            fun bind(
+                context: Context,
+                onRerun: () -> Unit,
+                highlighted: Boolean,
+                onHighlighted: () -> Unit,
+            ) {
+                itemView.isActivated = highlighted
+                itemView.isSelected = highlighted
+                itemView.setOnFocusChangeListener { _, focused ->
+                    if (focused) onHighlighted()
+                }
                 val result = SelfTestRunner.lastResult(context)
                 status.text = if (result == null) {
                     context.getString(R.string.selftest_never_run)
@@ -479,8 +541,16 @@ class SettingsFragment : Fragment() {
                 }
                 itemView.isFocusable = true
                 itemView.isFocusableInTouchMode = true
-                rerun.setOnClickListener { onRerun() }
-                itemView.setOnClickListener { onRerun() }
+                rerun.setOnClickListener {
+                    onHighlighted()
+                    itemView.requestFocus()
+                    onRerun()
+                }
+                itemView.setOnClickListener {
+                    onHighlighted()
+                    itemView.requestFocus()
+                    onRerun()
+                }
             }
         }
     }

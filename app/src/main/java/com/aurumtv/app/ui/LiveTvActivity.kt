@@ -14,6 +14,7 @@ import com.aurumtv.app.data.ChannelEntity
 import com.aurumtv.app.data.ContentStore
 import com.aurumtv.app.data.M3uParser
 import com.aurumtv.app.data.PackageEntity
+import com.aurumtv.app.report.ErrorReporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -70,6 +71,9 @@ class LiveTvActivity : ListScreenBase() {
     private var channelEndReached = false
     private var selectedChannel: ChannelEntity? = null
     private var loadChannelsJob: Job? = null
+    private var packageLoadSeq = 0
+    private var contentLoadSeq = 0
+    private var loadedPackageId: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -107,6 +111,8 @@ class LiveTvActivity : ListScreenBase() {
         findViewById<View>(R.id.searchPill).nextFocusDownId = R.id.rvChannels
         attachPaging(rvChannels) { loadNextChannelPage() }
         bindSidebarCollapseOnListEntry(rvPackages, rvChannels)
+        registerHighlightOwner(pkgAdapter)
+        registerHighlightOwner(chanAdapter)
 
         loadPackages()
     }
@@ -120,8 +126,10 @@ class LiveTvActivity : ListScreenBase() {
     // Packages
     // ------------------------------------------------------------------
 
-    private fun loadPackages() {
+    private fun loadPackages(forceContent: Boolean = false) {
+        val seq = ++packageLoadSeq
         load(
+            area = "live-tv", operation = "load-packages",
             block = {
                 val store = UiData.content(this)
                 val pkgs = store.mergedPackages(M3uParser.ContentKind.CHANNEL)
@@ -131,17 +139,34 @@ class LiveTvActivity : ListScreenBase() {
                 Triple(pkgs, pkgs.associate { it.id to it.locked }, hidden)
             },
             onResult = { (pkgs, locked, hidden) ->
-            packages = pkgs
-            packageLocked = locked
-            hiddenPackageIds = hidden
-            showPackageRows()
-            if (pkgAdapter.itemCount > 0) {
-                restoreFocus("live_pkgs", rvPackages.getChildAt(0) ?: rvPackages) { id ->
-                    val pos = pkgAdapter.positionOf(id)
-                    if (pos >= 0) rvPackages.layoutManager?.findViewByPosition(pos) else null
+                if (seq != packageLoadSeq) return@load
+                packages = pkgs
+                packageLocked = locked
+                hiddenPackageIds = hidden
+                val visibleIds = pkgs
+                    .filter { !hidden.contains(it.id) || showHiddenPackages }
+                    .map { it.id }.toSet()
+                if (selectedPackageId != ContentStore.ALL_PACKAGES_ID &&
+                    selectedPackageId !in visibleIds
+                ) {
+                    selectedPackageId = ContentStore.ALL_PACKAGES_ID
+                    loadedPackageId = null
                 }
-            }
-        },
+                showPackageRows()
+                // Explicit initial load: never depend on focus landing
+                // in the list (owner empty-list defect 2026-12-02).
+                ensureSelectedContent(forceContent)
+                if (pkgAdapter.itemCount > 0) {
+                    restoreFocus("live_pkgs", rvPackages.getChildAt(0) ?: rvPackages) { id ->
+                        val pos = pkgAdapter.positionOf(id)
+                        if (pos >= 0) rvPackages.layoutManager?.findViewByPosition(pos) else null
+                    }
+                }
+            },
+            onError = {
+                (liveEmpty as TextView).setText(R.string.loading_error)
+                liveEmpty.visibility = View.VISIBLE
+            },
         )
     }
 
@@ -160,32 +185,59 @@ class LiveTvActivity : ListScreenBase() {
         pkgAdapter.setItems(rows)
     }
 
-    private fun onPackageFocused(item: ListRowAdapter.RowItem) {
-        FocusMemory.save("live_pkgs", item.stableId)
-        if (item.stableId == selectedPackageId) return
-        selectedPackageId = item.stableId
-        val locked = packageLocked[item.stableId] == true
-        if (locked && !com.aurumtv.app.settings.KidsLock.isSessionUnlocked()) {
-            // Locked package: name + lock only; content stays hidden until the code.
-            channels.clear()
-            chanAdapter.setItems(emptyList())
-            (liveEmpty as TextView).setText(R.string.locked_toast)
-            liveEmpty.visibility = View.VISIBLE
-            selectedChannel = null
-            showPreviewEmpty()
+    private fun ensureSelectedContent(force: Boolean = false) {
+        if (isSelectedLocked()) {
+            showLockedPackage()
             return
         }
-        loadChannelsPage(0)
+        if (force || loadedPackageId != selectedPackageId) {
+            loadChannelsPage(0, force = true)
+        }
+    }
+
+    private fun isSelectedLocked(): Boolean =
+        packageLocked[selectedPackageId] == true &&
+            !com.aurumtv.app.settings.KidsLock.isSessionUnlocked()
+
+    private fun showLockedPackage() {
+        contentLoadSeq++
+        loadChannelsJob?.cancel()
+        channelLoading = false
+        loadedPackageId = null
+        channels.clear()
+        chanAdapter.setItems(emptyList())
+        (liveEmpty as TextView).setText(R.string.locked_toast)
+        liveEmpty.visibility = View.VISIBLE
+        selectedChannel = null
+        showPreviewEmpty()
+    }
+
+    private fun selectPackage(item: ListRowAdapter.RowItem, openLocked: Boolean) {
+        val changed = item.stableId != selectedPackageId
+        selectedPackageId = item.stableId
+        if (isSelectedLocked()) {
+            showLockedPackage()
+            if (openLocked) {
+                ParentalGate.openIfUnlocked(this, true) {
+                    loadedPackageId = null
+                    ensureSelectedContent(force = true)
+                }
+            }
+            return
+        }
+        if (changed || loadedPackageId != selectedPackageId) {
+            loadChannelsPage(0, force = true)
+        }
+    }
+
+    private fun onPackageFocused(item: ListRowAdapter.RowItem) {
+        FocusMemory.save("live_pkgs", item.stableId)
+        selectPackage(item, openLocked = false)
     }
 
     private fun onPackageClicked(item: ListRowAdapter.RowItem) {
-        if (packageLocked[item.stableId] == true &&
-            !com.aurumtv.app.settings.KidsLock.isSessionUnlocked()
-        ) {
-            ParentalGate.openIfUnlocked(this, true) { loadChannelsPage(0) }
-        } else {
-            loadChannelsPage(0)
-        }
+        FocusMemory.save("live_pkgs", item.stableId)
+        selectPackage(item, openLocked = true)
     }
 
     private fun openPackageMgmt(item: ListRowAdapter.RowItem) {
@@ -199,7 +251,7 @@ class LiveTvActivity : ListScreenBase() {
             locked = pkg.locked,
             showHidden = showHiddenPackages,
         )
-        panel.onChanged = { loadPackages() }
+        panel.onChanged = { loadPackages(forceContent = true) }
         panel.onToggleHidden = { show ->
             showHiddenPackages = show
             showPackageRows()
@@ -211,39 +263,85 @@ class LiveTvActivity : ListScreenBase() {
     // Channels (paged — §43: never load a whole package at once)
     // ------------------------------------------------------------------
 
-    private fun loadChannelsPage(page: Int) {
-        if (channelLoading) return
+    private fun loadChannelsPage(page: Int, force: Boolean = false) {
+        if (page > 0 && (channelLoading || channelEndReached)) return
+        if (page == 0 && isSelectedLocked()) {
+            showLockedPackage()
+            return
+        }
+        val seq = ++contentLoadSeq
+        val pkgId = selectedPackageId
         channelLoading = true
         if (page == 0) {
             channels.clear()
             chanAdapter.setItems(emptyList())
             channelEndReached = false
+            channelPage = 0
+            (liveEmpty as TextView).setText(R.string.no_chan)
+            liveEmpty.visibility = View.GONE
         }
-        val pkgId = selectedPackageId
         loadChannelsJob?.cancel()
         loadChannelsJob = lifecycleScope.launch {
-            val batch = withContext(Dispatchers.IO) {
-                UiData.content(this@LiveTvActivity).channelsByPackage(pkgId, page)
-            }
-            channelLoading = false
-            if (pkgId != selectedPackageId) return@launch
-            if (batch.isEmpty()) {
-                channelEndReached = true
-            } else {
-                channels += batch
-                if (batch.size < ContentStore.PAGE_SIZE) channelEndReached = true
-            }
-            channelPage = page
-            showChannelRows()
-            liveEmpty.visibility = if (channels.isEmpty()) View.VISIBLE else View.GONE
-            if (page == 0 && channels.isNotEmpty()) {
-                val first = channels[0]
-                selectedChannel = first
-                showPreview(first)
-                restoreFocus("live_chans", rvChannels.getChildAt(0) ?: rvChannels) { id ->
-                    val pos = chanAdapter.positionOf(id)
-                    if (pos >= 0) rvChannels.layoutManager?.findViewByPosition(pos) else null
+            try {
+                val (batch, totalCount) = withContext(Dispatchers.IO) {
+                    val store = UiData.content(this@LiveTvActivity)
+                    val rows = store.channelsByPackage(pkgId, page)
+                    val total = if (page == 0 && rows.isEmpty()) {
+                        store.countChannelsByPackage(pkgId)
+                    } else {
+                        -1
+                    }
+                    rows to total
                 }
+                if (seq != contentLoadSeq || pkgId != selectedPackageId) return@launch
+                channelLoading = false
+                if (batch.isEmpty()) {
+                    channelEndReached = true
+                } else {
+                    channels += batch
+                    if (batch.size < ContentStore.PAGE_SIZE) channelEndReached = true
+                }
+                channelPage = page
+                if (page == 0) loadedPackageId = pkgId
+                showChannelRows()
+                liveEmpty.visibility = if (channels.isEmpty()) View.VISIBLE else View.GONE
+                if (page == 0 && channels.isEmpty() && packages.isNotEmpty()) {
+                    ErrorReporter.reportTechnical(
+                        this@LiveTvActivity, ErrorReporter.TYPE_CONTENT_EMPTY,
+                        "live-tv", "empty-content-page",
+                        mapOf(
+                            "kind" to "CHANNEL",
+                            "packageCount" to packages.size.toString(),
+                            "totalCount" to totalCount.toString(),
+                            "allPackages" to (pkgId == ContentStore.ALL_PACKAGES_ID).toString(),
+                        ),
+                    )
+                }
+                if (page == 0 && channels.isNotEmpty()) {
+                    val first = channels[0]
+                    selectedChannel = first
+                    showPreview(first)
+                    restoreFocus("live_chans", rvChannels.getChildAt(0) ?: rvChannels) { id ->
+                        val pos = chanAdapter.positionOf(id)
+                        if (pos >= 0) rvChannels.layoutManager?.findViewByPosition(pos) else null
+                    }
+                } else if (page == 0) {
+                    selectedChannel = null
+                    showPreviewEmpty()
+                }
+            } catch (throwable: Throwable) {
+                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                if (seq != contentLoadSeq) return@launch
+                channelLoading = false
+                loadedPackageId = null
+                ErrorReporter.reportThrowable(
+                    this@LiveTvActivity, ErrorReporter.TYPE_CONTENT_LOAD_ERROR,
+                    "live-tv", "load-channels-page-$page", throwable,
+                    mapOf("kind" to "CHANNEL", "packageCount" to packages.size.toString()),
+                )
+                (liveEmpty as TextView).setText(R.string.loading_error)
+                liveEmpty.visibility = View.VISIBLE
+                showPreviewEmpty()
             }
         }
     }
@@ -273,7 +371,13 @@ class LiveTvActivity : ListScreenBase() {
     }
 
     private fun onChannelClicked(item: ListRowAdapter.RowItem) {
-        // Single click selects (preview follows focus already); nothing else.
+        FocusMemory.save("live_chans", item.stableId)
+        val channel = channels.firstOrNull { it.id == item.stableId } ?: run {
+            reportUiAnomaly("channel-click-missing-row")
+            return
+        }
+        selectedChannel = channel
+        showPreview(channel)
     }
 
     private fun openSelectedChannel(item: ListRowAdapter.RowItem) {
@@ -308,7 +412,7 @@ class LiveTvActivity : ListScreenBase() {
             isFavorite = channel.isFavorite,
             showHidden = false,
         )
-        panel.onChanged = { loadChannelsPage(0) }
+        panel.onChanged = { loadPackages(forceContent = true) }
         panel.show(supportFragmentManager, "mgmt")
     }
 

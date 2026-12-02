@@ -25,6 +25,7 @@ import com.aurumtv.app.player.EngineMode
 import com.aurumtv.app.player.PlaybackItem
 import com.aurumtv.app.player.PlayerController
 import com.aurumtv.app.player.PlayerState
+import com.aurumtv.app.report.ErrorReporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -185,6 +186,10 @@ class PlayerActivity : AurumActivity() {
         findViewById<View>(R.id.pbtnGreen).setOnClickListener { toggleSubtitles() }
         findViewById<Button>(R.id.btnPlayerRetry).setOnClickListener { retryPlayback() }
 
+        popupCatAdapter.onHighlighted = { popupListAdapter.clearHighlight() }
+        popupListAdapter.onHighlighted = { popupCatAdapter.clearHighlight() }
+        trackAdapter.onHighlighted = { subAdapter.clearHighlight() }
+        subAdapter.onHighlighted = { trackAdapter.clearHighlight() }
         rvPopupCats.layoutManager = LinearLayoutManager(this)
         rvPopupCats.adapter = popupCatAdapter
         rvPopupLists.layoutManager = LinearLayoutManager(this)
@@ -379,6 +384,7 @@ class PlayerActivity : AurumActivity() {
 
     private fun loadPackageChannels() {
         lifecycleScope.launch {
+            try {
             val data = withContext(Dispatchers.IO) {
                 val store = UiData.content(this@PlayerActivity)
                 val channel = store.channelById(contentId)
@@ -402,6 +408,21 @@ class PlayerActivity : AurumActivity() {
             findViewById<TextView>(R.id.playerSub)?.text = packageName
             findViewById<View>(R.id.playerLivePill)?.visibility =
                 if (isLive) View.VISIBLE else View.GONE
+            if (packageChannels.isEmpty()) {
+                ErrorReporter.reportTechnical(
+                    this@PlayerActivity, ErrorReporter.TYPE_CONTENT_EMPTY,
+                    "player", "empty-package-channels",
+                    mapOf("kind" to "CHANNEL", "contentCount" to "0"),
+                )
+            }
+            } catch (throwable: Throwable) {
+                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                ErrorReporter.reportThrowable(
+                    this@PlayerActivity, ErrorReporter.TYPE_CONTENT_LOAD_ERROR,
+                    "player", "load-package-channels", throwable,
+                    mapOf("kind" to "CHANNEL"),
+                )
+            }
         }
     }
 
@@ -429,13 +450,30 @@ class PlayerActivity : AurumActivity() {
     private fun openLastWatched() {
         if (!isLive) return
         lifecycleScope.launch {
+            try {
             val last = withContext(Dispatchers.IO) {
                 val store = UiData.content(this@PlayerActivity)
                 store.recentlyWatched()
                     .firstOrNull { it.kind == M3uParser.ContentKind.CHANNEL.name }
                     ?.let { store.channelById(it.contentKey) }
-            } ?: return@launch
+            }
+            if (last == null) {
+                ErrorReporter.reportTechnical(
+                    this@PlayerActivity, ErrorReporter.TYPE_UI_ERROR,
+                    "player", "last-watched-missing",
+                    mapOf("kind" to "CHANNEL"),
+                )
+                return@launch
+            }
             if (last.id != contentId) playChannel(last)
+            } catch (throwable: Throwable) {
+                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                ErrorReporter.reportThrowable(
+                    this@PlayerActivity, ErrorReporter.TYPE_UI_ERROR,
+                    "player", "open-last-watched", throwable,
+                    mapOf("kind" to "CHANNEL"),
+                )
+            }
         }
     }
 
@@ -452,7 +490,18 @@ class PlayerActivity : AurumActivity() {
             digitHud.visibility = View.GONE
             if (number != null && isLive) {
                 val channel = packageChannels.getOrNull(number - 1)
-                if (channel != null) playChannel(channel)
+                if (channel != null) {
+                    playChannel(channel)
+                } else {
+                    ErrorReporter.reportTechnical(
+                        this@PlayerActivity, ErrorReporter.TYPE_UI_ERROR,
+                        "player", "digit-channel-missing",
+                        mapOf(
+                            "kind" to "CHANNEL",
+                            "contentCount" to packageChannels.size.toString(),
+                        ),
+                    )
+                }
             }
         }
     }
@@ -462,6 +511,7 @@ class PlayerActivity : AurumActivity() {
         popupListsRoot.visibility = View.VISIBLE
         showControls()
         lifecycleScope.launch {
+            try {
             val cats = withContext(Dispatchers.IO) {
                 val store = UiData.content(this@PlayerActivity)
                 store.mergedPackages(M3uParser.ContentKind.CHANNEL)
@@ -474,6 +524,14 @@ class PlayerActivity : AurumActivity() {
             popupCatAdapter.setItems(rows)
             showPopupChannels(currentPackageId)
             rvPopupCats.post { rvPopupCats.getChildAt(0)?.requestFocus() }
+            } catch (throwable: Throwable) {
+                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                ErrorReporter.reportThrowable(
+                    this@PlayerActivity, ErrorReporter.TYPE_CONTENT_LOAD_ERROR,
+                    "player", "open-popup-lists", throwable,
+                    mapOf("kind" to "CHANNEL"),
+                )
+            }
         }
     }
 
@@ -483,6 +541,7 @@ class PlayerActivity : AurumActivity() {
 
     private fun showPopupChannels(packageId: String) {
         lifecycleScope.launch {
+            try {
             val channels = withContext(Dispatchers.IO) {
                 val store = UiData.content(this@PlayerActivity)
                 val all = mutableListOf<ChannelEntity>()
@@ -501,7 +560,22 @@ class PlayerActivity : AurumActivity() {
                     ListRowAdapter.RowItem(it.id, it.displayNameOverride ?: it.name)
                 },
             )
+            if (channels.isEmpty()) {
+                ErrorReporter.reportTechnical(
+                    this@PlayerActivity, ErrorReporter.TYPE_CONTENT_EMPTY,
+                    "player", "empty-popup-channels",
+                    mapOf("kind" to "CHANNEL", "contentCount" to "0"),
+                )
+            }
             refreshPopupSelection()
+            } catch (throwable: Throwable) {
+                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                ErrorReporter.reportThrowable(
+                    this@PlayerActivity, ErrorReporter.TYPE_CONTENT_LOAD_ERROR,
+                    "player", "show-popup-channels", throwable,
+                    mapOf("kind" to "CHANNEL"),
+                )
+            }
         }
     }
 
@@ -517,12 +591,29 @@ class PlayerActivity : AurumActivity() {
             return
         }
         lifecycleScope.launch {
+            try {
             val channel = withContext(Dispatchers.IO) {
                 UiData.content(this@PlayerActivity).channelById(item.stableId)
-            } ?: return@launch
+            }
+            if (channel == null) {
+                ErrorReporter.reportTechnical(
+                    this@PlayerActivity, ErrorReporter.TYPE_UI_ERROR,
+                    "player", "popup-channel-missing",
+                    mapOf("kind" to "CHANNEL"),
+                )
+                return@launch
+            }
             // The channel may come from another package — reload the package context.
             if (channel.packageId != currentPackageId) loadPackageChannels()
             playChannel(channel)
+            } catch (throwable: Throwable) {
+                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                ErrorReporter.reportThrowable(
+                    this@PlayerActivity, ErrorReporter.TYPE_UI_ERROR,
+                    "player", "open-popup-channel", throwable,
+                    mapOf("kind" to "CHANNEL"),
+                )
+            }
         }
     }
 

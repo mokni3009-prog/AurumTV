@@ -1,6 +1,7 @@
 package com.aurumtv.app.data
 
 import androidx.room.withTransaction
+import com.aurumtv.app.report.ErrorReporter
 import java.util.UUID
 
 /**
@@ -125,8 +126,15 @@ class ProfileManager(private val db: AppDatabase) {
             }
             Result.success(profile)
         } catch (e: ProfileCapException) {
+            ErrorReporter.reportTechnical(
+                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "create-cap-reached",
+                mapOf("maxProfiles" to MAX_PROFILES.toString()),
+            )
             Result.failure(IllegalStateException(MSG_CAP_REACHED))
         } catch (t: Throwable) {
+            ErrorReporter.reportThrowable(
+                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "create", t,
+            )
             // Throwable, not Exception — OutOfMemoryError must not escape.
             // Log only the error TYPE, never the sourceRef.
             Result.failure(IllegalStateException(MSG_CREATE_FAILED))
@@ -135,14 +143,24 @@ class ProfileManager(private val db: AppDatabase) {
 
     /** Validation, in order (§5.1–§5.3). Stops at the first failure. */
     private suspend fun validate(input: ProfileInput, excludeId: String = ""): Result<Unit> {
+        fun fail(error: Throwable): Result<Unit> {
+            ErrorReporter.reportTechnical(
+                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "validate",
+                mapOf(
+                    "sourceType" to input.sourceType.name,
+                    "errorClass" to error.javaClass.simpleName,
+                ),
+            )
+            return fail(error)
+        }
         val name = input.name.trim()
-        if (name.isEmpty()) return Result.failure(IllegalArgumentException(MSG_NAME_REQUIRED))
+        if (name.isEmpty()) return fail(IllegalArgumentException(MSG_NAME_REQUIRED))
         if (name.length > MAX_NAME_LENGTH) {
-            return Result.failure(IllegalArgumentException(MSG_NAME_TOO_LONG))
+            return fail(IllegalArgumentException(MSG_NAME_TOO_LONG))
         }
         val existing = profileDao.sources()
         if (existing.any { it.id != excludeId && it.name.equals(name, ignoreCase = true) }) {
-            return Result.failure(IllegalArgumentException(MSG_DUPLICATE_NAME))
+            return fail(IllegalArgumentException(MSG_DUPLICATE_NAME))
         }
         when (input.sourceType) {
             SourceType.LINK_M3U, SourceType.LINK_M3U8 -> {
@@ -150,18 +168,18 @@ class ProfileManager(private val db: AppDatabase) {
                 if (url.isEmpty() || url.contains(' ') ||
                     !(url.startsWith("http://") || url.startsWith("https://"))
                 ) {
-                    return Result.failure(IllegalArgumentException(MSG_INVALID_LINK))
+                    return fail(IllegalArgumentException(MSG_INVALID_LINK))
                 }
                 // One source per profile: two profiles may not share one
                 // source (a duplicate import would split favourites and
                 // management state across two ids — profile-lifecycle §5.2).
                 if (profileDao.countBySourceRef(input.sourceRef, excludeId) > 0) {
-                    return Result.failure(IllegalArgumentException(MSG_DUPLICATE_SOURCE))
+                    return fail(IllegalArgumentException(MSG_DUPLICATE_SOURCE))
                 }
             }
             SourceType.FILE -> {
                 if (input.sourceRef.isBlank()) {
-                    return Result.failure(IllegalArgumentException(MSG_FILE_NOT_FOUND))
+                    return fail(IllegalArgumentException(MSG_FILE_NOT_FOUND))
                 }
                 // Reachability is re-checked at import time too — a
                 // revoked SAF permission between passes is a clean Failed.
@@ -189,6 +207,9 @@ class ProfileManager(private val db: AppDatabase) {
             }
             Result.success(profileDao.byId(profileId) ?: existing)
         } catch (t: Throwable) {
+            ErrorReporter.reportThrowable(
+                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "editSource", t,
+            )
             Result.failure(IllegalStateException("Échec de la modification: veuillez réessayer"))
         }
     }
@@ -205,6 +226,9 @@ class ProfileManager(private val db: AppDatabase) {
             profileDao.rename(profileId, name)
             Result.success(Unit)
         } catch (t: Throwable) {
+            ErrorReporter.reportThrowable(
+                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "rename", t,
+            )
             Result.failure(IllegalStateException("Échec du renommage: veuillez réessayer"))
         }
     }
@@ -217,6 +241,9 @@ class ProfileManager(private val db: AppDatabase) {
             profileDao.setEnabled(profileId, enabled)
             Result.success(Unit)
         } catch (t: Throwable) {
+            ErrorReporter.reportThrowable(
+                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "setEnabled", t,
+            )
             Result.failure(IllegalStateException("Modification impossible. Réessayez."))
         }
     }
@@ -230,6 +257,9 @@ class ProfileManager(private val db: AppDatabase) {
             }
             Result.success(Unit)
         } catch (t: Throwable) {
+            ErrorReporter.reportThrowable(
+                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "setEnabledBulk", t,
+            )
             Result.failure(IllegalStateException("Modification impossible. Réessayez."))
         }
     }
@@ -289,6 +319,9 @@ class ProfileManager(private val db: AppDatabase) {
             }
             Result.success(Unit)
         } catch (t: Throwable) {
+            ErrorReporter.reportThrowable(
+                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "delete", t,
+            )
             Result.failure(IllegalStateException("Suppression impossible. Réessayez."))
         }
     }
@@ -448,6 +481,9 @@ class ProfileManager(private val db: AppDatabase) {
             }
             Result.success(Unit)
         } catch (t: Throwable) {
+            ErrorReporter.reportThrowable(
+                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "resetManagement", t,
+            )
             Result.failure(IllegalStateException("Réinitialisation impossible. Réessayez."))
         }
     }
@@ -488,6 +524,9 @@ class ProfileManager(private val db: AppDatabase) {
             catalog.insertPackages(listOf(pkg))
             Result.success(pkg)
         } catch (t: Throwable) {
+            ErrorReporter.reportThrowable(
+                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "addUserPackage", t,
+            )
             Result.failure(IllegalStateException("Création impossible. Réessayez."))
         }
     }
@@ -512,6 +551,9 @@ class ProfileManager(private val db: AppDatabase) {
             }
             Result.success(Unit)
         } catch (t: Throwable) {
+            ErrorReporter.reportThrowable(
+                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "moveChannels", t,
+            )
             Result.failure(IllegalStateException("Déplacement impossible. Réessayez."))
         }
     }
@@ -543,6 +585,9 @@ class ProfileManager(private val db: AppDatabase) {
             }
             Result.success(Unit)
         } catch (t: Throwable) {
+            ErrorReporter.reportThrowable(
+                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "hideItems", t,
+            )
             Result.failure(IllegalStateException("Modification impossible. Réessayez."))
         }
     }
@@ -554,6 +599,9 @@ class ProfileManager(private val db: AppDatabase) {
             db.managementDao().deleteHiddenByIds(ids)
             Result.success(Unit)
         } catch (t: Throwable) {
+            ErrorReporter.reportThrowable(
+                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "unhideItems", t,
+            )
             Result.failure(IllegalStateException("Modification impossible. Réessayez."))
         }
     }
@@ -601,6 +649,9 @@ class ProfileManager(private val db: AppDatabase) {
             )
             Result.success(Unit)
         } catch (t: Throwable) {
+            ErrorReporter.reportThrowable(
+                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "saveUserOrder", t,
+            )
             Result.failure(IllegalStateException("Modification impossible. Réessayez."))
         }
     }

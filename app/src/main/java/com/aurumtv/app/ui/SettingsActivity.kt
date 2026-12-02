@@ -7,6 +7,7 @@ import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import com.aurumtv.app.R
 import com.aurumtv.app.settings.SettingsFragment
+import com.aurumtv.app.report.ErrorReporter
 import com.aurumtv.app.settings.SettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -44,28 +45,54 @@ class SettingsActivity : ListScreenBase(), SettingsStore.SettingsHost {
         }
         // Initial focus: first option inside the fragment.
         findViewById<View>(R.id.settingsContainer).post {
+            val fragment = supportFragmentManager
+                .findFragmentById(R.id.settingsContainer) as? SettingsFragment
+            fragment?.highlightOwner()?.let { registerHighlightOwner(it) }
             val container = findViewById<View>(R.id.settingsContainer)
             container.focusSearch(View.FOCUS_DOWN)?.requestFocus()
         }
     }
 
     override fun openEqualizer() {
-        startActivity(Intent(this, EqualizerActivity::class.java))
-        overridePendingTransition(0, 0)
+        try {
+            startActivity(Intent(this, EqualizerActivity::class.java))
+            overridePendingTransition(0, 0)
+        } catch (throwable: Throwable) {
+            ErrorReporter.reportThrowable(
+                this, ErrorReporter.TYPE_SETTINGS_ERROR,
+                "settings", "open-equalizer", throwable,
+            )
+        }
     }
 
     override fun onManageLists() {
-        startActivity(Intent(this, AddListActivity::class.java))
-        overridePendingTransition(0, 0)
+        try {
+            startActivity(Intent(this, AddListActivity::class.java))
+            overridePendingTransition(0, 0)
+        } catch (throwable: Throwable) {
+            ErrorReporter.reportThrowable(
+                this, ErrorReporter.TYPE_SETTINGS_ERROR,
+                "settings", "manage-lists", throwable,
+            )
+        }
     }
 
     override fun onResetListsConfirmed() {
         lifecycleScope.launch(Dispatchers.IO) {
-            val manager = UiData.profiles(this@SettingsActivity)
-            for (profileId in manager.activeProfileIds()) {
-                manager.resetManagement(profileId)
+            try {
+                val manager = UiData.profiles(this@SettingsActivity)
+                for (profileId in manager.activeProfileIds()) {
+                    manager.resetManagement(profileId)
+                }
+                withContext(Dispatchers.Main) { toast(R.string.lists_reset) }
+            } catch (throwable: Throwable) {
+                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                ErrorReporter.reportThrowable(
+                    this@SettingsActivity, ErrorReporter.TYPE_SETTINGS_ERROR,
+                    "settings", "reset-lists", throwable,
+                )
+                withContext(Dispatchers.Main) { toast(R.string.loading_error) }
             }
-            withContext(Dispatchers.Main) { toast(R.string.lists_reset) }
         }
     }
 

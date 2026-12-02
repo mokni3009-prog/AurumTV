@@ -17,6 +17,7 @@ import com.aurumtv.app.data.EpisodeEntity
 import com.aurumtv.app.data.M3uParser
 import com.aurumtv.app.data.PackageEntity
 import com.aurumtv.app.data.SeriesEntity
+import com.aurumtv.app.report.ErrorReporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -53,11 +54,13 @@ class SeriesActivity : ListScreenBase() {
 
     private val pkgAdapter = ListRowAdapter(
         onFocus = { item, _ -> onPackageFocused(item) },
+        onClick = { item, _ -> onPackageClicked(item) },
         onLongPress = { item, _ -> openPackageMgmt(item) },
         onRegisterLongPress = { view, handler -> registerLongPress(view, handler) },
     )
     private val itemAdapter = ListRowAdapter(
         onFocus = { item, _ -> onItemFocused(item) },
+        onClick = { item, _ -> onItemClicked(item) },
         onDoubleClick = { item, _ -> openSelectedItem(item) },
         onLongPress = { item, _ -> openItemMgmt(item) },
         onRegisterLongPress = { view, handler -> registerLongPress(view, handler) },
@@ -77,6 +80,11 @@ class SeriesActivity : ListScreenBase() {
     private var episodesBySeason: Map<Int, List<EpisodeEntity>> = emptyMap()
     private var selectedSeason: Int = 1
     private var loadJob: Job? = null
+    private var packageLocked: Map<String, Boolean> = emptyMap()
+    private var packageLoadSeq = 0
+    private var contentLoadSeq = 0
+    private var loadedPackageId: String? = null
+    private var episodeLoadSeq = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -118,6 +126,9 @@ class SeriesActivity : ListScreenBase() {
         rvEpisodes.adapter = episodeAdapter
         attachPaging(rvItems) { loadNextPage() }
         bindSidebarCollapseOnListEntry(rvPackages, rvItems, rvEpisodes)
+        registerHighlightOwner(pkgAdapter)
+        registerHighlightOwner(itemAdapter)
+        registerHighlightOwner(episodeAdapter)
         loadPackages()
     }
 
@@ -126,34 +137,98 @@ class SeriesActivity : ListScreenBase() {
         loadPackages()
     }
 
-    private fun loadPackages() {
+    private fun loadPackages(forceContent: Boolean = false) {
+        val seq = ++packageLoadSeq
         load(
+            area = "series", operation = "load-packages",
             block = {
                 UiData.content(this).mergedPackages(M3uParser.ContentKind.SERIES)
             },
             onResult = { pkgs ->
-            packages = pkgs
-            pkgAdapter.setItems(
-                listOf(ListRowAdapter.RowItem(ContentStore.ALL_PACKAGES_ID, getString(R.string.all_series))) +
-                    pkgs.map {
-                        ListRowAdapter.RowItem(it.id, it.displayNameOverride ?: it.name, isLocked = it.locked)
-                    },
-            )
-            if (pkgAdapter.itemCount > 0) {
-                restoreFocus("series_pkgs", rvPackages.getChildAt(0) ?: rvPackages) { id ->
-                    val pos = pkgAdapter.positionOf(id)
-                    if (pos >= 0) rvPackages.layoutManager?.findViewByPosition(pos) else null
+                if (seq != packageLoadSeq) return@load
+                packages = pkgs
+                packageLocked = pkgs.associate { it.id to it.locked }
+                if (selectedPackageId != ContentStore.ALL_PACKAGES_ID &&
+                    pkgs.none { it.id == selectedPackageId }
+                ) {
+                    selectedPackageId = ContentStore.ALL_PACKAGES_ID
+                    loadedPackageId = null
+                }
+                pkgAdapter.setItems(
+                    listOf(ListRowAdapter.RowItem(ContentStore.ALL_PACKAGES_ID, getString(R.string.all_series))) +
+                        pkgs.map {
+                            ListRowAdapter.RowItem(it.id, it.displayNameOverride ?: it.name, isLocked = it.locked)
+                        },
+                )
+                ensureSelectedContent(forceContent)
+                if (pkgAdapter.itemCount > 0) {
+                    restoreFocus("series_pkgs", rvPackages.getChildAt(0) ?: rvPackages) { id ->
+                        val pos = pkgAdapter.positionOf(id)
+                        if (pos >= 0) rvPackages.layoutManager?.findViewByPosition(pos) else null
+                    }
+                }
+            },
+            onError = {
+                (seriesEmpty as TextView).setText(R.string.loading_error)
+                seriesEmpty.visibility = View.VISIBLE
+                detailPanel.visibility = View.GONE
+            },
+        )
+    }
+
+    private fun ensureSelectedContent(force: Boolean = false) {
+        if (isSelectedLocked()) {
+            showLockedPackage()
+            return
+        }
+        if (force || loadedPackageId != selectedPackageId) loadPage(0, force = true)
+    }
+
+    private fun isSelectedLocked(): Boolean =
+        packageLocked[selectedPackageId] == true &&
+            !com.aurumtv.app.settings.KidsLock.isSessionUnlocked()
+
+    private fun showLockedPackage() {
+        contentLoadSeq++
+        episodeLoadSeq++
+        loadJob?.cancel()
+        itemLoading = false
+        loadedPackageId = null
+        items.clear()
+        itemAdapter.setItems(emptyList())
+        selectedItem = null
+        episodesBySeason = emptyMap()
+        episodeAdapter.setItems(emptyList())
+        epMenuRoot.visibility = View.GONE
+        detailPanel.visibility = View.GONE
+        (seriesEmpty as TextView).setText(R.string.locked_toast)
+        seriesEmpty.visibility = View.VISIBLE
+    }
+
+    private fun selectPackage(item: ListRowAdapter.RowItem, openLocked: Boolean) {
+        val changed = item.stableId != selectedPackageId
+        selectedPackageId = item.stableId
+        if (isSelectedLocked()) {
+            showLockedPackage()
+            if (openLocked) {
+                ParentalGate.openIfUnlocked(this, true) {
+                    loadedPackageId = null
+                    ensureSelectedContent(force = true)
                 }
             }
-        },
-        )
+            return
+        }
+        if (changed || loadedPackageId != selectedPackageId) loadPage(0, force = true)
     }
 
     private fun onPackageFocused(item: ListRowAdapter.RowItem) {
         FocusMemory.save("series_pkgs", item.stableId)
-        if (item.stableId == selectedPackageId) return
-        selectedPackageId = item.stableId
-        loadPage(0)
+        selectPackage(item, openLocked = false)
+    }
+
+    private fun onPackageClicked(item: ListRowAdapter.RowItem) {
+        FocusMemory.save("series_pkgs", item.stableId)
+        selectPackage(item, openLocked = true)
     }
 
     private fun openPackageMgmt(item: ListRowAdapter.RowItem) {
@@ -163,46 +238,96 @@ class SeriesActivity : ListScreenBase() {
             pkg.profileId, pkg.id, pkg.displayNameOverride ?: pkg.name,
             M3uParser.ContentKind.SERIES, pkg.locked, false,
         )
-        panel.onChanged = { loadPackages() }
+        panel.onChanged = { loadPackages(forceContent = true) }
         panel.show(supportFragmentManager, "mgmt")
     }
 
-    private fun loadPage(page: Int) {
-        if (itemLoading) return
+    private fun loadPage(page: Int, force: Boolean = false) {
+        if (page > 0 && (itemLoading || itemEndReached)) return
+        if (page == 0 && isSelectedLocked()) {
+            showLockedPackage()
+            return
+        }
+        val seq = ++contentLoadSeq
+        val pkgId = selectedPackageId
         itemLoading = true
         if (page == 0) {
             items.clear()
             itemAdapter.setItems(emptyList())
             itemEndReached = false
+            itemPage = 0
+            (seriesEmpty as TextView).setText(R.string.no_serie_pkg)
+            seriesEmpty.visibility = View.GONE
         }
-        val pkgId = selectedPackageId
         loadJob?.cancel()
         loadJob = lifecycleScope.launch {
-            val batch = withContext(Dispatchers.IO) {
-                UiData.content(this@SeriesActivity).seriesByPackage(pkgId, page)
-            }
-            itemLoading = false
-            if (pkgId != selectedPackageId) return@launch
-            if (batch.isEmpty()) itemEndReached = true
-            else {
-                items += batch
-                if (batch.size < ContentStore.PAGE_SIZE) itemEndReached = true
-            }
-            itemPage = page
-            itemAdapter.setItems(
-                items.map {
-                    ListRowAdapter.RowItem(
-                        it.id, it.displayNameOverride ?: it.title,
-                        isFavorite = it.isFavorite, showStar = it.isFavorite,
+            try {
+                val (batch, totalCount) = withContext(Dispatchers.IO) {
+                    val store = UiData.content(this@SeriesActivity)
+                    val rows = store.seriesByPackage(pkgId, page)
+                    val total = if (page == 0 && rows.isEmpty()) {
+                        store.countSeriesByPackage(pkgId)
+                    } else {
+                        -1
+                    }
+                    rows to total
+                }
+                if (seq != contentLoadSeq || pkgId != selectedPackageId) return@launch
+                itemLoading = false
+                if (batch.isEmpty()) itemEndReached = true
+                else {
+                    items += batch
+                    if (batch.size < ContentStore.PAGE_SIZE) itemEndReached = true
+                }
+                itemPage = page
+                if (page == 0) loadedPackageId = pkgId
+                showItemRows()
+                seriesEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+                if (page == 0 && items.isEmpty() && packages.isNotEmpty()) {
+                    ErrorReporter.reportTechnical(
+                        this@SeriesActivity, ErrorReporter.TYPE_CONTENT_EMPTY,
+                        "series", "empty-content-page",
+                        mapOf(
+                            "kind" to "SERIES",
+                            "packageCount" to packages.size.toString(),
+                            "totalCount" to totalCount.toString(),
+                            "allPackages" to (pkgId == ContentStore.ALL_PACKAGES_ID).toString(),
+                        ),
                     )
-                },
-            )
-            seriesEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
-            if (page == 0 && items.isNotEmpty()) {
-                selectedItem = items[0]
-                showDetail(items[0])
+                }
+                if (page == 0 && items.isNotEmpty()) {
+                    selectedItem = items[0]
+                    showDetail(items[0])
+                } else if (page == 0) {
+                    selectedItem = null
+                    detailPanel.visibility = View.GONE
+                }
+            } catch (throwable: Throwable) {
+                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                if (seq != contentLoadSeq) return@launch
+                itemLoading = false
+                loadedPackageId = null
+                ErrorReporter.reportThrowable(
+                    this@SeriesActivity, ErrorReporter.TYPE_CONTENT_LOAD_ERROR,
+                    "series", "load-series-page-$page", throwable,
+                    mapOf("kind" to "SERIES", "packageCount" to packages.size.toString()),
+                )
+                (seriesEmpty as TextView).setText(R.string.loading_error)
+                seriesEmpty.visibility = View.VISIBLE
+                detailPanel.visibility = View.GONE
             }
         }
+    }
+
+    private fun showItemRows() {
+        itemAdapter.setItems(
+            items.map {
+                ListRowAdapter.RowItem(
+                    it.id, it.displayNameOverride ?: it.title,
+                    isFavorite = it.isFavorite, showStar = it.isFavorite,
+                )
+            },
+        )
     }
 
     private fun loadNextPage() {
@@ -212,6 +337,16 @@ class SeriesActivity : ListScreenBase() {
     private fun onItemFocused(item: ListRowAdapter.RowItem) {
         FocusMemory.save("series_items", item.stableId)
         val series = items.firstOrNull { it.id == item.stableId } ?: return
+        selectedItem = series
+        showDetail(series)
+    }
+
+    private fun onItemClicked(item: ListRowAdapter.RowItem) {
+        FocusMemory.save("series_items", item.stableId)
+        val series = items.firstOrNull { it.id == item.stableId } ?: run {
+            reportUiAnomaly("series-click-missing-row")
+            return
+        }
         selectedItem = series
         showDetail(series)
     }
@@ -235,24 +370,44 @@ class SeriesActivity : ListScreenBase() {
 
     /** Episodes load on IO (up to MAX_EPISODES_PER_SERIES) and group by season. */
     private fun loadEpisodes(series: SeriesEntity) {
+        val seq = ++episodeLoadSeq
         lifecycleScope.launch {
-            val episodes = withContext(Dispatchers.IO) {
-                val store = UiData.content(this@SeriesActivity)
-                val all = mutableListOf<EpisodeEntity>()
-                var page = 0
-                while (all.size < ContentStore.MAX_EPISODES_PER_SERIES) {
-                    val batch = store.episodesOf(series.id, page)
-                    if (batch.isEmpty()) break
-                    all += batch
-                    if (batch.size < ContentStore.PAGE_SIZE) break
-                    page++
+            try {
+                val episodes = withContext(Dispatchers.IO) {
+                    val store = UiData.content(this@SeriesActivity)
+                    val all = mutableListOf<EpisodeEntity>()
+                    var page = 0
+                    while (all.size < ContentStore.MAX_EPISODES_PER_SERIES) {
+                        val batch = store.episodesOf(series.id, page)
+                        if (batch.isEmpty()) break
+                        all += batch
+                        if (batch.size < ContentStore.PAGE_SIZE) break
+                        page++
+                    }
+                    all
                 }
-                all
+                if (seq != episodeLoadSeq || selectedItem?.id != series.id) return@launch
+                episodesBySeason = episodes.groupBy { it.season ?: 1 }.toSortedMap()
+                selectedSeason = episodesBySeason.keys.firstOrNull() ?: 1
+                if (episodes.isEmpty()) {
+                    ErrorReporter.reportTechnical(
+                        this@SeriesActivity, ErrorReporter.TYPE_CONTENT_EMPTY,
+                        "series", "empty-episodes",
+                        mapOf("kind" to "SERIES", "episodeCount" to "0"),
+                    )
+                }
+                showSeasonSeg()
+            } catch (throwable: Throwable) {
+                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                if (seq != episodeLoadSeq) return@launch
+                ErrorReporter.reportThrowable(
+                    this@SeriesActivity, ErrorReporter.TYPE_CONTENT_LOAD_ERROR,
+                    "series", "load-episodes", throwable,
+                    mapOf("kind" to "SERIES"),
+                )
+                episodesBySeason = emptyMap()
+                showSeasonSeg()
             }
-            if (selectedItem?.id != series.id) return@launch
-            episodesBySeason = episodes.groupBy { it.season ?: 1 }.toSortedMap()
-            selectedSeason = episodesBySeason.keys.firstOrNull() ?: 1
-            showSeasonSeg()
         }
     }
 
@@ -330,19 +485,34 @@ class SeriesActivity : ListScreenBase() {
         // Double-click plays the first episode of the first season immediately (§43).
         selectedItem = series
         lifecycleScope.launch {
-            val episodes = withContext(Dispatchers.IO) {
-                UiData.content(this@SeriesActivity).episodesOf(series.id, 0)
-            }
-            val first = episodes.minByOrNull { (it.season ?: 1) * 10000 + (it.episode ?: 0) }
-            if (first != null) {
-                selectedSeason = first.season ?: 1
-                openEpisode(first)
+            try {
+                val episodes = withContext(Dispatchers.IO) {
+                    UiData.content(this@SeriesActivity).episodesOf(series.id, 0)
+                }
+                val first = episodes.minByOrNull { (it.season ?: 1) * 10000 + (it.episode ?: 0) }
+                if (first != null) {
+                    selectedSeason = first.season ?: 1
+                    openEpisode(first)
+                } else {
+                    ErrorReporter.reportTechnical(
+                        this@SeriesActivity, ErrorReporter.TYPE_CONTENT_EMPTY,
+                        "series", "double-click-no-episode",
+                        mapOf("kind" to "SERIES", "episodeCount" to "0"),
+                    )
+                }
+            } catch (throwable: Throwable) {
+                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                ErrorReporter.reportThrowable(
+                    this@SeriesActivity, ErrorReporter.TYPE_CONTENT_LOAD_ERROR,
+                    "series", "open-first-episode", throwable,
+                    mapOf("kind" to "SERIES"),
+                )
             }
         }
     }
 
     private fun toggleFav(series: SeriesEntity) {
-        write {
+        write(area = "favorites", operation = "toggle-series") {
             UiData.content(this).toggleFavorite(
                 series.profileId, M3uParser.ContentKind.SERIES, series.id,
             )
@@ -369,7 +539,7 @@ class SeriesActivity : ListScreenBase() {
             series.displayNameOverride ?: series.title,
             M3uParser.ContentKind.SERIES, series.isFavorite, false,
         )
-        panel.onChanged = { loadPage(0) }
+        panel.onChanged = { loadPackages(forceContent = true) }
         panel.show(supportFragmentManager, "mgmt")
     }
 

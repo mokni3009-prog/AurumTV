@@ -18,7 +18,7 @@ import com.aurumtv.app.R
 class SearchRowAdapter(
     private val onClick: ((SearchRowItem, Int) -> Unit)? = null,
     private val onFocus: ((SearchRowItem, Int) -> Unit)? = null,
-) : RecyclerView.Adapter<SearchRowAdapter.Holder>() {
+) : RecyclerView.Adapter<SearchRowAdapter.Holder>(), HighlightOwner {
 
     data class SearchRowItem(
         val stableId: String,
@@ -33,6 +33,22 @@ class SearchRowAdapter(
     )
 
     private var items: List<SearchRowItem> = emptyList()
+    private val highlight = SingleHighlightState()
+    override var onHighlighted: (() -> Unit)? = null
+
+    fun setHighlighted(stableId: String) {
+        val previous = highlight.claim(stableId)
+        if (previous != null && previous != stableId) {
+            positionOf(previous).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+        }
+        positionOf(stableId).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+        onHighlighted?.invoke()
+    }
+
+    override fun clearHighlight() {
+        val previous = highlight.clear() ?: return
+        positionOf(previous).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+    }
 
     init {
         setHasStableIds(true)
@@ -68,6 +84,10 @@ class SearchRowAdapter(
         private val lock: ImageView = view.findViewById(R.id.srLock)
 
         fun bind(item: SearchRowItem, position: Int) {
+            val highlighted = highlight.isHighlighted(item.stableId)
+            itemView.isActivated = highlighted
+            itemView.isSelected = highlighted
+            name.setRowFocused(highlighted || itemView.isFocused)
             val density = itemView.resources.displayMetrics.density
             thumb.layoutParams = thumb.layoutParams.apply {
                 width = if (item.wideThumb) (64 * density).toInt() else (48 * density).toInt()
@@ -96,12 +116,21 @@ class SearchRowAdapter(
                 pct.visibility = View.GONE
             }
             lock.visibility = if (item.isLocked) View.VISIBLE else View.GONE
-            FocusFx.attach(itemView)
-            itemView.setOnFocusChangeListener { _, focused ->
-                name.setRowFocused(focused)
-                if (focused) onFocus?.invoke(item, bindingAdapterPosition)
+            itemView.setOnFocusChangeListener { view, focused ->
+                FocusFx.apply(view, focused)
+                if (focused) {
+                    setHighlighted(item.stableId)
+                    name.setRowFocused(true)
+                    onFocus?.invoke(item, bindingAdapterPosition)
+                } else if (!highlight.isHighlighted(item.stableId)) {
+                    name.setRowFocused(false)
+                }
             }
-            itemView.setOnClickListener { onClick?.invoke(item, bindingAdapterPosition) }
+            itemView.setOnClickListener {
+                setHighlighted(item.stableId)
+                itemView.requestFocus()
+                onClick?.invoke(item, bindingAdapterPosition)
+            }
         }
     }
 }

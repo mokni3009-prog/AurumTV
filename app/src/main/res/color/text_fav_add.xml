@@ -2,6 +2,7 @@
 <!-- Fav-add button text: gold2 by default, dark on the gold focus
      background (prototype .fav-add:focus { color:#241a00 }). -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_activated="true" android:color="@color/aurum_on_gold" />
     <item android:state_focused="true" android:color="@color/aurum_on_gold" />
     <item android:color="@color/aurum_gold2" />
 </selector>

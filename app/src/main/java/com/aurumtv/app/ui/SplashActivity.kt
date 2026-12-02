@@ -9,6 +9,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import com.aurumtv.app.R
+import com.aurumtv.app.report.ErrorReporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -62,13 +63,30 @@ class SplashActivity : AurumActivity() {
         routed = true
         handler.removeCallbacksAndMessages(null)
         lifecycleScope.launch {
-            val hasContent = withContext(Dispatchers.IO) {
-                runCatching { UiData.profiles(this@SplashActivity).hasVerifiedContent() }.getOrDefault(false)
+            val hasContent = try {
+                withContext(Dispatchers.IO) {
+                    UiData.profiles(this@SplashActivity).hasVerifiedContent()
+                }
+            } catch (throwable: Throwable) {
+                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                ErrorReporter.reportThrowable(
+                    this@SplashActivity, ErrorReporter.TYPE_UI_ERROR,
+                    "splash", "verified-content-check", throwable,
+                )
+                false
             }
             val target = if (hasContent) LiveTvActivity::class.java else AddListActivity::class.java
-            startActivity(Intent(this@SplashActivity, target))
-            overridePendingTransition(0, 0)
-            finish()
+            try {
+                startActivity(Intent(this@SplashActivity, target))
+                overridePendingTransition(0, 0)
+                finish()
+            } catch (throwable: Throwable) {
+                ErrorReporter.reportThrowable(
+                    this@SplashActivity, ErrorReporter.TYPE_NAVIGATION_ERROR,
+                    "splash", "route", throwable,
+                    mapOf("to" to target.simpleName),
+                )
+            }
         }
     }
 

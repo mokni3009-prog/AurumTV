@@ -13,6 +13,7 @@ import com.aurumtv.app.R
 import com.aurumtv.app.data.ProfileManager
 import com.aurumtv.app.data.SourceImport
 import com.aurumtv.app.data.SourceType
+import com.aurumtv.app.report.ErrorReporter
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -88,7 +89,15 @@ class AddListActivity : AurumActivity() {
             addFromLink(fieldUrl.text.toString().trim(), fieldName.text.toString().trim())
         }
         findViewById<Button>(R.id.btnFile).setOnClickListener {
-            pickFile.launch(arrayOf("*/*"))
+            try {
+                pickFile.launch(arrayOf("*/*"))
+            } catch (throwable: Throwable) {
+                ErrorReporter.reportThrowable(
+                    this, ErrorReporter.TYPE_UI_ERROR,
+                    "add-list", "open-file-picker", throwable,
+                )
+                showError(getString(R.string.list_load_error))
+            }
         }
         // Initial focus: the link field (task rule).
         focusSoon(fieldUrl)
@@ -107,7 +116,14 @@ class AddListActivity : AurumActivity() {
             }
             result.fold(
                 onSuccess = { profile -> startImport(profile.id, profile.name) },
-                onFailure = { e -> showError(e.message ?: getString(R.string.list_load_error)) },
+                onFailure = { e ->
+                    ErrorReporter.reportThrowable(
+                        this@AddListActivity, ErrorReporter.TYPE_PROFILE_ERROR,
+                        "add-list", "create-profile-link", e,
+                        mapOf("sourceType" to type.name),
+                    )
+                    showError(e.message ?: getString(R.string.list_load_error))
+                },
             )
         }
     }
@@ -122,7 +138,14 @@ class AddListActivity : AurumActivity() {
             }
             result.fold(
                 onSuccess = { profile -> startImport(profile.id, profile.name) },
-                onFailure = { e -> showError(e.message ?: getString(R.string.list_load_error)) },
+                onFailure = { e ->
+                    ErrorReporter.reportThrowable(
+                        this@AddListActivity, ErrorReporter.TYPE_PROFILE_ERROR,
+                        "add-list", "create-profile-file", e,
+                        mapOf("sourceType" to SourceType.FILE.name),
+                    )
+                    showError(e.message ?: getString(R.string.list_load_error))
+                },
             )
         }
     }
@@ -177,9 +200,14 @@ class AddListActivity : AurumActivity() {
                     }
                 }
             } catch (e: CancellationException) {
-                // User cancellation is silent: the overlay is already hidden
-                // by cancelImport(), and no error is shown for it.
                 throw e
+            } catch (throwable: Throwable) {
+                ErrorReporter.reportThrowable(
+                    this@AddListActivity, ErrorReporter.TYPE_IMPORT_ERROR,
+                    "add-list", "start-import", throwable,
+                )
+                loadingOverlay.visibility = View.GONE
+                showError(getString(R.string.list_load_error))
             }
         }
     }

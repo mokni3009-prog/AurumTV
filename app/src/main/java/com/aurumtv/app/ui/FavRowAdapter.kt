@@ -18,7 +18,7 @@ class FavRowAdapter(
     private val onClick: ((FavRowItem, Int) -> Unit)? = null,
     private val onRemove: ((FavRowItem, Int) -> Unit)? = null,
     private val onFocus: ((FavRowItem, Int) -> Unit)? = null,
-) : RecyclerView.Adapter<FavRowAdapter.Holder>() {
+) : RecyclerView.Adapter<FavRowAdapter.Holder>(), HighlightOwner {
 
     data class FavRowItem(
         val stableId: String,
@@ -29,6 +29,22 @@ class FavRowAdapter(
     )
 
     private var items: List<FavRowItem> = emptyList()
+    private val highlight = SingleHighlightState()
+    override var onHighlighted: (() -> Unit)? = null
+
+    fun setHighlighted(stableId: String) {
+        val previous = highlight.claim(stableId)
+        if (previous != null && previous != stableId) {
+            positionOf(previous).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+        }
+        positionOf(stableId).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+        onHighlighted?.invoke()
+    }
+
+    override fun clearHighlight() {
+        val previous = highlight.clear() ?: return
+        positionOf(previous).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+    }
 
     init {
         setHasStableIds(true)
@@ -62,6 +78,10 @@ class FavRowAdapter(
         private val remove: TextView = view.findViewById(R.id.favRemove)
 
         fun bind(item: FavRowItem, position: Int) {
+            val highlighted = highlight.isHighlighted(item.stableId)
+            itemView.isActivated = highlighted
+            itemView.isSelected = highlighted
+            name.setRowFocused(highlighted || itemView.isFocused)
             if (item.thumbUrl.isNullOrBlank()) {
                 thumb.setImageDrawable(null)
                 thumb.setBackgroundResource(R.drawable.bg_art)
@@ -74,16 +94,32 @@ class FavRowAdapter(
             name.text = item.name
             sub.text = item.sub
             sub.visibility = if (item.sub.isBlank()) View.GONE else View.VISIBLE
-            FocusFx.attach(itemView)
-            FocusFx.attach(remove)
             itemView.nextFocusRightId = R.id.favRemove
             remove.nextFocusLeftId = R.id.favRoot
-            itemView.setOnFocusChangeListener { _, focused ->
-                name.setRowFocused(focused)
-                if (focused) onFocus?.invoke(item, bindingAdapterPosition)
+            itemView.setOnFocusChangeListener { view, focused ->
+                FocusFx.apply(view, focused)
+                if (focused) {
+                    setHighlighted(item.stableId)
+                    name.setRowFocused(true)
+                    onFocus?.invoke(item, bindingAdapterPosition)
+                } else if (!highlight.isHighlighted(item.stableId)) {
+                    name.setRowFocused(false)
+                }
             }
-            itemView.setOnClickListener { onClick?.invoke(item, bindingAdapterPosition) }
-            remove.setOnClickListener { onRemove?.invoke(item, bindingAdapterPosition) }
+            remove.setOnFocusChangeListener { view, focused ->
+                FocusFx.apply(view, focused)
+                if (focused) setHighlighted(item.stableId)
+            }
+            itemView.setOnClickListener {
+                setHighlighted(item.stableId)
+                itemView.requestFocus()
+                onClick?.invoke(item, bindingAdapterPosition)
+            }
+            remove.setOnClickListener {
+                setHighlighted(item.stableId)
+                remove.requestFocus()
+                onRemove?.invoke(item, bindingAdapterPosition)
+            }
         }
     }
 }

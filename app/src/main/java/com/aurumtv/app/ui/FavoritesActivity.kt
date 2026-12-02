@@ -12,6 +12,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.aurumtv.app.R
 import com.aurumtv.app.data.ContentStore
 import com.aurumtv.app.data.M3uParser
+import com.aurumtv.app.report.ErrorReporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,6 +54,7 @@ class FavoritesActivity : ListScreenBase() {
 
     /** stableId → profileId, so removal knows which profile owns the row. */
     private var favProfileIds: Map<String, String> = emptyMap()
+    private var loadSeq = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,6 +80,9 @@ class FavoritesActivity : ListScreenBase() {
         rvFavMovies.adapter = movieAdapter
         rvFavSeries.adapter = seriesAdapter
         bindSidebarCollapseOnListEntry(rvFavChannels, rvFavMovies, rvFavSeries)
+        registerHighlightOwner(chanAdapter)
+        registerHighlightOwner(movieAdapter)
+        registerHighlightOwner(seriesAdapter)
 
         findViewById<Button>(R.id.favBrowseChannels).setOnClickListener { navigateTo(AurumSidebar.Screen.LIVE) }
         findViewById<Button>(R.id.favBrowseMovies).setOnClickListener { navigateTo(AurumSidebar.Screen.MOVIES) }
@@ -95,74 +100,111 @@ class FavoritesActivity : ListScreenBase() {
     }
 
     private fun loadFavorites() {
+        val seq = ++loadSeq
         lifecycleScope.launch {
-            val data = withContext(Dispatchers.IO) {
-                val store = UiData.content(this@FavoritesActivity)
-                val chans = store.favorites(M3uParser.ContentKind.CHANNEL)
-                val movies = store.favorites(M3uParser.ContentKind.FILM)
-                val series = store.favorites(M3uParser.ContentKind.SERIES)
-                val chanRows = chans.mapNotNull { fav ->
-                    store.channelById(fav.contentKey)?.let {
-                        FavRowAdapter.FavRowItem(
-                            it.id, M3uParser.ContentKind.CHANNEL.name,
-                            it.displayNameOverride ?: it.name, "", it.logoUrl,
-                        )
+            try {
+                val data = withContext(Dispatchers.IO) {
+                    val store = UiData.content(this@FavoritesActivity)
+                    val chans = store.favorites(M3uParser.ContentKind.CHANNEL)
+                    val movies = store.favorites(M3uParser.ContentKind.FILM)
+                    val series = store.favorites(M3uParser.ContentKind.SERIES)
+                    val chanRows = chans.mapNotNull { fav ->
+                        store.channelById(fav.contentKey)?.let {
+                            FavRowAdapter.FavRowItem(
+                                it.id, M3uParser.ContentKind.CHANNEL.name,
+                                it.displayNameOverride ?: it.name, "", it.logoUrl,
+                            )
+                        }
                     }
-                }
-                val movieRows = movies.mapNotNull { fav ->
-                    store.movieById(fav.contentKey)?.let {
-                        FavRowAdapter.FavRowItem(
-                            it.id, M3uParser.ContentKind.FILM.name,
-                            it.displayNameOverride ?: it.name, "", it.posterUrl,
-                        )
+                    val movieRows = movies.mapNotNull { fav ->
+                        store.movieById(fav.contentKey)?.let {
+                            FavRowAdapter.FavRowItem(
+                                it.id, M3uParser.ContentKind.FILM.name,
+                                it.displayNameOverride ?: it.name, "", it.posterUrl,
+                            )
+                        }
                     }
-                }
-                val seriesRows = series.mapNotNull { fav ->
-                    store.seriesById(fav.contentKey)?.let {
-                        FavRowAdapter.FavRowItem(
-                            it.id, M3uParser.ContentKind.SERIES.name,
-                            it.displayNameOverride ?: it.title, "", it.posterUrl,
-                        )
+                    val seriesRows = series.mapNotNull { fav ->
+                        store.seriesById(fav.contentKey)?.let {
+                            FavRowAdapter.FavRowItem(
+                                it.id, M3uParser.ContentKind.SERIES.name,
+                                it.displayNameOverride ?: it.title, "", it.posterUrl,
+                            )
+                        }
                     }
+                    val profileMap = (chans + movies + series)
+                        .associate { it.contentKey to it.profileId }
+                    val orphanCount = (chans.size - chanRows.size) +
+                        (movies.size - movieRows.size) + (series.size - seriesRows.size)
+                    Triple(chanRows, movieRows, seriesRows) to (profileMap to orphanCount)
                 }
-                val profileMap = (chans + movies + series)
-                    .associate { it.contentKey to it.profileId }
-                Triple(chanRows, movieRows, seriesRows) to profileMap
+                if (seq != loadSeq) return@launch
+                favProfileIds = data.second.first
+                if (data.second.second > 0) {
+                    ErrorReporter.reportTechnical(
+                        this@FavoritesActivity, ErrorReporter.TYPE_FAVORITES_ERROR,
+                        "favorites", "orphan-favorite-rows",
+                        mapOf("orphanCount" to data.second.second.toString()),
+                    )
+                }
+                chanAdapter.setItems(data.first.first)
+                movieAdapter.setItems(data.first.second)
+                seriesAdapter.setItems(data.first.third)
+                favEmptyChannels.visibility = if (data.first.first.isEmpty()) View.VISIBLE else View.GONE
+                favEmptyMovies.visibility = if (data.first.second.isEmpty()) View.VISIBLE else View.GONE
+                favEmptySeries.visibility = if (data.first.third.isEmpty()) View.VISIBLE else View.GONE
+                if (sidebar?.isCollapsed() != true) return@launch
+                val first = when {
+                    data.first.first.isNotEmpty() -> rvFavChannels
+                    data.first.second.isNotEmpty() -> rvFavMovies
+                    data.first.third.isNotEmpty() -> rvFavSeries
+                    else -> findViewById<Button>(R.id.favBrowseChannels)
+                }
+                focusSoon((first as? ViewGroup)?.getChildAt(0) ?: first)
+            } catch (throwable: Throwable) {
+                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                if (seq != loadSeq) return@launch
+                ErrorReporter.reportThrowable(
+                    this@FavoritesActivity, ErrorReporter.TYPE_FAVORITES_ERROR,
+                    "favorites", "load-favorites", throwable,
+                )
+                favEmptyChannels.visibility = View.VISIBLE
+                favEmptyMovies.visibility = View.VISIBLE
+                favEmptySeries.visibility = View.VISIBLE
             }
-            favProfileIds = data.second
-            chanAdapter.setItems(data.first.first)
-            movieAdapter.setItems(data.first.second)
-            seriesAdapter.setItems(data.first.third)
-            favEmptyChannels.visibility = if (data.first.first.isEmpty()) View.VISIBLE else View.GONE
-            favEmptyMovies.visibility = if (data.first.second.isEmpty()) View.VISIBLE else View.GONE
-            favEmptySeries.visibility = if (data.first.third.isEmpty()) View.VISIBLE else View.GONE
-            // Initial focus stays on the sidebar (owner rule: collapse
-            // only when the user moves into a list). Once collapsed,
-            // restore focus into the first non-empty section.
-            if (sidebar?.isCollapsed() != true) return@launch
-            val first = when {
-                data.first.first.isNotEmpty() -> rvFavChannels
-                data.first.second.isNotEmpty() -> rvFavMovies
-                data.first.third.isNotEmpty() -> rvFavSeries
-                else -> findViewById<Button>(R.id.favBrowseChannels)
-            }
-            focusSoon((first as? ViewGroup)?.getChildAt(0) ?: first)
         }
     }
 
     private fun openFavChannel(item: FavRowAdapter.FavRowItem) {
         lifecycleScope.launch {
-            val channel = withContext(Dispatchers.IO) {
-                UiData.content(this@FavoritesActivity).channelById(item.stableId)
-            } ?: return@launch
-            openPlayer(
-                url = channel.url,
-                title = channel.displayNameOverride ?: channel.name,
-                isLive = true,
-                contentKind = M3uParser.ContentKind.CHANNEL.name,
-                contentId = channel.id,
-                profileId = channel.profileId,
-            )
+            try {
+                val channel = withContext(Dispatchers.IO) {
+                    UiData.content(this@FavoritesActivity).channelById(item.stableId)
+                }
+                if (channel == null) {
+                    ErrorReporter.reportTechnical(
+                        this@FavoritesActivity, ErrorReporter.TYPE_FAVORITES_ERROR,
+                        "favorites", "open-channel-missing",
+                        mapOf("kind" to "CHANNEL"),
+                    )
+                    return@launch
+                }
+                openPlayer(
+                    url = channel.url,
+                    title = channel.displayNameOverride ?: channel.name,
+                    isLive = true,
+                    contentKind = M3uParser.ContentKind.CHANNEL.name,
+                    contentId = channel.id,
+                    profileId = channel.profileId,
+                )
+            } catch (throwable: Throwable) {
+                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                ErrorReporter.reportThrowable(
+                    this@FavoritesActivity, ErrorReporter.TYPE_FAVORITES_ERROR,
+                    "favorites", "open-channel", throwable,
+                    mapOf("kind" to "CHANNEL"),
+                )
+            }
         }
     }
 
@@ -177,8 +219,15 @@ class FavoritesActivity : ListScreenBase() {
     }
 
     private fun removeFav(kind: M3uParser.ContentKind, item: FavRowAdapter.FavRowItem) {
-        val profileId = favProfileIds[item.stableId] ?: return
-        write {
+        val profileId = favProfileIds[item.stableId] ?: run {
+            ErrorReporter.reportTechnical(
+                this, ErrorReporter.TYPE_FAVORITES_ERROR,
+                "favorites", "remove-missing-profile",
+                mapOf("kind" to kind.name),
+            )
+            return
+        }
+        write(area = "favorites", operation = "remove-${kind.name.lowercase()}") {
             UiData.content(this).toggleFavorite(profileId, kind, item.stableId)
         }
         loadFavorites()

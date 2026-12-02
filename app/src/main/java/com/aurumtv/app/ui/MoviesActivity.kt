@@ -15,6 +15,7 @@ import com.aurumtv.app.data.ContentStore
 import com.aurumtv.app.data.M3uParser
 import com.aurumtv.app.data.MovieEntity
 import com.aurumtv.app.data.PackageEntity
+import com.aurumtv.app.report.ErrorReporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -47,11 +48,13 @@ class MoviesActivity : ListScreenBase() {
 
     private val pkgAdapter = ListRowAdapter(
         onFocus = { item, _ -> onPackageFocused(item) },
+        onClick = { item, _ -> onPackageClicked(item) },
         onLongPress = { item, _ -> openPackageMgmt(item) },
         onRegisterLongPress = { view, handler -> registerLongPress(view, handler) },
     )
     private val itemAdapter = ListRowAdapter(
         onFocus = { item, _ -> onItemFocused(item) },
+        onClick = { item, _ -> onItemClicked(item) },
         onDoubleClick = { item, _ -> openSelectedItem(item) },
         onLongPress = { item, _ -> openItemMgmt(item) },
         onRegisterLongPress = { view, handler -> registerLongPress(view, handler) },
@@ -65,6 +68,10 @@ class MoviesActivity : ListScreenBase() {
     private var itemEndReached = false
     private var selectedItem: MovieEntity? = null
     private var loadJob: Job? = null
+    private var packageLocked: Map<String, Boolean> = emptyMap()
+    private var packageLoadSeq = 0
+    private var contentLoadSeq = 0
+    private var loadedPackageId: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -97,6 +104,8 @@ class MoviesActivity : ListScreenBase() {
         rvItems.setHasFixedSize(true)
         attachPaging(rvItems) { loadNextPage() }
         bindSidebarCollapseOnListEntry(rvPackages, rvItems)
+        registerHighlightOwner(pkgAdapter)
+        registerHighlightOwner(itemAdapter)
         loadPackages()
     }
 
@@ -105,34 +114,94 @@ class MoviesActivity : ListScreenBase() {
         loadPackages()
     }
 
-    private fun loadPackages() {
+    private fun loadPackages(forceContent: Boolean = false) {
+        val seq = ++packageLoadSeq
         load(
+            area = "movies", operation = "load-packages",
             block = {
                 UiData.content(this).mergedPackages(M3uParser.ContentKind.FILM)
             },
             onResult = { pkgs ->
-            packages = pkgs
-            pkgAdapter.setItems(
-                listOf(ListRowAdapter.RowItem(ContentStore.ALL_PACKAGES_ID, getString(R.string.all_movies))) +
-                    pkgs.map {
-                        ListRowAdapter.RowItem(it.id, it.displayNameOverride ?: it.name, isLocked = it.locked)
-                    },
-            )
-            if (pkgAdapter.itemCount > 0) {
-                restoreFocus("movies_pkgs", rvPackages.getChildAt(0) ?: rvPackages) { id ->
-                    val pos = pkgAdapter.positionOf(id)
-                    if (pos >= 0) rvPackages.layoutManager?.findViewByPosition(pos) else null
+                if (seq != packageLoadSeq) return@load
+                packages = pkgs
+                packageLocked = pkgs.associate { it.id to it.locked }
+                if (selectedPackageId != ContentStore.ALL_PACKAGES_ID &&
+                    pkgs.none { it.id == selectedPackageId }
+                ) {
+                    selectedPackageId = ContentStore.ALL_PACKAGES_ID
+                    loadedPackageId = null
+                }
+                pkgAdapter.setItems(
+                    listOf(ListRowAdapter.RowItem(ContentStore.ALL_PACKAGES_ID, getString(R.string.all_movies))) +
+                        pkgs.map {
+                            ListRowAdapter.RowItem(it.id, it.displayNameOverride ?: it.name, isLocked = it.locked)
+                        },
+                )
+                ensureSelectedContent(forceContent)
+                if (pkgAdapter.itemCount > 0) {
+                    restoreFocus("movies_pkgs", rvPackages.getChildAt(0) ?: rvPackages) { id ->
+                        val pos = pkgAdapter.positionOf(id)
+                        if (pos >= 0) rvPackages.layoutManager?.findViewByPosition(pos) else null
+                    }
+                }
+            },
+            onError = {
+                (moviesEmpty as TextView).setText(R.string.loading_error)
+                moviesEmpty.visibility = View.VISIBLE
+                detailPanel.visibility = View.GONE
+            },
+        )
+    }
+
+    private fun ensureSelectedContent(force: Boolean = false) {
+        if (isSelectedLocked()) {
+            showLockedPackage()
+            return
+        }
+        if (force || loadedPackageId != selectedPackageId) loadPage(0, force = true)
+    }
+
+    private fun isSelectedLocked(): Boolean =
+        packageLocked[selectedPackageId] == true &&
+            !com.aurumtv.app.settings.KidsLock.isSessionUnlocked()
+
+    private fun showLockedPackage() {
+        contentLoadSeq++
+        loadJob?.cancel()
+        itemLoading = false
+        loadedPackageId = null
+        items.clear()
+        itemAdapter.setItems(emptyList())
+        selectedItem = null
+        detailPanel.visibility = View.GONE
+        (moviesEmpty as TextView).setText(R.string.locked_toast)
+        moviesEmpty.visibility = View.VISIBLE
+    }
+
+    private fun selectPackage(item: ListRowAdapter.RowItem, openLocked: Boolean) {
+        val changed = item.stableId != selectedPackageId
+        selectedPackageId = item.stableId
+        if (isSelectedLocked()) {
+            showLockedPackage()
+            if (openLocked) {
+                ParentalGate.openIfUnlocked(this, true) {
+                    loadedPackageId = null
+                    ensureSelectedContent(force = true)
                 }
             }
-        },
-        )
+            return
+        }
+        if (changed || loadedPackageId != selectedPackageId) loadPage(0, force = true)
     }
 
     private fun onPackageFocused(item: ListRowAdapter.RowItem) {
         FocusMemory.save("movies_pkgs", item.stableId)
-        if (item.stableId == selectedPackageId) return
-        selectedPackageId = item.stableId
-        loadPage(0)
+        selectPackage(item, openLocked = false)
+    }
+
+    private fun onPackageClicked(item: ListRowAdapter.RowItem) {
+        FocusMemory.save("movies_pkgs", item.stableId)
+        selectPackage(item, openLocked = true)
     }
 
     private fun openPackageMgmt(item: ListRowAdapter.RowItem) {
@@ -142,46 +211,96 @@ class MoviesActivity : ListScreenBase() {
             pkg.profileId, pkg.id, pkg.displayNameOverride ?: pkg.name,
             M3uParser.ContentKind.FILM, pkg.locked, false,
         )
-        panel.onChanged = { loadPackages() }
+        panel.onChanged = { loadPackages(forceContent = true) }
         panel.show(supportFragmentManager, "mgmt")
     }
 
-    private fun loadPage(page: Int) {
-        if (itemLoading) return
+    private fun loadPage(page: Int, force: Boolean = false) {
+        if (page > 0 && (itemLoading || itemEndReached)) return
+        if (page == 0 && isSelectedLocked()) {
+            showLockedPackage()
+            return
+        }
+        val seq = ++contentLoadSeq
+        val pkgId = selectedPackageId
         itemLoading = true
         if (page == 0) {
             items.clear()
             itemAdapter.setItems(emptyList())
             itemEndReached = false
+            itemPage = 0
+            (moviesEmpty as TextView).setText(R.string.no_movie_pkg)
+            moviesEmpty.visibility = View.GONE
         }
-        val pkgId = selectedPackageId
         loadJob?.cancel()
         loadJob = lifecycleScope.launch {
-            val batch = withContext(Dispatchers.IO) {
-                UiData.content(this@MoviesActivity).moviesByPackage(pkgId, page)
-            }
-            itemLoading = false
-            if (pkgId != selectedPackageId) return@launch
-            if (batch.isEmpty()) itemEndReached = true
-            else {
-                items += batch
-                if (batch.size < ContentStore.PAGE_SIZE) itemEndReached = true
-            }
-            itemPage = page
-            itemAdapter.setItems(
-                items.map {
-                    ListRowAdapter.RowItem(
-                        it.id, it.displayNameOverride ?: it.name,
-                        isFavorite = it.isFavorite, showStar = it.isFavorite,
+            try {
+                val (batch, totalCount) = withContext(Dispatchers.IO) {
+                    val store = UiData.content(this@MoviesActivity)
+                    val rows = store.moviesByPackage(pkgId, page)
+                    val total = if (page == 0 && rows.isEmpty()) {
+                        store.countMoviesByPackage(pkgId)
+                    } else {
+                        -1
+                    }
+                    rows to total
+                }
+                if (seq != contentLoadSeq || pkgId != selectedPackageId) return@launch
+                itemLoading = false
+                if (batch.isEmpty()) itemEndReached = true
+                else {
+                    items += batch
+                    if (batch.size < ContentStore.PAGE_SIZE) itemEndReached = true
+                }
+                itemPage = page
+                if (page == 0) loadedPackageId = pkgId
+                showItemRows()
+                moviesEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+                if (page == 0 && items.isEmpty() && packages.isNotEmpty()) {
+                    ErrorReporter.reportTechnical(
+                        this@MoviesActivity, ErrorReporter.TYPE_CONTENT_EMPTY,
+                        "movies", "empty-content-page",
+                        mapOf(
+                            "kind" to "FILM",
+                            "packageCount" to packages.size.toString(),
+                            "totalCount" to totalCount.toString(),
+                            "allPackages" to (pkgId == ContentStore.ALL_PACKAGES_ID).toString(),
+                        ),
                     )
-                },
-            )
-            moviesEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
-            if (page == 0 && items.isNotEmpty()) {
-                selectedItem = items[0]
-                showDetail(items[0])
+                }
+                if (page == 0 && items.isNotEmpty()) {
+                    selectedItem = items[0]
+                    showDetail(items[0])
+                } else if (page == 0) {
+                    selectedItem = null
+                    detailPanel.visibility = View.GONE
+                }
+            } catch (throwable: Throwable) {
+                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                if (seq != contentLoadSeq) return@launch
+                itemLoading = false
+                loadedPackageId = null
+                ErrorReporter.reportThrowable(
+                    this@MoviesActivity, ErrorReporter.TYPE_CONTENT_LOAD_ERROR,
+                    "movies", "load-movies-page-$page", throwable,
+                    mapOf("kind" to "FILM", "packageCount" to packages.size.toString()),
+                )
+                (moviesEmpty as TextView).setText(R.string.loading_error)
+                moviesEmpty.visibility = View.VISIBLE
+                detailPanel.visibility = View.GONE
             }
         }
+    }
+
+    private fun showItemRows() {
+        itemAdapter.setItems(
+            items.map {
+                ListRowAdapter.RowItem(
+                    it.id, it.displayNameOverride ?: it.name,
+                    isFavorite = it.isFavorite, showStar = it.isFavorite,
+                )
+            },
+        )
     }
 
     private fun loadNextPage() {
@@ -238,7 +357,7 @@ class MoviesActivity : ListScreenBase() {
     }
 
     private fun toggleFav(movie: MovieEntity) {
-        write {
+        write(area = "favorites", operation = "toggle-movie") {
             UiData.content(this).toggleFavorite(
                 movie.profileId, M3uParser.ContentKind.FILM, movie.id,
             )
@@ -251,15 +370,16 @@ class MoviesActivity : ListScreenBase() {
         showChannelRowsRefresh()
     }
 
-    private fun showChannelRowsRefresh() {
-        itemAdapter.setItems(
-            items.map {
-                ListRowAdapter.RowItem(
-                    it.id, it.displayNameOverride ?: it.name,
-                    isFavorite = it.isFavorite, showStar = it.isFavorite,
-                )
-            },
-        )
+    private fun showChannelRowsRefresh() = showItemRows()
+
+    private fun onItemClicked(item: ListRowAdapter.RowItem) {
+        FocusMemory.save("movies_items", item.stableId)
+        val movie = items.firstOrNull { it.id == item.stableId } ?: run {
+            reportUiAnomaly("movie-click-missing-row")
+            return
+        }
+        selectedItem = movie
+        showDetail(movie)
     }
 
     private fun openItemMgmt(item: ListRowAdapter.RowItem) {
@@ -269,7 +389,7 @@ class MoviesActivity : ListScreenBase() {
             movie.displayNameOverride ?: movie.name,
             M3uParser.ContentKind.FILM, movie.isFavorite, false,
         )
-        panel.onChanged = { loadPage(0) }
+        panel.onChanged = { loadPackages(forceContent = true) }
         panel.show(supportFragmentManager, "mgmt")
     }
 

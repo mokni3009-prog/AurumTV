@@ -2,6 +2,7 @@
 <!-- List row text: ink by default, dark on the gold focus background.
      (Prototype: .list-item:focus { color:#241a00; font-weight:700 }.) -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_activated="true" android:color="@color/aurum_on_gold" />
     <item android:state_focused="true" android:color="@color/aurum_on_gold" />
     <item android:state_pressed="true" android:color="@color/aurum_on_gold" />
     <item android:color="@color/aurum_ink" />

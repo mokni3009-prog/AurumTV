@@ -2,6 +2,20 @@
 <!-- Gold button (prototype .btn-gold): gold gradient, 10dp radius.
      Focused: cream outline (prototype :focus-visible 3px outline + glow). -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_activated="true">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="135"
+                android:startColor="@color/aurum_gold_grad_start"
+                android:centerColor="@color/aurum_gold"
+                android:endColor="@color/aurum_gold2"
+                android:type="linear" />
+            <stroke
+                android:width="2dp"
+                android:color="@color/aurum_cream" />
+            <corners android:radius="@dimen/aurum_radius_small" />
+        </shape>
+    </item>
     <item android:state_focused="true">
         <shape android:shape="rectangle">
             <gradient

@@ -24,6 +24,7 @@
 
         <TextView
             android:id="@+id/rowTitle"
+            android:duplicateParentState="true"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textColor="@color/setting_row_title"
@@ -31,6 +32,7 @@
 
         <TextView
             android:id="@+id/rowSummary"
+            android:duplicateParentState="true"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:paddingTop="2dp"
@@ -40,6 +42,7 @@
 
     <TextView
         android:id="@+id/rowValue"
+        android:duplicateParentState="true"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center_vertical"

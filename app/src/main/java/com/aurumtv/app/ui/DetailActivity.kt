@@ -18,6 +18,7 @@ import com.aurumtv.app.data.EpisodeEntity
 import com.aurumtv.app.data.M3uParser
 import com.aurumtv.app.data.MovieEntity
 import com.aurumtv.app.data.SeriesEntity
+import com.aurumtv.app.report.ErrorReporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -100,6 +101,7 @@ class DetailActivity : AurumActivity() {
 
     private fun loadContent() {
         lifecycleScope.launch {
+            try {
             val data = withContext(Dispatchers.IO) {
                 val store = UiData.content(this@DetailActivity)
                 if (kind == M3uParser.ContentKind.FILM) {
@@ -117,8 +119,23 @@ class DetailActivity : AurumActivity() {
             movie = data.first
             series = data.second
             val pkgName = data.third
+            if (movie == null && series == null) {
+                ErrorReporter.reportTechnical(
+                    this@DetailActivity, ErrorReporter.TYPE_CONTENT_EMPTY,
+                    "detail", "content-missing",
+                    mapOf("kind" to kind.name),
+                )
+            }
             movie?.let { showMovie(it, pkgName) }
             series?.let { showSeries(it, pkgName) }
+            } catch (throwable: Throwable) {
+                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                ErrorReporter.reportThrowable(
+                    this@DetailActivity, ErrorReporter.TYPE_CONTENT_LOAD_ERROR,
+                    "detail", "load-content", throwable,
+                    mapOf("kind" to kind.name),
+                )
+            }
         }
     }
 
@@ -168,6 +185,7 @@ class DetailActivity : AurumActivity() {
 
     private fun loadEpisodes(s: SeriesEntity, pkgName: String) {
         lifecycleScope.launch {
+            try {
             val episodes = withContext(Dispatchers.IO) {
                 val store = UiData.content(this@DetailActivity)
                 val all = mutableListOf<EpisodeEntity>()
@@ -193,8 +211,23 @@ class DetailActivity : AurumActivity() {
                     },
                 ),
             )
+            if (episodes.isEmpty()) {
+                ErrorReporter.reportTechnical(
+                    this@DetailActivity, ErrorReporter.TYPE_CONTENT_EMPTY,
+                    "detail", "empty-episodes",
+                    mapOf("kind" to "SERIES", "episodeCount" to "0"),
+                )
+            }
             showSeasonSeg()
             showEpisodes()
+            } catch (throwable: Throwable) {
+                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                ErrorReporter.reportThrowable(
+                    this@DetailActivity, ErrorReporter.TYPE_CONTENT_LOAD_ERROR,
+                    "detail", "load-episodes", throwable,
+                    mapOf("kind" to "SERIES"),
+                )
+            }
         }
     }
 
@@ -243,10 +276,24 @@ class DetailActivity : AurumActivity() {
             startPlayer(it.url, it.displayNameOverride ?: it.name, it.id, it.profileId, 0L)
             return
         }
-        val s = series ?: return
+        val s = series ?: run {
+            ErrorReporter.reportTechnical(
+                this, ErrorReporter.TYPE_UI_ERROR,
+                "detail", "watch-without-content",
+                mapOf("kind" to kind.name),
+            )
+            return
+        }
         val first = episodesBySeason[selectedSeason]?.firstOrNull()
             ?: episodesBySeason.values.firstOrNull()?.firstOrNull()
-            ?: return
+            ?: run {
+                ErrorReporter.reportTechnical(
+                    this, ErrorReporter.TYPE_CONTENT_EMPTY,
+                    "detail", "watch-no-episode",
+                    mapOf("kind" to "SERIES", "episodeCount" to "0"),
+                )
+                return
+            }
         openEpisode(s, first)
     }
 
@@ -280,15 +327,42 @@ class DetailActivity : AurumActivity() {
             putExtra(NavArgs.EXTRA_EPISODE_INDEX, episodeIndex)
             putExtra(NavArgs.EXTRA_POSITION_MS, positionMs)
         }
-        startActivity(intent)
-        overridePendingTransition(0, 0)
+        try {
+            startActivity(intent)
+            overridePendingTransition(0, 0)
+        } catch (throwable: Throwable) {
+            ErrorReporter.reportThrowable(
+                this, ErrorReporter.TYPE_NAVIGATION_ERROR,
+                "detail", "open-player", throwable,
+                mapOf("kind" to kind.name),
+            )
+        }
     }
 
     private fun toggleFav() {
         val store = UiData.content(this)
         lifecycleScope.launch(Dispatchers.IO) {
-            movie?.let { store.toggleFavorite(it.profileId, M3uParser.ContentKind.FILM, it.id) }
-            series?.let { store.toggleFavorite(it.profileId, M3uParser.ContentKind.SERIES, it.id) }
+            try {
+                val result = movie?.let {
+                    store.toggleFavorite(it.profileId, M3uParser.ContentKind.FILM, it.id)
+                } ?: series?.let {
+                    store.toggleFavorite(it.profileId, M3uParser.ContentKind.SERIES, it.id)
+                }
+                result?.onFailure { throwable ->
+                    ErrorReporter.reportThrowable(
+                        this@DetailActivity, ErrorReporter.TYPE_FAVORITES_ERROR,
+                        "detail", "toggle-favorite", throwable,
+                        mapOf("kind" to kind.name),
+                    )
+                }
+            } catch (throwable: Throwable) {
+                if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+                ErrorReporter.reportThrowable(
+                    this@DetailActivity, ErrorReporter.TYPE_FAVORITES_ERROR,
+                    "detail", "toggle-favorite", throwable,
+                    mapOf("kind" to kind.name),
+                )
+            }
         }
         isFavorite = !isFavorite
         btnFav.setText(if (isFavorite) R.string.in_favs else R.string.add_fav)

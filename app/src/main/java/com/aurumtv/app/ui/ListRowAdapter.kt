@@ -20,7 +20,7 @@ class ListRowAdapter(
     private val onDoubleClick: ((RowItem, Int) -> Unit)? = null,
     private val onLongPress: ((RowItem, Int) -> Unit)? = null,
     private val onRegisterLongPress: ((View, () -> Boolean) -> Unit)? = null,
-) : RecyclerView.Adapter<ListRowAdapter.Holder>() {
+) : RecyclerView.Adapter<ListRowAdapter.Holder>(), HighlightOwner {
 
     data class RowItem(
         val stableId: String,
@@ -33,6 +33,11 @@ class ListRowAdapter(
     )
 
     private var items: List<RowItem> = emptyList()
+    private val highlight = SingleHighlightState()
+
+    /** Host hook: this list claimed the single highlight — clear siblings. */
+    override var onHighlighted: (() -> Unit)? = null
+
     private var lastClickMs = 0L
     private var lastClickId: String? = null
 
@@ -50,6 +55,23 @@ class ListRowAdapter(
     fun itemAt(position: Int): RowItem? = items.getOrNull(position)
 
     fun positionOf(stableId: String): Int = items.indexOfFirst { it.stableId == stableId }
+
+    /** Highlight [stableId] (gold gradient via state_activated). */
+    fun setHighlighted(stableId: String) {
+        val previous = highlight.claim(stableId)
+        if (previous != null && previous != stableId) {
+            positionOf(previous).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+        }
+        positionOf(stableId).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+        onHighlighted?.invoke()
+    }
+
+    override fun clearHighlight() {
+        val previous = highlight.clear() ?: return
+        positionOf(previous).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+    }
+
+    fun highlightedId(): String? = highlight.highlightedId
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val view = LayoutInflater.from(parent.context)
@@ -70,7 +92,11 @@ class ListRowAdapter(
         private val star: TextView = view.findViewById(R.id.rowStar)
 
         fun bind(item: RowItem, position: Int) {
+            val highlighted = highlight.isHighlighted(item.stableId)
+            itemView.isActivated = highlighted
+            itemView.isSelected = highlighted
             name.text = item.name
+            name.setRowFocused(highlighted || itemView.isFocused)
             itemView.alpha = if (item.dimmed) 0.45f else 1f
             lock.visibility = if (item.isLocked) View.VISIBLE else View.GONE
             if (item.showStar) {
@@ -79,18 +105,28 @@ class ListRowAdapter(
                 star.setTextColor(
                     ContextCompat.getColor(
                         itemView.context,
-                        if (item.isFavorite) R.color.aurum_gold else R.color.aurum_ink_faint,
+                        when { highlighted -> R.color.aurum_on_gold; item.isFavorite -> R.color.aurum_gold; else -> R.color.aurum_ink_faint },
                     ),
                 )
             } else {
                 star.visibility = View.GONE
             }
-            FocusFx.attach(itemView)
-            itemView.setOnFocusChangeListener { _, focused ->
-                name.setRowFocused(focused)
-                if (focused) onFocus?.invoke(item, bindingAdapterPosition)
+            itemView.setOnFocusChangeListener { view, focused ->
+                FocusFx.apply(view, focused)
+                if (focused) {
+                    setHighlighted(item.stableId)
+                    name.setRowFocused(true)
+                    onFocus?.invoke(item, bindingAdapterPosition)
+                } else if (!highlight.isHighlighted(item.stableId)) {
+                    name.setRowFocused(false)
+                }
             }
             itemView.setOnClickListener {
+                // Touch does not move Android focus by itself: claim the
+                // single highlight explicitly, then take focus so the
+                // D-pad continues from the tapped row.
+                setHighlighted(item.stableId)
+                itemView.requestFocus()
                 val now = System.currentTimeMillis()
                 if (lastClickId == item.stableId && now - lastClickMs < 300L) {
                     lastClickId = null

@@ -9,6 +9,7 @@
     android:background="@drawable/bg_mgmt_check"
     android:clickable="true"
     android:focusable="true"
+    android:focusableInTouchMode="true"
     android:gravity="center_vertical"
     android:minHeight="46dp"
     android:orientation="horizontal"
@@ -19,6 +20,7 @@
 
     <TextView
         android:id="@+id/mgmtBox"
+        android:duplicateParentState="true"
         android:layout_width="20dp"
         android:layout_height="20dp"
         android:background="@drawable/bg_mgmt_box"
@@ -32,11 +34,12 @@
 
     <TextView
         android:id="@+id/mgmtGrip"
+        android:duplicateParentState="true"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:fontFamily="@font/font_body"
         android:text="⠿"
-        android:textColor="@color/aurum_ink_faint"
+        android:textColor="@color/text_sub_item"
         android:textSize="13sp"
         android:visibility="gone" />
 

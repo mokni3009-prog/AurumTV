@@ -17,6 +17,7 @@
 
     <TextView
         android:id="@+id/selftestStatus"
+        android:duplicateParentState="true"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:textColor="@color/setting_row_title"
@@ -24,6 +25,7 @@
 
     <TextView
         android:id="@+id/selftestRerun"
+        android:duplicateParentState="true"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:paddingTop="6dp"

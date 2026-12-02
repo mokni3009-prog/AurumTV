@@ -15,7 +15,7 @@ import com.aurumtv.app.R
  */
 class MgmtAdapter(
     private val onClick: ((MgmtRow) -> Unit)? = null,
-) : RecyclerView.Adapter<MgmtAdapter.Holder>() {
+) : RecyclerView.Adapter<MgmtAdapter.Holder>(), HighlightOwner {
 
     sealed class MgmtRow(val id: String, val label: String) {
         class Option(id: String, label: String, val danger: Boolean = false) : MgmtRow(id, label)
@@ -25,6 +25,24 @@ class MgmtAdapter(
     }
 
     private var items: List<MgmtRow> = emptyList()
+    private val highlight = SingleHighlightState()
+    override var onHighlighted: (() -> Unit)? = null
+
+    private fun positionOf(id: String): Int = items.indexOfFirst { it.id == id }
+
+    fun setHighlighted(id: String) {
+        val previous = highlight.claim(id)
+        if (previous != null && previous != id) {
+            positionOf(previous).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+        }
+        positionOf(id).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+        onHighlighted?.invoke()
+    }
+
+    override fun clearHighlight() {
+        val previous = highlight.clear() ?: return
+        positionOf(previous).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+    }
 
     init {
         setHasStableIds(true)
@@ -55,6 +73,10 @@ class MgmtAdapter(
         private val name: MarqueeTextView = view.findViewById(R.id.mgmtName)
 
         fun bind(row: MgmtRow) {
+            val highlighted = highlight.isHighlighted(row.id)
+            itemView.isActivated = highlighted
+            itemView.isSelected = highlighted
+            name.setRowFocused(highlighted || itemView.isFocused)
             name.text = row.label
             when (row) {
                 is MgmtRow.Option -> {
@@ -64,7 +86,7 @@ class MgmtAdapter(
                         if (row.danger) R.drawable.bg_mgmt_opt_danger else R.drawable.bg_mgmt_opt,
                     )
                     name.setTextColor(
-                        ContextCompat.getColor(
+                        ContextCompat.getColorStateList(
                             itemView.context,
                             if (row.danger) R.color.text_mgmt_opt_danger else R.color.text_mgmt_opt,
                         ),
@@ -84,32 +106,46 @@ class MgmtAdapter(
                         ),
                     )
                     name.setTextColor(
-                        ContextCompat.getColor(itemView.context, R.color.text_mgmt_opt),
+                        ContextCompat.getColorStateList(itemView.context, R.color.text_mgmt_opt),
                     )
                 }
                 is MgmtRow.Reorder -> {
                     box.visibility = View.GONE
                     grip.visibility = View.VISIBLE
                     itemView.setBackgroundResource(R.drawable.bg_mgmt_check)
-                    name.setTextColor(
-                        ContextCompat.getColor(
-                            itemView.context,
-                            if (row.grabbed) R.color.aurum_gold2 else R.color.text_mgmt_opt,
-                        ),
-                    )
+                    if (row.grabbed && !highlighted) {
+                        name.setTextColor(
+                            ContextCompat.getColor(itemView.context, R.color.aurum_gold2),
+                        )
+                    } else {
+                        name.setTextColor(
+                            ContextCompat.getColorStateList(itemView.context, R.color.text_mgmt_opt),
+                        )
+                    }
                 }
                 is MgmtRow.Target -> {
                     box.visibility = View.GONE
                     grip.visibility = View.GONE
                     itemView.setBackgroundResource(R.drawable.bg_mgmt_opt)
                     name.setTextColor(
-                        ContextCompat.getColor(itemView.context, R.color.text_mgmt_opt),
+                        ContextCompat.getColorStateList(itemView.context, R.color.text_mgmt_opt),
                     )
                 }
             }
-            FocusFx.attach(itemView)
-            itemView.setOnFocusChangeListener { _, focused -> name.setRowFocused(focused) }
-            itemView.setOnClickListener { onClick?.invoke(row) }
+            itemView.setOnFocusChangeListener { view, focused ->
+                FocusFx.apply(view, focused)
+                if (focused) {
+                    setHighlighted(row.id)
+                    name.setRowFocused(true)
+                } else if (!highlight.isHighlighted(row.id)) {
+                    name.setRowFocused(false)
+                }
+            }
+            itemView.setOnClickListener {
+                setHighlighted(row.id)
+                itemView.requestFocus()
+                onClick?.invoke(row)
+            }
         }
     }
 }

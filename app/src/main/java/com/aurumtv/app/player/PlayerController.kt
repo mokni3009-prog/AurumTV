@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import com.aurumtv.app.report.ErrorReporter
 
 /**
  * The API the UI layer (`PlayerActivity`) consumes. This is the exact
@@ -109,8 +110,21 @@ class PlayerController(
         pausedByUser = false
         _state.value = PlayerState.Buffering
         playbackJob = scope.launch {
+            ErrorReporter.setPhase("playing")
+            ErrorReporter.markPlaybackStart(
+                appContext, engineMode.name.lowercase(), item.isLive,
+            )
             val firstEngine = coordinator.beginPlayback(item, engineMode)
             if (firstEngine == null) {
+                ErrorReporter.reportTechnical(
+                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                    "playback", "circuit-breaker-open",
+                    mapOf(
+                        "engineMode" to engineMode.name,
+                        "isLive" to item.isLive.toString(),
+                    ),
+                )
+                ErrorReporter.clearPlaybackMarker(appContext)
                 _state.value = PlayerState.Error(coordinator.breakerMessage(item))
                 return@launch
             }
@@ -246,20 +260,35 @@ class PlayerController(
                     return
                 }
                 is AttemptOutcome.Ended -> {
+                    ErrorReporter.clearPlaybackMarker(appContext)
                     _state.value = PlayerState.Ended
                     return
                 }
                 is AttemptOutcome.Failed -> {
+                    reportPlaybackFailure(currentEngineId, item, outcome.error)
                     when (val decision = coordinator.reportError(
                         item, engineMode, currentEngineId, outcome.error,
                     )) {
                         is StabilityCoordinator.LadderDecision.RetrySameEngine -> {
+                            ErrorReporter.reportTechnical(
+                                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                                "playback", "retry-same-engine",
+                                mapOf(
+                                    "engine" to currentEngineId.name,
+                                    "delayMs" to decision.delayMs.toString(),
+                                    "isLive" to item.isLive.toString(),
+                                ),
+                            )
                             delay(decision.delayMs)
                             outcome = attemptOn(
                                 currentEngine, item, resumePositionFor(item),
                             )
                         }
                         is StabilityCoordinator.LadderDecision.TryEngine -> {
+                            ErrorReporter.reportCoordSwitchFailed(
+                                appContext, currentEngineId.name, decision.engine.name,
+                                outcome.error.javaClass.simpleName,
+                            )
                             currentEngineId = decision.engine
                             currentEngine = createEngine(currentEngineId)
                             outcome = attemptOn(
@@ -267,6 +296,12 @@ class PlayerController(
                             )
                         }
                         is StabilityCoordinator.LadderDecision.Fail -> {
+                            ErrorReporter.reportEngineGiveUp(
+                                appContext,
+                                "${currentEngineId.name}:${outcome.error.javaClass.simpleName}",
+                                engineMode != EngineMode.AUTO,
+                            )
+                            ErrorReporter.clearPlaybackMarker(appContext)
                             // Final failure: free the surface/audio now so a
                             // dead engine never holds them past the message.
                             releaseActiveEngine()
@@ -276,6 +311,44 @@ class PlayerController(
                     }
                 }
             }
+        }
+    }
+
+    private fun reportPlaybackFailure(
+        engineId: EngineId,
+        item: PlaybackItem,
+        error: PlaybackError,
+    ) {
+        val detail = error.debugDetail
+            .takeIf { it.matches(Regex("[A-Za-z0-9._-]{1,64}")) }
+            ?: "generic"
+        val httpStatus = (error as? PlaybackError.Permanent4xx)?.httpCode
+            ?: if (error is PlaybackError.ProviderRefusal884) 884
+            else if (error is PlaybackError.RateLimit429) 429
+            else null
+        ErrorReporter.reportTechnical(
+            appContext, ErrorReporter.TYPE_ENGINE_ERROR,
+            "playback", "engine-failure",
+            buildMap {
+                put("engine", engineId.name)
+                put("engineMode", engineMode.name)
+                put("errorClass", error.javaClass.simpleName)
+                put("detail", detail)
+                put("isLive", item.isLive.toString())
+                if (httpStatus != null) put("httpStatus", httpStatus.toString())
+            },
+        )
+        if (httpStatus != null || error is PlaybackError.TransientNetwork) {
+            ErrorReporter.reportTechnical(
+                appContext, ErrorReporter.TYPE_NETWORK_ERROR,
+                "playback", "stream-network-failure",
+                buildMap {
+                    put("engine", engineId.name)
+                    put("errorClass", error.javaClass.simpleName)
+                    put("isLive", item.isLive.toString())
+                    if (httpStatus != null) put("httpStatus", httpStatus.toString())
+                },
+            )
         }
     }
 
@@ -331,6 +404,11 @@ class PlayerController(
                     StallDetector.Verdict.BUFFERING_WEDGED -> {
                         scope.launch {
                             if (activeEngine === engine) {
+                                ErrorReporter.reportEngineHang(
+                                    appContext, engineId.name,
+                                    if (item.isLive) "live" else "vod",
+                                    verdict.name.lowercase(),
+                                )
                                 handleEngineError(
                                     item, engineId,
                                     PlaybackError.EngineCrash("watchdog-$verdict"),
@@ -370,20 +448,36 @@ class PlayerController(
 
     private fun createEngine(engineId: EngineId): IPlayerEngine {
         releaseActiveEngine() // golden rule: old engine fully released first
-        val engine = when (engineId) {
-            EngineId.EXO -> ExoEngine(appContext)
-            EngineId.VLC -> VlcEngine(appContext)
+        try {
+            val engine = when (engineId) {
+                EngineId.EXO -> ExoEngine(appContext)
+                EngineId.VLC -> VlcEngine(appContext)
+            }
+            activeEngine = engine
+            surface?.let { engine.attachSurface(it) }
+            engine.setVolumeGain(volumeGainPercent)
+            return engine
+        } catch (throwable: Throwable) {
+            ErrorReporter.reportThrowable(
+                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                "playback", "create-engine", throwable,
+                mapOf("engine" to engineId.name),
+            )
+            throw throwable
         }
-        activeEngine = engine
-        surface?.let { engine.attachSurface(it) }
-        engine.setVolumeGain(volumeGainPercent)
-        return engine
     }
 
     private fun releaseActiveEngine() {
         val engine = activeEngine
         activeEngine = null
-        engine?.release()
+        try {
+            engine?.release()
+        } catch (throwable: Throwable) {
+            ErrorReporter.reportThrowable(
+                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                "playback", "release-engine", throwable,
+            )
+        }
     }
 
     companion object {
