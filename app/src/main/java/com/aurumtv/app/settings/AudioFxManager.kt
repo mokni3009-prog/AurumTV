@@ -109,14 +109,12 @@ class AudioFxManager private constructor(private val appContext: Context) {
 
     fun capability(): EqCapability = capability
 
-    var isEnabled: Boolean
+    /** Read-only: the stored flag. Use [setEnabled] to change it (it also detaches / re-applies). */
+    val isEnabled: Boolean
         get() = try { prefs.getBoolean(KEY_ENABLED, false) } catch (_: Throwable) { false }
-        private set(value) {
-            try { prefs.edit().putBoolean(KEY_ENABLED, value).apply() } catch (_: Throwable) { }
-        }
 
     fun setEnabled(enabled: Boolean) {
-        isEnabled = enabled
+        try { prefs.edit().putBoolean(KEY_ENABLED, enabled).apply() } catch (_: Throwable) { }
         if (!enabled) detach()
         else applyToAttachedSession()
     }
