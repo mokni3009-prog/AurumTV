@@ -194,6 +194,13 @@ class VlcEngine(context: Context) : IPlayerEngine {
         // across a dropped connection instead of prepare-timeout.
         media.addOption(":http-user-agent=${com.aurumtv.app.VlcUserAgent.value}")
         media.addOption(":http-reconnect=true")
+        // CMCD to the stream server only (owner decision). libVLC has
+        // no per-segment CMCD hook; this static session header is the
+        // available equivalent, ExoPlayer sends full per-segment CMCD.
+        media.addOption(
+            ":http-header=CMCD-Session: sid=\"aurum\",v=1," +
+                "st=" + if (item.isLive) "l" else "v",
+        )
         val vlcSettings = SettingsStore(appContext)
         val cachingMs = when (vlcSettings.bufferProfile) {
             "low" -> 500

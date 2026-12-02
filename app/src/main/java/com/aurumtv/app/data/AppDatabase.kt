@@ -767,6 +767,15 @@ interface CatalogDao {
     @Query("DELETE FROM episodes WHERE id IN (:ids)")
     suspend fun deleteEpisodesByIds(ids: List<String>)
 
+    @Query("DELETE FROM channels WHERE url = :url")
+    suspend fun deleteChannelsByUrl(url: String): Int
+
+    @Query("DELETE FROM movies WHERE url = :url")
+    suspend fun deleteMoviesByUrl(url: String): Int
+
+    @Query("DELETE FROM episodes WHERE url = :url")
+    suspend fun deleteEpisodesByUrl(url: String): Int
+
     // ---- management writes ----
     @Query("UPDATE channels SET packageId = :packageId WHERE id IN (:ids)")
     suspend fun updateChannelPackageIds(ids: List<String>, packageId: String)

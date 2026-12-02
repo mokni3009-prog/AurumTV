@@ -30,6 +30,24 @@ object LiveStabilityProbe {
     }
     private val reportedFailures = HashSet<String>()
 
+    /** Audit registry 2026-12-02: every technique classified. */
+    val PRESENT: Set<Int> = setOf(1,2,3,9,10,11,12,13,16,18,23,24,26,27,32,36,41,42,43,44,46,52,53,54,56,57,58,59,61,62,65,67,68,70,81,82,83,85,86,87,96,97,98,102,105,111,112,122,124,125,128,129,130,131,139,142,143,152,153,154,155,156,157,158,159,160,161,162,163,165,167,168,170,171,173,174,175,182,196,197,200,201,210,211)
+    val PARTIAL: Set<Int> = setOf(4,5,6,7,37,38,39,40,45,47,48,49,50,60,69,71,72,74,75,76,79,80,84,88,103,104,113,114,115,116,117,118,120,121,126,127,132,133,134,135,136,137,138,144,145,146,164,166,169,172,176,178,179,183,186,187,198,199,213,216)
+    val MISSING: Set<Int> = setOf(14,15,25,63,64,66,77,89,90,91,92,93,94,95,147,148,149,150,151,177,180,188,189,190,191,192,193,194,195,214,215)
+    val NOT_APPLICABLE_OR_CONFLICT: Set<Int> = setOf(8,17,19,20,21,22,28,29,30,31,33,34,35,51,55,73,78,99,100,101,106,107,108,109,110,119,123,140,141,181,184,185,202,203,204,205,206,207,208,209,212,217,218)
+
+    private var auditReported: Boolean = false
+
+    @Synchronized
+    fun onPlaybackStart(context: Context, engine: String, isLive: Boolean) {
+        if (auditReported) return
+        auditReported = true
+        for (n in MISSING) fail(context, n, "missing", engine)
+        for (n in NOT_APPLICABLE_OR_CONFLICT) {
+            fail(context, n, "not-applicable-or-conflict", engine)
+        }
+    }
+
     fun statusOf(featureId: String): Status? = statuses[featureId]
 
     fun counts(): Map<Status, Int> =

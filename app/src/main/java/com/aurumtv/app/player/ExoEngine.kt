@@ -11,6 +11,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
+import androidx.media3.exoplayer.upstream.CmcdConfiguration
 import java.io.File
 import java.security.MessageDigest
 import android.net.Uri
@@ -943,8 +944,10 @@ private class AurumMediaSourceFactory(
     private val policy = AurumLoadErrorHandlingPolicy()
     private val defaultFactory = DefaultMediaSourceFactory(dataSourceFactory)
         .setLoadErrorHandlingPolicy(policy)
+        .setCmcdConfigurationFactory(CmcdConfiguration.Factory.DEFAULT)
     private val hlsFactory = HlsMediaSource.Factory(dataSourceFactory)
         .setLoadErrorHandlingPolicy(policy)
+        .setCmcdConfigurationFactory(CmcdConfiguration.Factory.DEFAULT)
         .setAllowChunklessPreparation(true)
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource =

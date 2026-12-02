@@ -87,6 +87,16 @@ class ContentStore(private val db: AppDatabase) {
     suspend fun enabledProfileIds(): List<String> =
         profiles.sources().filter { SplashRouting.isVerifiedActive(it) }.map { it.id }
 
+    /**
+     * Technique 111 (owner decision): delete a proven dead source.
+     * Exact URL match only, content rows only — never profiles,
+     * packages, or any other source.
+     */
+    suspend fun deleteDeadSource(url: String): Int =
+        catalog.deleteChannelsByUrl(url) +
+            catalog.deleteMoviesByUrl(url) +
+            catalog.deleteEpisodesByUrl(url)
+
     /** Verified stored rows only (splash/content visibility): rows
      * belonging to a profile whose import never succeeded do not
      * count as a library. */

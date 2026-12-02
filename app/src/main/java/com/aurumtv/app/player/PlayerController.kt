@@ -167,6 +167,9 @@ class PlayerController(
                     appContext, engineMode.name.lowercase(), item.isLive,
                 )
             }
+            LiveStabilityProbe.onPlaybackStart(
+                appContext, engineMode.name, item.isLive,
+            )
             val firstEngine = coordinator.beginPlayback(item, engineMode)
             if (firstEngine == null) {
                 ErrorReporter.reportTechnical(
@@ -362,6 +365,9 @@ class PlayerController(
             when (outcome) {
                 is AttemptOutcome.Playing -> {
                     clearOfflineDefer()
+                    appContext.recoveryPrefs().edit()
+                        .remove("dead_${StabilityCoordinator.sourceKey(activeItem.url)}")
+                        .apply()
                     coordinator.reportPlaying(activeItem, currentEngineId)
                     startObserverAndWatchdog(currentEngine, activeItem, currentEngineId)
                     return
@@ -474,6 +480,9 @@ class PlayerController(
                             )
                         }
                         is StabilityCoordinator.LadderDecision.Fail -> {
+                            if (outcome.error is PlaybackError.SourceDead) {
+                                maybeDeleteDeadSource(activeItem)
+                            }
                             LiveStabilityProbe.onGiveUp(appContext, currentEngineId.name)
                             ErrorReporter.reportEngineGiveUp(
                                 appContext,
@@ -553,6 +562,37 @@ class PlayerController(
         runCatching {
             appContext.getSystemService(ConnectivityManager::class.java)
                 ?.unregisterNetworkCallback(callback)
+        }
+    }
+
+    /**
+     * Dead-source deletion, narrowly: three consecutive SourceDead
+     * verdicts for the exact same source, then delete only rows with
+     * that exact URL. 884/4xx/network/decoder never delete.
+     */
+    private fun maybeDeleteDeadSource(item: PlaybackItem) {
+        val prefs = appContext.recoveryPrefs()
+        val key = "dead_${StabilityCoordinator.sourceKey(item.url)}"
+        val count = prefs.getInt(key, 0) + 1
+        if (count < 3) {
+            prefs.edit().putInt(key, count).apply()
+            return
+        }
+        prefs.edit().remove(key).apply()
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val deleted = com.aurumtv.app.data.ContentStore(
+                    com.aurumtv.app.data.AppDatabase.build(appContext),
+                ).deleteDeadSource(item.url)
+                ErrorReporter.reportTechnical(
+                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                    "playback", "dead-source-deleted",
+                    mapOf(
+                        "deletedRows" to deleted.toString(),
+                        "isLive" to item.isLive.toString(),
+                    ),
+                )
+            }
         }
     }
 
