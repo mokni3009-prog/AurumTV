@@ -6,6 +6,8 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import com.aurumtv.app.R
 import com.aurumtv.app.report.ErrorReporter
 
@@ -16,6 +18,13 @@ import com.aurumtv.app.report.ErrorReporter
  * generically (screen class + fault kind only — no user data).
  * [lastFaults] is null until at least one screen was verified, so the
  * self-test SKIPs instead of fake-passing.
+ *
+ * Orientation/window/focus faults follow [UiMonitorPolicy]: checked
+ * after a settle interval and confirmed once more before reporting,
+ * only while resumed with window focus, one deduped report per root
+ * (no duplicate summary). Focus loss first attempts recovery to a
+ * valid key control; only a failed recovery is reported. A real
+ * persistent portrait window or focus loss still reports.
  */
 object UiMonitor {
 
@@ -67,10 +76,99 @@ object UiMonitor {
         else -> "focus-valid"
     }
 
+    private fun isResumed(activity: Activity): Boolean =
+        (activity as? LifecycleOwner)?.lifecycle?.currentState
+            ?.isAtLeast(Lifecycle.State.RESUMED) ?: true
+
+    private fun windowFocused(activity: Activity): Boolean =
+        activity.window?.decorView?.hasWindowFocus() == true
+
+    private fun alive(activity: Activity): Boolean =
+        !activity.isFinishing && !activity.isDestroyed
+
     /**
-     * Global focus monitor (owner rule 2026-12-02): any focus landing
-     * on a hidden/disabled/non-focusable control, or focus lost on a
-     * key screen, is reported immediately with time/screen/control.
+     * First valid focusable control: the screen's key views (and
+     * their descendants, e.g. sidebar nav items) in order, then any
+     * shown/enabled/focusable descendant of the decor.
+     */
+    private fun findRecoveryFocus(activity: Activity): View? {
+        val screen = activity.javaClass.simpleName
+        for (id in keyViews[screen].orEmpty()) {
+            val root = activity.findViewById<View>(id) ?: continue
+            firstFocusable(root)?.let { return it }
+        }
+        val decor = activity.window?.decorView ?: return null
+        return firstFocusable(decor)
+    }
+
+    private fun firstFocusable(view: View): View? {
+        if (!view.isShown || view.visibility != View.VISIBLE) return null
+        if (view.isFocusable && view.isEnabled &&
+            focusActual(view) == "focus-valid"
+        ) {
+            return view
+        }
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                firstFocusable(view.getChildAt(index))?.let { return it }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Focus fault path shared by screen-entry, global-focus and
+     * D-pad checks: after settle, if focus is still invalid while
+     * resumed/window-focused, try to recover it to a valid key
+     * control and report only when recovery fails or focus is
+     * still invalid at the confirm recheck.
+     */
+    private fun checkFocusAfterSettle(activity: Activity, action: String) {
+        val decor = activity.window?.decorView ?: return
+        decor.postDelayed({
+            if (!alive(activity)) return@postDelayed
+            val invalidView = activity.currentFocus
+            val actual = focusActual(invalidView)
+            if (!UiMonitorPolicy.shouldAttemptFocusRecovery(
+                    focusValid = actual == "focus-valid",
+                    activityResumed = isResumed(activity),
+                    windowFocused = windowFocused(activity),
+                )
+            ) {
+                return@postDelayed
+            }
+            // Recovery attempt; if no valid control exists the
+            // confirm recheck below still reports honestly.
+            findRecoveryFocus(activity)
+                ?.takeIf { it !== invalidView }
+                ?.requestFocus()
+            decor.postDelayed({
+                if (!alive(activity)) return@postDelayed
+                val stillActual = focusActual(activity.currentFocus)
+                if (!UiMonitorPolicy.shouldReportPersistentFault(
+                        invalidAtSettle = true,
+                        invalidAtConfirm = stillActual != "focus-valid",
+                        activityResumed = isResumed(activity),
+                        windowFocused = windowFocused(activity),
+                    )
+                ) {
+                    return@postDelayed
+                }
+                report(
+                    activity,
+                    UiMovementMonitor.focus(action, "focus-valid", actual),
+                    invalidView,
+                )
+            }, UiMonitorPolicy.CONFIRM_MS)
+        }, UiMonitorPolicy.FOCUS_SETTLE_MS)
+    }
+
+    /**
+     * Global focus monitor (owner rule 2026-12-02): focus landing
+     * on a hidden/disabled/non-focusable control, or focus lost on
+     * a key screen, is recovered when possible and otherwise
+     * reported with time/screen/control after the settle recheck,
+     * so transient rotation/layout states are not false faults.
      */
     fun install(activity: Activity) {
         synchronized(installed) {
@@ -78,18 +176,53 @@ object UiMonitor {
         }
         val decor = activity.window?.decorView ?: return
         decor.viewTreeObserver.addOnGlobalFocusChangeListener { _, newFocus ->
-            if (activity.isFinishing || activity.isDestroyed) {
+            if (!alive(activity)) {
                 return@addOnGlobalFocusChangeListener
             }
-            val actual = focusActual(newFocus)
-            if (actual != "focus-valid") {
-                report(
-                    activity,
-                    UiMovementMonitor.focus("focus-change", "focus-valid", actual),
-                    newFocus,
-                )
+            if (focusActual(newFocus) != "focus-valid") {
+                checkFocusAfterSettle(activity, "focus-change")
             }
         }
+    }
+
+    /**
+     * Unexpected portrait configuration: the landscape lock was
+     * already re-applied by the activity; report (deduped, same
+     * fingerprint as the screen-entry orientation check) only if
+     * portrait persists after settle+confirm while resumed and
+     * window-focused.
+     */
+    fun onUnexpectedOrientation(activity: Activity) {
+        val decor = activity.window?.decorView ?: return
+        decor.postDelayed({
+            if (!alive(activity)) return@postDelayed
+            val invalidAtSettle = activity.resources.configuration
+                .orientation != Configuration.ORIENTATION_LANDSCAPE
+            if (!invalidAtSettle) return@postDelayed
+            decor.postDelayed({
+                if (!alive(activity)) return@postDelayed
+                val orientation = activity.resources.configuration.orientation
+                if (!UiMonitorPolicy.shouldReportPersistentFault(
+                        invalidAtSettle = true,
+                        invalidAtConfirm =
+                            orientation != Configuration.ORIENTATION_LANDSCAPE,
+                        activityResumed = isResumed(activity),
+                        windowFocused = windowFocused(activity),
+                    )
+                ) {
+                    return@postDelayed
+                }
+                report(
+                    activity,
+                    UiMovementMonitor.screen(
+                        action = "orientation",
+                        expected = "landscape",
+                        actual = orientation.toString(),
+                    ),
+                    null,
+                )
+            }, UiMonitorPolicy.CONFIRM_MS)
+        }, UiMonitorPolicy.SETTLE_MS)
     }
 
     /** BACK pressed: next resume must be an allowed return. */
@@ -162,20 +295,7 @@ object UiMonitor {
             }
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                val decor = activity.window?.decorView ?: return
-                decor.post {
-                    if (activity.isFinishing || activity.isDestroyed) return@post
-                    val actual = focusActual(activity.currentFocus)
-                    if (actual != "focus-valid") {
-                        report(
-                            activity,
-                            UiMovementMonitor.focus(
-                                "dpad-move", "focus-valid", actual,
-                            ),
-                            activity.currentFocus,
-                        )
-                    }
-                }
+                checkFocusAfterSettle(activity, "dpad-move")
             }
         }
     }
@@ -236,115 +356,125 @@ object UiMonitor {
         "AddListActivity" to listOf(R.id.fieldUrl, R.id.fieldName),
     )
 
+    private fun keyViewActual(activity: Activity, id: Int): String {
+        val view = activity.findViewById<View>(id)
+        return when {
+            view == null -> "missing"
+            view.visibility == View.GONE -> "gone"
+            view.visibility != View.VISIBLE -> "not-visible"
+            !view.isEnabled -> "disabled"
+            view.isClickable && !view.isFocusable -> "not-focusable"
+            else -> "visible-enabled"
+        }
+    }
+
+    private fun orientationInvalid(activity: Activity): Boolean =
+        activity.resources.configuration.orientation !=
+            Configuration.ORIENTATION_LANDSCAPE
+
+    private fun portraitWindow(activity: Activity): Boolean {
+        val decor = activity.window?.decorView ?: return false
+        return decor.width > 0 && decor.height > decor.width
+    }
+
     fun verify(activity: Activity) {
         install(activity)
         val screen = activity.javaClass.simpleName
-        val ids = keyViews[screen] ?: return
-        // Post: views must be laid out before visibility is meaningful.
-        activity.window?.decorView?.post {
+        val ids = keyViews[screen].orEmpty()
+        val decor = activity.window?.decorView ?: return
+        // Settle first: rotation/layout transients on screen entry
+        // must not be reported as faults. Persistent faults are
+        // confirmed once more before a single deduped report.
+        decor.postDelayed({
+            if (!alive(activity)) return@postDelayed
             val found = mutableListOf<String>()
             for (id in ids) {
-                val view = activity.findViewById<View>(id)
-                val actual = when {
-                    view == null -> "missing"
-                    view.visibility == View.GONE -> "gone"
-                    view.visibility != View.VISIBLE -> "not-visible"
-                    !view.isEnabled -> "disabled"
-                    view.isClickable && !view.isFocusable -> "not-focusable"
-                    else -> "visible-enabled"
-                }
+                val actual = keyViewActual(activity, id)
                 if (actual != "visible-enabled") {
                     found += "$screen:$actual-view"
-                    val anomaly = UiMovementMonitor.button(
-                        action = "screen-entry",
-                        expected = "visible-enabled",
-                        actual = actual,
+                    report(
+                        activity,
+                        UiMovementMonitor.button(
+                            action = "screen-entry",
+                            expected = "visible-enabled",
+                            actual = actual,
+                        ),
+                        activity.findViewById(id),
                     )
-                    if (anomaly != null) {
-                        ErrorReporter.reportUiMovement(
-                            activity, screen, anomaly.area, anomaly.operation,
-                            anomaly.action, anomaly.expected, anomaly.actual,
+                }
+            }
+            val orientationBad = orientationInvalid(activity)
+            val windowBad = portraitWindow(activity)
+            if (orientationBad) found += "$screen:not-landscape"
+            if (windowBad) found += "$screen:portrait-window"
+            if (orientationBad || windowBad) {
+                decor.postDelayed({
+                    if (!alive(activity)) return@postDelayed
+                    val orientation = activity.resources.configuration
+                        .orientation
+                    if (UiMonitorPolicy.shouldReportPersistentFault(
+                            invalidAtSettle = orientationBad,
+                            invalidAtConfirm = orientationInvalid(activity),
+                            activityResumed = isResumed(activity),
+                            windowFocused = windowFocused(activity),
+                        )
+                    ) {
+                        report(
+                            activity,
+                            UiMovementMonitor.screen(
+                                action = "orientation",
+                                expected = "landscape",
+                                actual = orientation.toString(),
+                            ),
+                            null,
                         )
                     }
-                }
+                    if (UiMonitorPolicy.shouldReportPersistentFault(
+                            invalidAtSettle = windowBad,
+                            invalidAtConfirm = portraitWindow(activity),
+                            activityResumed = isResumed(activity),
+                            windowFocused = windowFocused(activity),
+                        )
+                    ) {
+                        report(
+                            activity,
+                            UiMovementMonitor.screen(
+                                action = "window-shape",
+                                expected = "landscape-window",
+                                actual = "portrait-window",
+                            ),
+                            null,
+                        )
+                    }
+                }, UiMonitorPolicy.CONFIRM_MS)
             }
-            val orientation = activity.resources.configuration.orientation
-            if (orientation != Configuration.ORIENTATION_LANDSCAPE) {
-                found += "$screen:not-landscape"
-                val anomaly = UiMovementMonitor.screen(
-                    action = "orientation",
-                    expected = "landscape",
-                    actual = orientation.toString(),
+            // Fullscreen is re-applied on resume; system bars still
+            // visible after settle are a real fault, deduped.
+            val barsVisible = androidx.core.view.ViewCompat
+                .getRootWindowInsets(decor)
+                ?.isVisible(
+                    androidx.core.view.WindowInsetsCompat.Type.systemBars(),
                 )
-                if (anomaly != null) {
-                    ErrorReporter.reportUiMovement(
-                        activity, screen, anomaly.area, anomaly.operation,
-                        anomaly.action, anomaly.expected, anomaly.actual,
-                    )
-                }
-            }
-            val decor = activity.window?.decorView
-            if (decor != null && decor.width > 0 && decor.height > decor.width) {
-                found += "$screen:portrait-window"
-                val anomaly = UiMovementMonitor.screen(
-                    action = "window-shape",
-                    expected = "landscape-window",
-                    actual = "portrait-window",
-                )
-                if (anomaly != null) {
-                    ErrorReporter.reportUiMovement(
-                        activity, screen, anomaly.area, anomaly.operation,
-                        anomaly.action, anomaly.expected, anomaly.actual,
-                    )
-                }
-            }
-            // Fullscreen is re-applied on resume; give WindowInsets one
-            // settle interval so transient bars are not false anomalies.
-            decor?.postDelayed({
-                val barsVisible = androidx.core.view.ViewCompat.getRootWindowInsets(decor)
-                    ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-                if (barsVisible == true && !activity.isFinishing) {
-                    val anomaly = UiMovementMonitor.screen(
+            if (barsVisible == true && isResumed(activity) &&
+                windowFocused(activity)
+            ) {
+                found += "$screen:system-bars-visible"
+                report(
+                    activity,
+                    UiMovementMonitor.screen(
                         action = "fullscreen",
                         expected = "system-bars-hidden",
                         actual = "system-bars-visible",
-                    )
-                    if (anomaly != null) {
-                        ErrorReporter.reportUiMovement(
-                            activity, screen, anomaly.area, anomaly.operation,
-                            anomaly.action, anomaly.expected, anomaly.actual,
-                        )
-                    }
-                }
-            }, 750L)
-            // Focus must exist and be valid on key screens once laid out.
-            decor?.postDelayed({
-                if (!activity.isFinishing && !activity.isDestroyed) {
-                    val actual = focusActual(activity.currentFocus)
-                    if (actual != "focus-valid") {
-                        report(
-                            activity,
-                            UiMovementMonitor.focus(
-                                "screen-entry", "focus-valid", actual,
-                            ),
-                            activity.currentFocus,
-                        )
-                    }
-                }
-            }, 800L)
-            verifiedScreens++
-            faults = found
-            if (found.isNotEmpty()) {
-                ErrorReporter.reportTechnical(
-                    activity, ErrorReporter.TYPE_UI_ERROR, "ui", "ui-monitor-fault",
-                    mapOf(
-                        "screen" to screen,
-                        "faultCount" to found.size.toString(),
-                        "featureId" to "touch",
-                        "eventTimeMs" to System.currentTimeMillis().toString(),
                     ),
+                    null,
                 )
             }
-        }
+            verifiedScreens++
+            faults = found
+            // Focus: settle + recovery + confirm (shared path).
+            if (ids.isNotEmpty()) {
+                checkFocusAfterSettle(activity, "screen-entry")
+            }
+        }, UiMonitorPolicy.SETTLE_MS)
     }
 }

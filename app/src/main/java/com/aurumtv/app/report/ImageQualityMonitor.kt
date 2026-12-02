@@ -80,6 +80,9 @@ object ImageQualityMonitor {
     /**
      * Frame-rate matching choice: same resolution first, then the
      * refresh rate closest to an integer multiple of stream fps.
+     * AURUM TV is force-landscape: only landscape modes are ever
+     * chosen (a portrait mode such as 720x1600 must never win over
+     * its 1600x720 landscape twin); -1 when no landscape mode exists.
      */
     fun chooseDisplayModeIndex(
         modes: List<DisplayModeChoice>,
@@ -88,16 +91,48 @@ object ImageQualityMonitor {
         streamFrameRate: Float,
     ): Int {
         if (modes.isEmpty() || streamFrameRate <= 0f) return -1
-        return modes.indices.minByOrNull { index ->
-            val mode = modes[index]
-            val resolutionPenalty =
-                if (mode.width == currentWidth && mode.height == currentHeight) {
-                    0f
-                } else {
-                    1_000f + abs(mode.width - currentWidth) / 100f
-                }
-            val multiple = maxOf(1f, kotlin.math.round(mode.refreshRate / streamFrameRate))
-            resolutionPenalty + abs(mode.refreshRate - streamFrameRate * multiple)
-        } ?: -1
+        val targetWidth = maxOf(currentWidth, currentHeight)
+        val targetHeight = minOf(currentWidth, currentHeight)
+        return modes.indices
+            .filter { modes[it].width > modes[it].height }
+            .minByOrNull { index ->
+                val mode = modes[index]
+                val resolutionPenalty =
+                    if (mode.width == targetWidth && mode.height == targetHeight) {
+                        0f
+                    } else {
+                        1_000f + abs(mode.width - targetWidth) / 100f
+                    }
+                val multiple = maxOf(1f, kotlin.math.round(mode.refreshRate / streamFrameRate))
+                resolutionPenalty + abs(mode.refreshRate - streamFrameRate * multiple)
+            } ?: -1
+    }
+
+    /**
+     * Full HD rendering mode: exact 1920x1080 first (highest
+     * refresh), else the largest landscape mode at or below Full HD
+     * area, else the smallest landscape mode above it. Portrait
+     * modes are never chosen; -1 when no landscape mode exists.
+     */
+    fun chooseFullHdModeIndex(modes: List<DisplayModeChoice>): Int {
+        val landscape = modes.indices.filter { modes[it].width > modes[it].height }
+        if (landscape.isEmpty()) return -1
+        val exact = landscape.filter {
+            modes[it].width == 1920 && modes[it].height == 1080
+        }
+        if (exact.isNotEmpty()) {
+            return exact.maxByOrNull { modes[it].refreshRate } ?: -1
+        }
+        val targetArea = 1920L * 1080L
+        fun area(index: Int): Long =
+            modes[index].width.toLong() * modes[index].height
+        val atOrBelow = landscape.filter { area(it) <= targetArea }
+        return if (atOrBelow.isNotEmpty()) {
+            atOrBelow.maxWithOrNull(
+                compareBy({ area(it) }, { modes[it].refreshRate }),
+            ) ?: -1
+        } else {
+            landscape.minByOrNull { area(it) } ?: -1
+        }
     }
 }

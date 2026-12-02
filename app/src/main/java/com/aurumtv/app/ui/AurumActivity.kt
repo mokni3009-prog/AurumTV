@@ -86,15 +86,11 @@ abstract class AurumActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (newConfig.orientation != Configuration.ORIENTATION_LANDSCAPE) {
-            ErrorReporter.reportTechnical(
-                this, ErrorReporter.TYPE_UI_ERROR, "ui",
-                "unexpected-orientation",
-                mapOf(
-                    "screen" to javaClass.simpleName,
-                    "orientation" to newConfig.orientation.toString(),
-                ),
-            )
+            // Re-apply the landscape lock immediately; report only if
+            // portrait persists after the settle recheck (deduped,
+            // single report per root — UiMonitor owns the policy).
             applyFullScreen()
+            UiMonitor.onUnexpectedOrientation(this)
         }
     }
 
@@ -164,23 +160,17 @@ abstract class AurumActivity : AppCompatActivity() {
             val display = windowManager.defaultDisplay ?: return
             val modes = display.supportedModes ?: return
             if (modes.isEmpty()) return
-            val targetArea = 1920L * 1080L
-            val exact = modes.filter {
-                it.physicalWidth == 1920 && it.physicalHeight == 1080
+            // Landscape modes only: a portrait mode (720x1600) has
+            // the same area as its landscape twin and must never win.
+            val choices = modes.map {
+                com.aurumtv.app.report.ImageQualityMonitor.DisplayModeChoice(
+                    it.physicalWidth, it.physicalHeight, it.refreshRate,
+                )
             }
-            val chosen = when {
-                exact.isNotEmpty() -> exact.maxByOrNull { it.refreshRate }
-                else -> modes.filter {
-                    it.physicalWidth.toLong() * it.physicalHeight <= targetArea
-                }.maxWithOrNull(
-                    compareBy(
-                        { it.physicalWidth.toLong() * it.physicalHeight },
-                        { it.refreshRate },
-                    ),
-                ) ?: modes.minByOrNull {
-                    it.physicalWidth.toLong() * it.physicalHeight
-                }
-            } ?: return
+            val index = com.aurumtv.app.report.ImageQualityMonitor
+                .chooseFullHdModeIndex(choices)
+            if (index < 0) return
+            val chosen = modes[index]
             val attrs = window.attributes
             if (attrs.preferredDisplayModeId != chosen.modeId) {
                 attrs.preferredDisplayModeId = chosen.modeId

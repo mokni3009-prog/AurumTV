@@ -50,6 +50,42 @@ class UiMovementMonitorTest {
     }
 
     @Test
+    fun `persistent fault reported only after settle confirm resumed focused`() {
+        // Real persistent portrait/focus loss still reports.
+        assertTrue(
+            UiMonitorPolicy.shouldReportPersistentFault(
+                invalidAtSettle = true, invalidAtConfirm = true,
+                activityResumed = true, windowFocused = true,
+            ),
+        )
+        // Transient rotation/layout that settles valid: no report.
+        assertTrue(
+            !UiMonitorPolicy.shouldReportPersistentFault(
+                invalidAtSettle = true, invalidAtConfirm = false,
+                activityResumed = true, windowFocused = true,
+            ),
+        )
+        // Not resumed or window not focused (dialog/keyboard): no report.
+        assertTrue(
+            !UiMonitorPolicy.shouldReportPersistentFault(
+                invalidAtSettle = true, invalidAtConfirm = true,
+                activityResumed = false, windowFocused = true,
+            ),
+        )
+        assertTrue(
+            !UiMonitorPolicy.shouldReportPersistentFault(
+                invalidAtSettle = true, invalidAtConfirm = true,
+                activityResumed = true, windowFocused = false,
+            ),
+        )
+        // Focus recovery attempted only for invalid focus on a
+        // resumed, window-focused screen.
+        assertTrue(UiMonitorPolicy.shouldAttemptFocusRecovery(false, true, true))
+        assertTrue(!UiMonitorPolicy.shouldAttemptFocusRecovery(true, true, true))
+        assertTrue(!UiMonitorPolicy.shouldAttemptFocusRecovery(false, true, false))
+    }
+
+    @Test
     fun `report specs use dedicated types and generic fields only`() {
         val sidebar = ErrorReporter.uiMovementReportSpec(
             "LiveTvActivity", "sidebar", "sidebar-state-mismatch",

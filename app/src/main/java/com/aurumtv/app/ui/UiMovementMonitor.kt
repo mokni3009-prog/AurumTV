@@ -167,6 +167,36 @@ object UiMovementMonitor {
 }
 
 /**
+ * Settle policy for orientation/window/focus faults (owner batch
+ * 2026-12-02): a fault is reported only when it is still present at
+ * the confirm recheck after the settle interval, while the activity
+ * is resumed and its window has focus. Transient rotation/layout
+ * states are never reported; a real persistent portrait window or
+ * focus loss still reports, once, deduped by [UiAnomalyDedup].
+ * Pure and unit-tested.
+ */
+object UiMonitorPolicy {
+    const val SETTLE_MS: Long = 850L
+    const val CONFIRM_MS: Long = 400L
+    const val FOCUS_SETTLE_MS: Long = 600L
+
+    fun shouldReportPersistentFault(
+        invalidAtSettle: Boolean,
+        invalidAtConfirm: Boolean,
+        activityResumed: Boolean,
+        windowFocused: Boolean,
+    ): Boolean = invalidAtSettle && invalidAtConfirm &&
+        activityResumed && windowFocused
+
+    /** Focus recovery is attempted before any focus fault report. */
+    fun shouldAttemptFocusRecovery(
+        focusValid: Boolean,
+        activityResumed: Boolean,
+        windowFocused: Boolean,
+    ): Boolean = !focusValid && activityResumed && windowFocused
+}
+
+/**
  * Distinct-defect deduplication for navigation/click/focus reports:
  * same fingerprint inside the window is one report; any different
  * screen/control/action/expected/actual is a distinct defect and is
