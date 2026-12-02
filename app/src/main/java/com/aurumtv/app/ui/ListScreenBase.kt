@@ -331,19 +331,34 @@ abstract class ListScreenBase : AurumActivity() {
             if (newFocus != null && lists.any { isDescendantOf(newFocus, it) }) {
                 sidebar?.setCollapsed(true)
                 verifySidebar("list-focus-entry", expectedCollapsed = true)
+                // Double-post: the highlight rebind notify is deferred
+                // one message for layout safety, and this global-focus
+                // callback can run before the row's own focus listener
+                // queues that rebind. Checking after one extra cycle
+                // (and on the row ancestor, since focus may land on a
+                // child button) avoids false focused-without-highlight
+                // reports when the gold row is in fact applied.
                 newFocus.post {
-                    if (newFocus.isFocused) {
-                        reportMovement(
-                            UiMovementMonitor.list(
-                                action = "focus",
-                                expected = "highlighted-row",
-                                actual = if (newFocus.isActivated || newFocus.isSelected) {
-                                    "highlighted-row"
-                                } else {
-                                    "focused-without-highlight"
-                                },
-                            ),
-                        )
+                    newFocus.post {
+                        if (newFocus.isFocused) {
+                            var highlighted = false
+                            var current: View? = newFocus
+                            while (current != null && current !is RecyclerView && !highlighted) {
+                                highlighted = current.isActivated || current.isSelected
+                                current = current.parent as? View
+                            }
+                            reportMovement(
+                                UiMovementMonitor.list(
+                                    action = "focus",
+                                    expected = "highlighted-row",
+                                    actual = if (highlighted) {
+                                        "highlighted-row"
+                                    } else {
+                                        "focused-without-highlight"
+                                    },
+                                ),
+                            )
+                        }
                     }
                 }
             }

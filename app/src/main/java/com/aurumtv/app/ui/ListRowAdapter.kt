@@ -145,6 +145,11 @@ class ListRowAdapter(
                     val current = currentRow(item, bindingAdapterPosition)
                     if (current != null) {
                         setHighlighted(current.stableId)
+                        // Apply gold synchronously: the rebind notify is
+                        // deferred (layout safety), but the focused row
+                        // must already carry the highlight state.
+                        itemView.isActivated = true
+                        itemView.isSelected = true
                         name.setRowFocused(true)
                         onFocus?.invoke(current, bindingAdapterPosition)
                     }
@@ -157,6 +162,8 @@ class ListRowAdapter(
                 val current = currentRow(item, bindingAdapterPosition)
                     ?: return@setOnClickListener
                 setHighlighted(current.stableId)
+                itemView.isActivated = true
+                itemView.isSelected = true
                 itemView.requestFocus()
                 if (lastClickId == current.stableId && onDoubleClick != null) {
                     lastClickId = null

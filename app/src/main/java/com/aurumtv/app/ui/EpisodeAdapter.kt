@@ -94,6 +94,8 @@ class EpisodeAdapter(
                 FocusFx.apply(view, focused)
                 if (focused) {
                     setHighlighted(item.stableId)
+                    itemView.isActivated = true
+                    itemView.isSelected = true
                     name?.setRowFocused(true)
                     onFocus?.invoke(item, bindingAdapterPosition)
                 } else if (!highlight.isHighlighted(item.stableId)) {
@@ -102,6 +104,8 @@ class EpisodeAdapter(
             }
             itemView.setOnClickListener {
                 setHighlighted(item.stableId)
+                itemView.isActivated = true
+                itemView.isSelected = true
                 itemView.requestFocus()
                 onClick?.invoke(item, bindingAdapterPosition)
             }
