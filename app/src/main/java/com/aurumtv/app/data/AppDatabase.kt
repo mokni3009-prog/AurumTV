@@ -83,6 +83,16 @@ object StableIds {
     fun movieId(profileId: String, url: String, occurrence: Int = 0): String =
         channelId(profileId, url, occurrence)
 
+    /**
+     * The one shared series identity key (discovery MD5 + load map).
+     * Deliberately raw title/group: normalising here would change
+     * series ids and orphan existing favourites/history. Package
+     * identity is the normalised one (below); both passes use these
+     * exact functions, so counts cannot drift between them.
+     */
+    fun seriesKey(title: String, group: String?): String =
+        title + "\u0001" + group.orEmpty()
+
     /** series = hash(profileId + title + group). */
     fun seriesId(profileId: String, title: String, group: String?): String =
         sha256Hex("$profileId|$title|${group.orEmpty()}")
@@ -150,7 +160,13 @@ object StableIds {
  * full natural key, so rows never collapse and counts stay exact.
  */
 internal class DuplicateOccurrences {
-    private val counts = HashMap<Long, Int>()
+    // Open-addressing primitive map: a boxed HashMap<Long, Int> costs
+    // several times the memory and time at hundreds of thousands of
+    // distinct ids, which is exactly the import hot path.
+    private var keys = LongArray(1024)
+    private var counts = IntArray(1024)
+    private var used = BooleanArray(1024)
+    private var size = 0
 
     fun next(baseId: String): Int {
         var key = 0L
@@ -163,9 +179,46 @@ internal class DuplicateOccurrences {
             }
             key = (key shl 4) or digit.toLong()
         }
-        val occurrence = counts[key] ?: 0
-        counts[key] = occurrence + 1
-        return occurrence
+        if (size + 1 > keys.size * 7 / 10) grow()
+        var slot = slotFor(key, keys.size)
+        while (used[slot]) {
+            if (keys[slot] == key) {
+                val occurrence = counts[slot]
+                counts[slot] = occurrence + 1
+                return occurrence
+            }
+            slot = (slot + 1) and (keys.size - 1)
+        }
+        used[slot] = true
+        keys[slot] = key
+        counts[slot] = 1
+        size++
+        return 0
+    }
+
+    private fun slotFor(key: Long, capacity: Int): Int {
+        var hash = key
+        hash = hash xor (hash ushr 33)
+        hash *= -49064778989728563L // splitmix64 finaliser constant
+        hash = hash xor (hash ushr 33)
+        return (hash and (capacity - 1).toLong()).toInt()
+    }
+
+    private fun grow() {
+        val oldKeys = keys
+        val oldCounts = counts
+        val oldUsed = used
+        keys = LongArray(oldKeys.size * 2)
+        counts = IntArray(oldKeys.size * 2)
+        used = BooleanArray(oldKeys.size * 2)
+        for (i in oldKeys.indices) {
+            if (!oldUsed[i]) continue
+            var slot = slotFor(oldKeys[i], keys.size)
+            while (used[slot]) slot = (slot + 1) and (keys.size - 1)
+            used[slot] = true
+            keys[slot] = oldKeys[i]
+            counts[slot] = oldCounts[i]
+        }
     }
 }
 
@@ -512,6 +565,9 @@ interface ProfileDao {
     suspend fun neverImported(): List<ProfileEntity>
 }
 
+/** One GROUP BY packageId count row (exact-import verification). */
+data class PackageRowCount(val packageId: String, val rowCount: Int)
+
 @Dao
 interface CatalogDao {
     // ---- packages ----
@@ -769,6 +825,32 @@ interface CatalogDao {
 
     @Query("SELECT COUNT(*) FROM series WHERE profileId = :profileId")
     suspend fun countSeriesByProfile(profileId: String): Int
+
+    @Query(
+        "SELECT COUNT(*) FROM episodes JOIN series ON episodes.seriesId = series.id " +
+            "WHERE series.profileId = :profileId",
+    )
+    suspend fun countEpisodesByProfile(profileId: String): Int
+
+    // Per-package row counts for exact verification BEFORE commit:
+    // totals alone could hide a kind/package transfer.
+    @Query(
+        "SELECT packageId AS packageId, COUNT(*) AS rowCount FROM channels " +
+            "WHERE profileId = :profileId GROUP BY packageId",
+    )
+    suspend fun channelCountsByPackage(profileId: String): List<PackageRowCount>
+
+    @Query(
+        "SELECT packageId AS packageId, COUNT(*) AS rowCount FROM movies " +
+            "WHERE profileId = :profileId GROUP BY packageId",
+    )
+    suspend fun movieCountsByPackage(profileId: String): List<PackageRowCount>
+
+    @Query(
+        "SELECT packageId AS packageId, COUNT(*) AS rowCount FROM series " +
+            "WHERE profileId = :profileId GROUP BY packageId",
+    )
+    suspend fun seriesCountsByPackage(profileId: String): List<PackageRowCount>
 
     @Query("SELECT COUNT(*) FROM channels")
     suspend fun countAllChannels(): Int

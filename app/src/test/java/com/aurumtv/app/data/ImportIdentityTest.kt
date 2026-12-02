@@ -95,6 +95,35 @@ class ImportIdentityTest {
         assertEquals(3, discovery.packages)
         assertEquals(6, discovery.totalEntries)
         assertEquals(0, discovery.malformed)
+        assertEquals(2, discovery.episodes)
+        assertEquals(
+            mapOf("CHANNEL" to 1, "FILM" to 1, "SERIES" to 1),
+            discovery.packagesByKind,
+        )
+        // Per-package expected rows: duplicates kept, normalised group.
+        assertEquals(2, discovery.packageEntryCounts["FILM\u0001films"])
+        assertEquals(2, discovery.packageEntryCounts["CHANNEL\u0001live"])
+        assertEquals(2, discovery.packageEntryCounts["SERIES\u0001series"])
+    }
+
+    @Test
+    fun `overlapped discovery counter matches file discovery exactly`() {
+        val text = """
+            #EXTM3U
+            #EXTINF:-1 group-title="Films",Movie One
+            http://example.invalid/movie/1.mp4
+            #EXTINF:-1 group-title="Series",Show S01E01
+            http://example.invalid/series/1.mp4
+            #EXTINF:-1 group-title="Series",Show S01E01
+            http://example.invalid/series/1b.mp4
+            #EXTINF:-1 group-title="Live",Channel One
+            http://example.invalid/live/1.ts
+            #EXTINF:-1 group-title="Live",Orphan
+        """.trimIndent()
+        val fromFile = M3uParser.discover(BufferedReader(StringReader(text)))
+        val counter = M3uParser.DiscoveryCounter()
+        text.lineSequence().forEach { counter.acceptLine(it) }
+        assertEquals(fromFile, counter.finish())
     }
 
     @Test
@@ -103,6 +132,12 @@ class ImportIdentityTest {
             M3uParser.ContentKind.FILM,
             M3uParser.classify("Movie", "http://example.invalid/m/1.mp4", "Films"),
         )
-        assertEquals("FILM", M3uParser.ContentKind.FILM.name)
+        assertEquals("FILM", M3uParser.ContentKind.FILM.dbValue)
+        assertEquals(
+            "FILM",
+            M3uParser.ContentKind.canonicalDbValue(
+                M3uParser.ContentKind.LEGACY_FILM_ALIAS,
+            ),
+        )
     }
 }

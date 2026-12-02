@@ -40,7 +40,20 @@ object M3uParser {
     // Public shapes
     // ------------------------------------------------------------------
 
-    enum class ContentKind { CHANNEL, FILM, SERIES }
+    enum class ContentKind {
+        CHANNEL, FILM, SERIES;
+
+        /** The one canonical stored kind value (never "MOVIE"). */
+        val dbValue: String get() = name
+
+        companion object {
+            /** Legacy alias read only for rows written before FILM canonicalisation. */
+            const val LEGACY_FILM_ALIAS: String = "MOVIE"
+
+            fun canonicalDbValue(raw: String): String =
+                if (raw == LEGACY_FILM_ALIAS) FILM.dbValue else raw
+        }
+    }
 
     data class M3uEntry(
         val title: String,
@@ -74,6 +87,17 @@ object M3uParser {
         val totalEntries: Int,
         val malformed: Int,
         val mediaPlaylist: Boolean = false,
+        /** Episode occurrences (totalEntries - channels - films). */
+        val episodes: Int = 0,
+        /** Package rows per canonical kind, keyed by ContentKind.dbValue. */
+        val packagesByKind: Map<String, Int> = emptyMap(),
+        /**
+         * Expected rows per package, keyed by
+         * "KIND\u0001normalised-group": channel/film occurrences, or
+         * distinct series for SERIES packages. Internal verification
+         * only — never logged or reported (privacy).
+         */
+        val packageEntryCounts: Map<String, Int> = emptyMap(),
     )
 
     data class Classification(
@@ -133,64 +157,216 @@ object M3uParser {
         onProgress: (Int) -> Unit = {},
         onDiscovery: (Discovery) -> Unit = {},
     ): Discovery {
-        val stream = streamEntries(reader, onProgress)
-        var channels = 0
-        var films = 0
-        var episodeLines = 0
-        val seriesKeys = HashSet<LongPair>()
-        val packageKeys = HashSet<String>()
-        // Provider lists are normally grouped consecutively; caching the
-        // last package/series avoids rebuilding keys and re-hashing the
-        // same series for every episode line.
-        var lastPackageKind: ContentKind? = null
-        var lastPackageGroup: String? = null
-        var lastSeriesBase: String? = null
-        var lastSeriesGroup: String? = null
-        var lastSeriesKey: LongPair? = null
+        val counter = DiscoveryCounter()
+        var scanned = 0
+        reader.use {
+            while (true) {
+                val line = reader.readLine() ?: break
+                scanned++
+                if (scanned % 200 == 0) onProgress(scanned)
+                counter.acceptLine(line)
+                if (counter.totalEntries > 0 && counter.totalEntries % 1000 == 0) {
+                    onDiscovery(counter.snapshot())
+                }
+            }
+        }
+        onProgress(scanned)
+        return counter.finish().also(onDiscovery)
+    }
+
+    /**
+     * Count-only discovery state machine fed line by line. The link
+     * importer tees the download stream into this counter while writing
+     * the temp file, so discovery overlaps the transfer instead of
+     * re-reading the whole file afterwards (one request, complete load
+     * and exact verification unchanged). Keeps no entries: only counts,
+     * package keys and MD5-128 series keys.
+     */
+    class DiscoveryCounter internal constructor() {
+        private val machine = LineStateMachine()
+        private var channels = 0
+        private var films = 0
+        private var episodeLines = 0
+        private val seriesPackageByKey = HashMap<LongPair, String>()
+        private val packageEntryCounts = LinkedHashMap<String, Int>()
+        private val packagesByKind = LinkedHashMap<String, Int>()
+        private var lastPackageKind: ContentKind? = null
+        private var lastPackageGroup: String? = null
+        private var lastPackageKey: String = ""
+        private var lastSeriesBase: String? = null
+        private var lastSeriesGroup: String? = null
+        private var lastSeriesKey: LongPair? = null
+
+        val totalEntries: Int get() = channels + films + episodeLines
+
+        fun acceptLine(rawLine: String) {
+            val entry = machine.accept(rawLine) ?: return
+            val group = entry.group?.ifBlank { null } ?: DEFAULT_GROUP
+            val packageKey = if (entry.kind == lastPackageKind && group == lastPackageGroup) {
+                lastPackageKey
+            } else {
+                // Package identity is normalised (trim + lowercase) in
+                // StableIds.packageId, so discovery counts exactly the
+                // packages the load writes — case/space variants are
+                // ONE package, not two.
+                "${entry.kind.dbValue}\u0001${StableIds.normalizedGroupName(group)}".also {
+                    lastPackageKind = entry.kind
+                    lastPackageGroup = group
+                    lastPackageKey = it
+                }
+            }
+            if (packageKey !in packageEntryCounts) {
+                packageEntryCounts[packageKey] = 0
+                packagesByKind[entry.kind.dbValue] =
+                    (packagesByKind[entry.kind.dbValue] ?: 0) + 1
+            }
+            when (entry.kind) {
+                ContentKind.CHANNEL -> {
+                    channels++
+                    packageEntryCounts[packageKey] = packageEntryCounts.getValue(packageKey) + 1
+                }
+                ContentKind.FILM -> {
+                    films++
+                    packageEntryCounts[packageKey] = packageEntryCounts.getValue(packageKey) + 1
+                }
+                ContentKind.SERIES -> {
+                    episodeLines++
+                    val base = entry.seriesTitle ?: entry.title
+                    val key = if (base == lastSeriesBase && group == lastSeriesGroup) {
+                        lastSeriesKey!!
+                    } else {
+                        md5Pair(StableIds.seriesKey(base, group)).also {
+                            lastSeriesBase = base
+                            lastSeriesGroup = group
+                            lastSeriesKey = it
+                        }
+                    }
+                    if (key !in seriesPackageByKey) {
+                        seriesPackageByKey[key] = packageKey
+                        packageEntryCounts[packageKey] =
+                            packageEntryCounts.getValue(packageKey) + 1
+                    }
+                }
+            }
+        }
+
         fun snapshot(): Discovery = Discovery(
             channels = channels,
             films = films,
-            series = seriesKeys.size,
-            packages = packageKeys.size,
+            series = seriesPackageByKey.size,
+            packages = packageEntryCounts.size,
             totalEntries = channels + films + episodeLines,
-            malformed = stream.malformed,
-            mediaPlaylist = stream.mediaPlaylist,
+            malformed = machine.malformed,
+            mediaPlaylist = machine.mediaPlaylist,
+            episodes = episodeLines,
+            packagesByKind = LinkedHashMap(packagesByKind),
+            packageEntryCounts = LinkedHashMap(packageEntryCounts),
         )
-        reader.use {
-            for (entry in stream.sequence) {
-                val group = entry.group?.ifBlank { null } ?: DEFAULT_GROUP
-                if (entry.kind != lastPackageKind || group != lastPackageGroup) {
-                    // Package identity is normalised (trim + lowercase) in
-                    // StableIds.packageId, so discovery must count the
-                    // same normalised packages the load will write —
-                    // case/space variants are ONE package, not two.
-                    packageKeys += "${entry.kind}\u0001${StableIds.normalizedGroupName(group)}"
-                    lastPackageKind = entry.kind
-                    lastPackageGroup = group
-                }
-                when (entry.kind) {
-                    ContentKind.CHANNEL -> channels++
-                    ContentKind.FILM -> films++
-                    ContentKind.SERIES -> {
-                        episodeLines++
-                        val base = entry.seriesTitle ?: entry.title
-                        val key = if (base == lastSeriesBase && group == lastSeriesGroup) {
-                            lastSeriesKey!!
-                        } else {
-                            md5Pair(base + "\u0001" + group).also {
-                                lastSeriesBase = base
-                                lastSeriesGroup = group
-                                lastSeriesKey = it
-                            }
-                        }
-                        seriesKeys += key
+
+        fun finish(): Discovery {
+            machine.finish()
+            return snapshot()
+        }
+    }
+
+    /**
+     * The one line state machine behind every entry point. Feed raw
+     * lines; each completed entry is returned exactly once.
+     */
+    internal class LineStateMachine {
+        private var pending: PendingExtinf? = null
+        private var lastExtgrp: String? = null
+        private var sawHlsMarker = false
+        private var sawChannelExtinf = false
+        private var finished = false
+        // Group classification cache: consecutive entries usually share
+        // one group, so its lowercase + word flags are computed once
+        // per group run, not once per entry.
+        private var lastGroup: String? = null
+        private var lastGroupIsSeries = false
+        private var lastGroupIsFilm = false
+        private var hasLastGroup = false
+
+        var malformed: Int = 0
+            private set
+
+        /** Valid after [finish]; before that, HLS markers seen so far. */
+        val mediaPlaylist: Boolean get() = sawHlsMarker && !sawChannelExtinf
+
+        fun accept(rawLine: String): M3uEntry? {
+            val clean = rawLine.trim().removePrefix("\uFEFF")
+            if (clean.isEmpty()) return null
+            // HLS markers are checked on every non-empty line first (§2).
+            if (clean.startsWith("#EXT-X-STREAM-INF") ||
+                clean.startsWith("#EXT-X-TARGETDURATION") ||
+                clean.startsWith("#EXT-X-MEDIA-SEQUENCE")
+            ) {
+                sawHlsMarker = true
+            }
+            when {
+                clean.startsWith("#EXTM3U") -> {
+                    // A second #EXTM3U closes a pending entry (§2).
+                    if (pending != null) {
+                        malformed++
+                        pending = null
                     }
+                    // Any x-tvg-url in this header is ignored — no EPG (§7.3).
                 }
-                val total = channels + films + episodeLines
-                if (total % 1000 == 0) onDiscovery(snapshot())
+                clean.startsWith("#EXTINF:") -> {
+                    if (pending != null) malformed++
+                    val (attrs, title) = splitExtinf(clean)
+                    val groupFromExtgrp =
+                        if (attrs["group-title"].isNullOrBlank()) lastExtgrp else null
+                    lastExtgrp = null // consumed by this one entry only (§4.1)
+                    if (attrs.isNotEmpty() || title.isNotEmpty()) sawChannelExtinf = true
+                    pending = PendingExtinf(attrs, title, groupFromExtgrp)
+                }
+                clean.startsWith("#EXTGRP:") -> {
+                    val grp = clean.removePrefix("#EXTGRP:").trim()
+                    if (grp.isNotEmpty()) {
+                        val p = pending
+                        if (p != null && p.attrs["group-title"].isNullOrBlank()) {
+                            pending = p.copy(extgrpGroup = grp)
+                        } else if (p == null) {
+                            lastExtgrp = grp
+                        }
+                    }
+                    // Never kills the pending entry (§4.1).
+                }
+                clean.startsWith("#EXTVLCOPT") || clean.startsWith("#") -> {
+                    // Ignored, never ends the pending entry (§4.2).
+                }
+                else -> {
+                    // A URL line.
+                    val p = pending
+                    if (p != null) {
+                        val group = p.groupOrNull()
+                        if (!hasLastGroup || group != lastGroup) {
+                            val g = group?.lowercase().orEmpty()
+                            lastGroup = group
+                            lastGroupIsSeries = SERIES_WORDS.any { g.contains(it) }
+                            lastGroupIsFilm = FILM_WORDS.any { g.contains(it) }
+                            hasLastGroup = true
+                        }
+                        pending = null
+                        return p.toEntry(clean, lastGroupIsSeries, lastGroupIsFilm)
+                    } else if (looksLikeMediaUrl(clean)) {
+                        return bareUrlEntry(clean)
+                    }
+                    // Otherwise: junk line, never an entry.
+                }
+            }
+            return null
+        }
+
+        fun finish() {
+            if (finished) return
+            finished = true
+            if (pending != null) {
+                malformed++
+                pending = null
             }
         }
-        return snapshot().also(onDiscovery)
     }
 
     /**
@@ -215,76 +391,20 @@ object M3uParser {
         val malformedRef = IntRef()
         val mediaPlaylistRef = BooleanRef()
         val sequence = sequence {
-            var pending: PendingExtinf? = null
-            var lastExtgrp: String? = null
-            var sawHlsMarker = false
-            var sawChannelExtinf = false
+            val machine = LineStateMachine()
             var scanned = 0
-            var line: String?
             while (true) {
-                line = reader.readLine() ?: break
-                val clean = line.trim().removePrefix("\uFEFF")
+                val line = reader.readLine() ?: break
                 scanned++
                 if (scanned % 200 == 0) onProgress(scanned)
-                if (clean.isEmpty()) continue
-                // HLS markers are checked on every non-empty line first (§2).
-                if (clean.startsWith("#EXT-X-STREAM-INF") ||
-                    clean.startsWith("#EXT-X-TARGETDURATION") ||
-                    clean.startsWith("#EXT-X-MEDIA-SEQUENCE")
-                ) {
-                    sawHlsMarker = true
-                }
-                when {
-                    clean.startsWith("#EXTM3U") -> {
-                        // A second #EXTM3U closes a pending entry (§2).
-                        if (pending != null) {
-                            malformedRef.value++
-                            pending = null
-                        }
-                        // Any x-tvg-url in this header is ignored — no EPG (§7.3).
-                    }
-                    clean.startsWith("#EXTINF:") -> {
-                        if (pending != null) malformedRef.value++
-                        val (attrs, title) = splitExtinf(clean)
-                        val groupFromExtgrp =
-                            if (attrs["group-title"].isNullOrBlank()) lastExtgrp else null
-                        lastExtgrp = null // consumed by this one entry only (§4.1)
-                        if (attrs.isNotEmpty() || title.isNotEmpty()) sawChannelExtinf = true
-                        pending = PendingExtinf(attrs, title, groupFromExtgrp)
-                    }
-                    clean.startsWith("#EXTGRP:") -> {
-                        val grp = clean.removePrefix("#EXTGRP:").trim()
-                        if (grp.isNotEmpty()) {
-                            val p = pending
-                            if (p != null && p.attrs["group-title"].isNullOrBlank()) {
-                                pending = p.copy(extgrpGroup = grp)
-                            } else if (p == null) {
-                                lastExtgrp = grp
-                            }
-                        }
-                        // Never kills the pending entry (§4.1).
-                    }
-                    clean.startsWith("#EXTVLCOPT") || clean.startsWith("#") -> {
-                        // Ignored, never ends the pending entry (§4.2).
-                    }
-                    else -> {
-                        // A URL line.
-                        val p = pending
-                        if (p != null) {
-                            yield(p.toEntry(clean))
-                            pending = null
-                        } else if (looksLikeMediaUrl(clean)) {
-                            yield(bareUrlEntry(clean))
-                        }
-                        // Otherwise: junk line, never an entry.
-                    }
-                }
+                machine.accept(line)?.let { yield(it) }
             }
-            if (pending != null) malformedRef.value++
-            onProgress(scanned)
+            machine.finish()
+            malformedRef.value = machine.malformed
             // mediaPlaylist is true only with HLS markers AND no
             // channel-like #EXTINF (§7.1).
-            mediaPlaylistRef.value = sawHlsMarker && !sawChannelExtinf
+            mediaPlaylistRef.value = machine.mediaPlaylist
+            onProgress(scanned)
         }
         return EntryStream(sequence, malformedRef, mediaPlaylistRef)
     }
@@ -318,10 +438,17 @@ object M3uParser {
         val title: String,
         val extgrpGroup: String? = null,
     ) {
-        fun toEntry(url: String): M3uEntry {
+        fun groupOrNull(): String? =
+            attrs["group-title"]?.ifBlank { null } ?: extgrpGroup
+
+        fun toEntry(
+            url: String,
+            groupIsSeries: Boolean? = null,
+            groupIsFilm: Boolean? = null,
+        ): M3uEntry {
             val title = title.ifEmpty { attrs["tvg-name"] ?: "Sans titre" }
-            val group = (attrs["group-title"]?.ifBlank { null } ?: extgrpGroup)
-            val kind = classify(title, url, group)
+            val group = groupOrNull()
+            val kind = classify(title, url, group, groupIsSeries, groupIsFilm)
             var seriesTitle: String? = null
             var season: Int? = null
             var episode: Int? = null
@@ -428,14 +555,29 @@ object M3uParser {
     // Classification (skill §5) — order is the rule
     // ------------------------------------------------------------------
 
-    fun classify(title: String, url: String, group: String?): ContentKind {
-        val g = group?.lowercase().orEmpty()
+    fun classify(title: String, url: String, group: String?): ContentKind =
+        classify(title, url, group, null, null)
+
+    private fun classify(
+        title: String,
+        url: String,
+        group: String?,
+        groupIsSeries: Boolean?,
+        groupIsFilm: Boolean?,
+    ): ContentKind {
+        val g = if (groupIsSeries == null || groupIsFilm == null) {
+            group?.lowercase().orEmpty()
+        } else {
+            ""
+        }
         // 1. SERIES — group words OR an SxxExx pattern in the title.
-        if (SERIES_WORDS.any { g.contains(it) } || hasSeriesEpisodePattern(title)) {
+        if ((groupIsSeries ?: SERIES_WORDS.any { g.contains(it) }) ||
+            hasSeriesEpisodePattern(title)
+        ) {
             return ContentKind.SERIES
         }
         // 2. FILM — group words OR a VOD file extension in the URL.
-        if (FILM_WORDS.any { g.contains(it) }) return ContentKind.FILM
+        if (groupIsFilm ?: FILM_WORDS.any { g.contains(it) }) return ContentKind.FILM
         val queryAt = url.indexOf('?')
         val pathEnd = if (queryAt >= 0) queryAt else url.length
         if (VOD_EXTS.any { endsWithIgnoreCase(url, pathEnd, it) }) return ContentKind.FILM

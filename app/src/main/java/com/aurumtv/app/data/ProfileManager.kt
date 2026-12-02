@@ -401,10 +401,10 @@ class ProfileManager(private val db: AppDatabase) {
                 db.managementDao().deleteHiddenByProfile(profileId)
                 // Clear local rename overrides.
                 val packages = (
-                    catalog.packagesByProfile(profileId, "CHANNEL") +
-                        catalog.packagesByProfile(profileId, "FILM") +
-                        catalog.packagesByProfile(profileId, "MOVIE") + // legacy alias
-                        catalog.packagesByProfile(profileId, "SERIES")
+                    catalog.packagesByProfile(profileId, M3uParser.ContentKind.CHANNEL.dbValue) +
+                        catalog.packagesByProfile(profileId, M3uParser.ContentKind.FILM.dbValue) +
+                        catalog.packagesByProfile(profileId, M3uParser.ContentKind.LEGACY_FILM_ALIAS) + // legacy alias
+                        catalog.packagesByProfile(profileId, M3uParser.ContentKind.SERIES.dbValue)
                     ).distinctBy { it.id }
                 packages.forEach { catalog.renamePackage(it.id, null) }
                 // Return moved channels to their original packages.
@@ -433,7 +433,7 @@ class ProfileManager(private val db: AppDatabase) {
         return try {
             // Canonical kind is FILM; accept the legacy "MOVIE" spelling
             // from any older caller without writing it back.
-            val canonicalKind = if (kind == "MOVIE") "FILM" else kind
+            val canonicalKind = M3uParser.ContentKind.canonicalDbValue(kind)
             val trimmed = name.trim()
             if (trimmed.isEmpty()) return Result.failure(IllegalArgumentException("Entrez un nom."))
             if (trimmed.equals("Toutes", ignoreCase = true)) {

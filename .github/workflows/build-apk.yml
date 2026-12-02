@@ -70,7 +70,7 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x ./gradlew
-          ./gradlew testReleaseUnitTest --console=plain --stacktrace
+          ./gradlew :app:testDebugUnitTest --console=plain --stacktrace
 
       - name: Build signed release APK
         run: |

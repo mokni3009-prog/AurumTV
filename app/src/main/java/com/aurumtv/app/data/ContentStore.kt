@@ -101,7 +101,7 @@ class ContentStore(private val db: AppDatabase) {
     suspend fun mergedPackages(kind: M3uParser.ContentKind): List<PackageEntity> {
         val ids = enabledProfileIds()
         if (ids.isEmpty()) return emptyList()
-        val rows = catalog.packagesByProfiles(ids, kind.name)
+        val rows = catalog.packagesByProfiles(ids, kind.dbValue)
         return rows
             .groupBy { it.name }
             .map { (_, group) -> group.first() }
@@ -109,7 +109,7 @@ class ContentStore(private val db: AppDatabase) {
     }
 
     suspend fun countPackages(profileId: String, kind: M3uParser.ContentKind): Int =
-        catalog.countPackagesByProfileAndKind(profileId, kind.name)
+        catalog.countPackagesByProfileAndKind(profileId, kind.dbValue)
 
     suspend fun packageById(id: String): PackageEntity? = catalog.packageById(id)
 
@@ -217,7 +217,7 @@ class ContentStore(private val db: AppDatabase) {
     suspend fun favorites(kind: M3uParser.ContentKind): List<FavoriteEntity> {
         val ids = enabledProfileIds()
         if (ids.isEmpty()) return emptyList()
-        return db.favoriteDao().favoritesByProfilesAndKind(ids, kind.name)
+        return db.favoriteDao().favoritesByProfilesAndKind(ids, kind.dbValue)
     }
 
     /** One transaction: one row insert/delete in `favorites` plus the
@@ -230,7 +230,7 @@ class ContentStore(private val db: AppDatabase) {
         contentKey: String,
     ): Result<Boolean> {
         val favDao = db.favoriteDao()
-        val id = StableIds.favoriteId(profileId, kind.name, contentKey)
+        val id = StableIds.favoriteId(profileId, kind.dbValue, contentKey)
         return try {
             db.withTransaction {
                 val existing = favDao.byId(id)
@@ -248,7 +248,7 @@ class ContentStore(private val db: AppDatabase) {
                         FavoriteEntity(
                             id = id,
                             profileId = profileId,
-                            kind = kind.name,
+                            kind = kind.dbValue,
                             contentKey = contentKey,
                             addedAt = System.currentTimeMillis(),
                         ),
@@ -271,7 +271,7 @@ class ContentStore(private val db: AppDatabase) {
     }
 
     suspend fun isFavorite(profileId: String, kind: M3uParser.ContentKind, contentKey: String): Boolean =
-        db.favoriteDao().byId(StableIds.favoriteId(profileId, kind.name, contentKey)) != null
+        db.favoriteDao().byId(StableIds.favoriteId(profileId, kind.dbValue, contentKey)) != null
 
     // ------------------------------------------------------------------
     // Continue watching / recently watched (watch_history)
@@ -348,10 +348,10 @@ class ContentStore(private val db: AppDatabase) {
         return profilesList.map { p ->
             ProfileCard(
                 profile = p,
-                channelPackages = catalog.countPackagesByProfileAndKind(p.id, "CHANNEL"),
-                moviePackages = catalog.countPackagesByProfileAndKind(p.id, "FILM") +
-                    catalog.countPackagesByProfileAndKind(p.id, "MOVIE"), // legacy alias
-                seriesPackages = catalog.countPackagesByProfileAndKind(p.id, "SERIES"),
+                channelPackages = catalog.countPackagesByProfileAndKind(p.id, M3uParser.ContentKind.CHANNEL.dbValue),
+                moviePackages = catalog.countPackagesByProfileAndKind(p.id, M3uParser.ContentKind.FILM.dbValue) +
+                    catalog.countPackagesByProfileAndKind(p.id, M3uParser.ContentKind.LEGACY_FILM_ALIAS), // legacy alias
+                seriesPackages = catalog.countPackagesByProfileAndKind(p.id, M3uParser.ContentKind.SERIES.dbValue),
             )
         }
     }

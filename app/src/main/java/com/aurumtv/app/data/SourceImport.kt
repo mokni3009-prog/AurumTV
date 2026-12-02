@@ -2,6 +2,8 @@ package com.aurumtv.app.data
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
+import android.util.Log
 import androidx.room.withTransaction
 import java.io.BufferedReader
 import java.io.File
@@ -9,6 +11,9 @@ import java.io.FileInputStream
 import java.io.BufferedOutputStream
 import java.io.FileOutputStream
 import java.io.InputStreamReader
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
+import java.nio.charset.CodingErrorAction
 import java.net.InetAddress
 import java.text.ParseException
 import java.text.SimpleDateFormat
@@ -49,11 +54,17 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
  *                the doc's max-speed rule; streaming invariants are
  *                unchanged and progress is throttled at the source.)
  *  2. SNIFF    — content decides the type, never the extension (§8.1).
- *  3. DISCOVER — pass 1 over the temp file: count, keep nothing.
- *  4. LOAD     — pass 2 over the temp file: batches of 1000 into Room,
- *                one atomic transaction (2a: channels/movies/series,
- *                2b: episodes — series first, so no FK violation).
- *  5. VERIFY   — `verifyCommitted`, OUTSIDE the transaction.
+ *  3. DISCOVER — count-only state machine teed into the download
+ *                stream (link) or pass 1 over the file (local file):
+ *                count, keep nothing. Overlapping discovery with the
+ *                transfer removes one full parse from the critical
+ *                path; the 884/status gate runs before any body byte.
+ *  4. LOAD     — pass over the temp file: batches of 1000 into Room,
+ *                one atomic transaction (channels/movies/series rows
+ *                batched, episodes after their series rows — FK order).
+ *  5. VERIFY   — exact per-kind/per-package/episode counts INSIDE the
+ *                transaction, before commit; mismatch rolls back and
+ *                the previous library is preserved.
  *  6. DONE     — counters set, `lastImportAt` set, import_state DONE.
  *  7. CLEANUP  — temp file deleted in `finally`, always.
  *
@@ -94,6 +105,8 @@ class SourceImport(
 ) {
 
     companion object {
+        private const val TAG = "AurumImport"
+
         /** Streaming copy chunk — the body is never held in memory. */
         const val COPY_BUFFER_BYTES: Int = 64 * 1024
 
@@ -169,6 +182,8 @@ class SourceImport(
         class FileError : ImportError("Fichier introuvable ou illisible")
         class DnsError : ImportError("Fournisseur DNS injoignable — essayez l'autre fournisseur")
         class Stalled(message: String) : ImportError(message)
+        /** Exact verification failed before commit; transaction rolled back. */
+        class IncompleteList : ImportError("Import incomplet — veuillez réessayer")
     }
 
     // ------------------------------------------------------------------
@@ -360,6 +375,7 @@ class SourceImport(
         val tempFile = File.createTempFile("aurum-import-", ".m3u", context.cacheDir)
         try {
             onProgress(ImportProgress(stage = ImportStage.CONNECTING))
+            val connectStartedAt = SystemClock.elapsedRealtime()
             // ONE request only — no rapid retries (the server rate-limits).
             val request = Request.Builder().url(profile.sourceRef).get().build()
             val call = client.newCall(request)
@@ -369,20 +385,66 @@ class SourceImport(
             } catch (e: java.io.IOException) {
                 throw classifyTransport(e, watchdogFired)
             }
+            var discovery: M3uParser.Discovery? = null
             response.use { resp ->
-                // 884 / 885: provider refusal — never a success, never parsed.
+                // 884 / 885: provider refusal — never a success, never
+                // parsed. The status gate runs BEFORE any body byte is
+                // accepted for discovery or written to the temp file.
                 if (resp.code == 884 || resp.code == 885) throw ImportError.ProviderRefusal884()
                 if (resp.code !in 200..299) throw ImportError.HttpError(resp.code)
                 val body = resp.body ?: throw ImportError.EmptyList()
                 val totalBytes = body.contentLength().takeIf { it >= 0L }
                 var downloaded = 0L
-                onProgress(
-                    ImportProgress(
-                        stage = ImportStage.DOWNLOADING,
-                        bytesDownloaded = 0L,
-                        totalBytes = totalBytes,
-                    ),
-                )
+                // Discovery counting overlaps the download: the same
+                // bytes written to the temp file are decoded and fed
+                // line by line to the count-only state machine. This
+                // removes the separate discovery re-read of the whole
+                // file after a slow transfer, while keeping one
+                // request, complete load and exact verification.
+                val counter = M3uParser.DiscoveryCounter()
+                val decoder = Charsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPLACE)
+                    .onUnmappableCharacter(CodingErrorAction.REPLACE)
+                val charBuffer = CharBuffer.allocate(COPY_BUFFER_BYTES)
+                val pendingLine = StringBuilder()
+                fun feedDecoded(endOfInput: Boolean) {
+                    while (true) {
+                        charBuffer.flip()
+                        while (charBuffer.hasRemaining()) {
+                            val c = charBuffer.get()
+                            if (c == '\n') {
+                                counter.acceptLine(pendingLine.toString())
+                                pendingLine.setLength(0)
+                            } else {
+                                pendingLine.append(c)
+                            }
+                        }
+                        charBuffer.clear()
+                        if (!endOfInput) return
+                        // Final flush pass, then done.
+                        if (decoder.flush(charBuffer).isUnderflow) {
+                            charBuffer.flip()
+                            while (charBuffer.hasRemaining()) pendingLine.append(charBuffer.get())
+                            charBuffer.clear()
+                            return
+                        }
+                    }
+                }
+                fun emitDownloading() {
+                    val snap = counter.snapshot()
+                    onProgress(
+                        ImportProgress(
+                            stage = ImportStage.DOWNLOADING,
+                            bytesDownloaded = downloaded,
+                            totalBytes = totalBytes,
+                            channels = snap.channels,
+                            films = snap.films,
+                            series = snap.series,
+                            entriesProcessed = snap.totalEntries,
+                        ),
+                    )
+                }
+                emitDownloading()
                 try {
                     // Stream 64 KiB chunks to the temp file — never hold
                     // the body in memory. Progress is emitted at most
@@ -404,25 +466,30 @@ class SourceImport(
                                 currentCoroutineContext().ensureActive()
                                 output.write(buffer, 0, read)
                                 downloaded += read
+                                val byteBuffer = ByteBuffer.wrap(buffer, 0, read)
+                                while (true) {
+                                    val result = decoder.decode(byteBuffer, charBuffer, false)
+                                    feedDecoded(endOfInput = false)
+                                    if (result.isUnderflow) break
+                                }
                                 val now = System.currentTimeMillis()
                                 if (now - lastEmitAt >= PROGRESS_THROTTLE_MS) {
                                     lastEmitAt = now
-                                    onProgress(
-                                        ImportProgress(
-                                            stage = ImportStage.DOWNLOADING,
-                                            bytesDownloaded = downloaded,
-                                            totalBytes = totalBytes,
-                                        ),
-                                    )
+                                    emitDownloading()
                                 }
                             }
-                            onProgress(
-                                ImportProgress(
-                                    stage = ImportStage.DOWNLOADING,
-                                    bytesDownloaded = downloaded,
-                                    totalBytes = totalBytes,
-                                ),
-                            )
+                            val tail = ByteBuffer.allocate(0)
+                            while (true) {
+                                val result = decoder.decode(tail, charBuffer, true)
+                                feedDecoded(endOfInput = false)
+                                if (result.isUnderflow) break
+                            }
+                            feedDecoded(endOfInput = true)
+                            if (pendingLine.isNotEmpty()) {
+                                counter.acceptLine(pendingLine.toString())
+                                pendingLine.setLength(0)
+                            }
+                            emitDownloading()
                         }
                     }
                 } catch (e: CancellationException) {
@@ -430,6 +497,22 @@ class SourceImport(
                 } catch (e: java.io.IOException) {
                     throw classifyTransport(e, watchdogFired)
                 }
+                discovery = counter.finish()
+                // Privacy-safe phase timing: durations/counts/booleans
+                // only — never URL, host, titles or group names.
+                Log.i(
+                    TAG,
+                    "phase=download_discovery ms=" +
+                        (SystemClock.elapsedRealtime() - connectStartedAt) +
+                        " bytes=" + downloaded +
+                        " contentLengthKnown=" + (totalBytes != null) +
+                        " protocol=" + resp.protocol +
+                        " channels=" + discovery!!.channels +
+                        " films=" + discovery!!.films +
+                        " series=" + discovery!!.series +
+                        " packages=" + discovery!!.packages +
+                        " malformed=" + discovery!!.malformed,
+                )
                 // Expiry: read from the subscriber's own server response
                 // (plan decision 5) — never hardcoded.
                 ExpiryParser.fromHeaders(resp.headers)?.let { expiresAt ->
@@ -438,7 +521,7 @@ class SourceImport(
             }
             activeCall.set(null)
             if (tempFile.length() == 0L) throw ImportError.EmptyList()
-            return importTempFile(profile, tempFile, onProgress)
+            return importTempFile(profile, tempFile, onProgress, discovery)
         } finally {
             activeCall.set(null)
             runCatching { tempFile.delete() } // temp file deleted in `finally`, always
@@ -492,9 +575,11 @@ class SourceImport(
         profile: ProfileEntity,
         tempFile: File,
         onProgress: (ImportProgress) -> Unit,
+        overlappedDiscovery: M3uParser.Discovery? = null,
     ): ImportResult {
-        // Pass 1 — discovery: count, keep nothing.
-        val discovery = FileInputStream(tempFile).use { stream ->
+        // Discovery already counted during the download (link path);
+        // otherwise pass 1 over the temp file: count, keep nothing.
+        val discovery = overlappedDiscovery ?: FileInputStream(tempFile).use { stream ->
             discoverWithProgress(readerOf(stream), onProgress)
         }
         // Sniffing gate (§8.1): a 2xx body that is not a playlist
@@ -610,6 +695,7 @@ class SourceImport(
             )
         }
         emitLoading()
+        val loadStartedAt = SystemClock.elapsedRealtime()
 
         db.withTransaction {
             // Cleanup of the profile being refreshed ONLY, id-only page
@@ -654,8 +740,8 @@ class SourceImport(
                         val key = "${entry.kind}\u0001${StableIds.normalizedGroupName(group)}"
                         val info = packagesByKey.getOrPut(key) {
                             PackageInfo(
-                                id = StableIds.packageId(profileId, entry.kind.name, group),
-                                kind = entry.kind.name,
+                                id = StableIds.packageId(profileId, entry.kind.dbValue, group),
+                                kind = entry.kind.dbValue,
                                 name = group.trim(),
                                 sortOrder = packagesByKey.size.toLong(),
                             )
@@ -713,7 +799,7 @@ class SourceImport(
                             val seriesId = if (base == lastSeriesBase && group == lastSeriesGroup) {
                                 lastSeriesId
                             } else {
-                                val key = base + "\u0001" + group
+                                val key = StableIds.seriesKey(base, group)
                                 val existing = seriesIdByKey[key]
                                 val resolved = if (existing != null) {
                                     existing
@@ -792,7 +878,69 @@ class SourceImport(
                 catalog.insertPackages(chunk)
             }
             emitLoading()
+            // Exact verification BEFORE commit, inside the same
+            // transaction: per kind, per package and episodes. A
+            // mismatch throws, the transaction rolls back, and the
+            // previous library is preserved instead of being replaced
+            // by an unverified one. Totals alone could hide a
+            // kind/package transfer, so package row counts are
+            // compared package by package.
+            val verifyStartedAt = SystemClock.elapsedRealtime()
+            val dbChannels = catalog.countChannelsByProfile(profileId)
+            val dbMovies = catalog.countMoviesByProfile(profileId)
+            val dbSeries = catalog.countSeriesByProfile(profileId)
+            val dbEpisodes = catalog.countEpisodesByProfile(profileId)
+            val dbPackages = catalog.countPackagesByProfile(profileId)
+            val dbPackagesByKind = M3uParser.ContentKind.entries.associate { kind ->
+                kind.dbValue to catalog.countPackagesByProfileAndKind(profileId, kind.dbValue)
+            }.filterValues { it > 0 }
+            val expectedByPackageId = packagesByKey.entries.associate { (key, info) ->
+                info.id to (discovery.packageEntryCounts[key] ?: -1)
+            }
+            val actualByPackageId = HashMap<String, Int>()
+            catalog.channelCountsByPackage(profileId).forEach {
+                actualByPackageId[it.packageId] = it.rowCount
+            }
+            catalog.movieCountsByPackage(profileId).forEach {
+                actualByPackageId[it.packageId] = it.rowCount
+            }
+            catalog.seriesCountsByPackage(profileId).forEach {
+                actualByPackageId[it.packageId] = it.rowCount
+            }
+            val exact = loadedChannels == discovery.channels &&
+                loadedFilms == discovery.films &&
+                seriesIdByKey.size == discovery.series &&
+                loadedEpisodeLines == discovery.episodes &&
+                packagesByKey.size == discovery.packages &&
+                dbChannels == discovery.channels &&
+                dbMovies == discovery.films &&
+                dbSeries == discovery.series &&
+                dbEpisodes == discovery.episodes &&
+                dbPackages == discovery.packages &&
+                dbPackagesByKind == discovery.packagesByKind &&
+                actualByPackageId == expectedByPackageId
+            Log.i(
+                TAG,
+                "phase=verify_before_commit ms=" +
+                    (SystemClock.elapsedRealtime() - verifyStartedAt) +
+                    " exact=" + exact +
+                    " channels=" + dbChannels +
+                    " films=" + dbMovies +
+                    " series=" + dbSeries +
+                    " episodes=" + dbEpisodes +
+                    " packages=" + dbPackages,
+            )
+            if (!exact) throw ImportError.IncompleteList()
         }
+        Log.i(
+            TAG,
+            "phase=load ms=" + (SystemClock.elapsedRealtime() - loadStartedAt) +
+                " channels=" + loadedChannels +
+                " films=" + loadedFilms +
+                " series=" + seriesIdByKey.size +
+                " episodes=" + loadedEpisodeLines +
+                " packages=" + packagesByKey.size,
+        )
         return LoadedCounts(
             channels = loadedChannels,
             films = loadedFilms,
@@ -885,11 +1033,11 @@ class SourceImport(
     }
 
     /**
-     * Verification AFTER commit, OUTSIDE any transaction
-     * (local-database §4.6): profile row exists, the four counters
-     * match the discovered counts, and at least one row of each present
-     * type is read back through the same paging queries the UI reads
-     * from — otherwise clean failure, never advance to Live TV with
+     * Post-commit sanity + activation. Exact verification already ran
+     * INSIDE the load transaction before commit (mismatch = rollback,
+     * old library preserved); here the counters are re-read and at
+     * least one row of each present type is read back through the same
+     * paging queries the UI reads from — never advance to Live TV with
      * empty lists. `exactMatch` is COMPUTED, never a literal true.
      */
     private suspend fun finishImport(
@@ -925,7 +1073,7 @@ class SourceImport(
         // import writes, so any list with a movie package failed
         // verification as «Import incomplet»).
         val realPackages = catalog.countPackagesByProfile(profile.id)
-        val discoveredEpisodes = discovery.totalEntries - discovery.channels - discovery.films
+        val discoveredEpisodes = discovery.episodes
         val exactMatch = realChannels == discovery.channels &&
             realMovies == discovery.films &&
             realSeries == discovery.series &&
@@ -981,18 +1129,18 @@ class SourceImport(
         // Canonical kind is FILM (ContentKind.name, as written by
         // ContentStore.toggleFavorite); "MOVIE" is read as a legacy
         // alias so any older row still restores its mirror.
-        val favorites = db.favoriteDao().favoritesByProfileAndKind(profileId, "CHANNEL") +
-            db.favoriteDao().favoritesByProfileAndKind(profileId, "FILM") +
-            db.favoriteDao().favoritesByProfileAndKind(profileId, "MOVIE") +
-            db.favoriteDao().favoritesByProfileAndKind(profileId, "SERIES")
+        val favorites = db.favoriteDao().favoritesByProfileAndKind(profileId, M3uParser.ContentKind.CHANNEL.dbValue) +
+            db.favoriteDao().favoritesByProfileAndKind(profileId, M3uParser.ContentKind.FILM.dbValue) +
+            db.favoriteDao().favoritesByProfileAndKind(profileId, M3uParser.ContentKind.LEGACY_FILM_ALIAS) +
+            db.favoriteDao().favoritesByProfileAndKind(profileId, M3uParser.ContentKind.SERIES.dbValue)
         val catalog = db.catalogDao()
         favorites.groupBy { it.kind }.forEach { (kind, rows) ->
             val ids = rows.map { it.contentKey }.distinct()
             ids.chunked(DELETE_CHUNK_SIZE).forEach { chunk ->
                 when (kind) {
-                    "CHANNEL" -> catalog.setChannelFavorites(chunk)
-                    "FILM", "MOVIE" -> catalog.setMovieFavorites(chunk)
-                    "SERIES" -> catalog.setSeriesFavorites(chunk)
+                    M3uParser.ContentKind.CHANNEL.dbValue -> catalog.setChannelFavorites(chunk)
+                    M3uParser.ContentKind.FILM.dbValue, M3uParser.ContentKind.LEGACY_FILM_ALIAS -> catalog.setMovieFavorites(chunk)
+                    M3uParser.ContentKind.SERIES.dbValue -> catalog.setSeriesFavorites(chunk)
                 }
             }
         }
