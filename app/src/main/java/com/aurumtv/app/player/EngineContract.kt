@@ -21,12 +21,11 @@ import kotlinx.coroutines.flow.StateFlow
  * SHA-256 hash of the URL, computed in [StabilityCoordinator].
  */
 
-/** The two engines, in ladder order (ExoPlayer → VLC). */
+/** The two user-selectable engines. No AUTO, no fallback. */
 enum class EngineId { EXO, VLC }
 
 /**
  * Unified playback error, classified at the engine boundary.
- * [warrantsEngineSwitch] decides whether the ladder may try the next engine;
  * [isPermanent] decides whether any retry is allowed at all.
  */
 sealed class PlaybackError(val debugDetail: String) {
@@ -34,9 +33,9 @@ sealed class PlaybackError(val debugDetail: String) {
     class TransientNetwork(detail: String = "") : PlaybackError(detail)
     /** HLS/DASH live edge moved past the position: seek to live edge, once. */
     class BehindLiveWindow(detail: String = "") : PlaybackError(detail)
-    /** This engine cannot decode the stream: switch to the next engine. */
+    /** Selected engine cannot decode the stream. */
     class Decoder(detail: String = "") : PlaybackError(detail)
-    /** The engine crashed or froze: switch immediately, after a clean release. */
+    /** Selected engine crashed or froze. */
     class EngineCrash(detail: String = "") : PlaybackError(detail)
     /** Playlist/file not found, host unreachable after the L1 budget, TLS failure. */
     class SourceDead(detail: String = "") : PlaybackError(detail)
@@ -52,21 +51,14 @@ sealed class PlaybackError(val debugDetail: String) {
     class RateLimit429(detail: String = "") : PlaybackError(detail)
     /** DRM-protected content no external engine can read: stop and explain. */
     class Drm(detail: String = "") : PlaybackError(detail)
-    /** Engine not available in this build: ladder continues. */
+    /** Selected engine not available in this build. */
     class EngineUnavailable(detail: String = "") : PlaybackError(detail)
-    /** Anything unclassified: treat as transient once, then escalate. */
+    /** Anything unclassified in the selected engine. */
     class Unknown(detail: String = "") : PlaybackError(detail)
 
     val isPermanent: Boolean
         get() = this is ProviderRefusal884 || this is Permanent4xx || this is Drm
 
-    val warrantsEngineSwitch: Boolean
-        get() = this is Decoder || this is EngineCrash || this is Unknown ||
-            this is EngineUnavailable ||
-            // BehindLiveWindow only reaches the machine after ExoEngine's
-            // seek-to-live-edge-once recovery is already consumed, so a
-            // second occurrence escalates to the next engine.
-            this is BehindLiveWindow
 }
 
 /**
@@ -105,7 +97,7 @@ data class EngineTrack(
  * The one contract every engine implements. Engines never know about each
  * other, never touch audio focus / MediaSession / notification (those live
  * at the Controller / host layer), and never hold state the Controller needs
- * to survive a switch (position, volume, speed live at the Controller).
+ * to survive a new item (position, volume, speed live at the Controller).
  */
 interface IPlayerEngine {
     val id: EngineId

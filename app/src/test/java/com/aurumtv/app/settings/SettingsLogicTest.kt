@@ -49,7 +49,13 @@ class SettingsLogicTest {
 
     @Test
     fun `approved stability settings forced on rejected forced off`() {
-        assertEquals("auto", SettingsStore.FORCED_VALUES["engine"])
+        assertFalse(SettingsStore.isForced("engine"))
+        assertEquals(listOf("exo", "vlc"), SettingsStore.ENGINE_OPTIONS)
+        assertEquals(
+            "exo",
+            SettingsStore.ALL_SETTINGS.first { it.id == "engine" }.defaultValue,
+        )
+        assertEquals("max", SettingsStore.FORCED_VALUES["buffer_size"])
         assertEquals("true", SettingsStore.FORCED_VALUES["auto_reconnect"])
         assertEquals("true", SettingsStore.FORCED_VALUES["preload_neighbors"])
         assertEquals("true", SettingsStore.FORCED_VALUES["error_reports"])
@@ -57,6 +63,15 @@ class SettingsLogicTest {
         assertEquals("false", SettingsStore.FORCED_VALUES["low_latency_mode"])
         assertEquals("false", SettingsStore.FORCED_VALUES["lower_quality_after_cuts"])
         assertTrue(SettingsStore.isForced("timeshift"))
+    }
+
+    @Test
+    fun `engine normalization removes auto and preserves vlc`() {
+        assertEquals("vlc", SettingsStore.normalizeEngine("vlc"))
+        assertEquals("exo", SettingsStore.normalizeEngine("exo"))
+        assertEquals("exo", SettingsStore.normalizeEngine("auto"))
+        assertEquals("exo", SettingsStore.normalizeEngine(null))
+        assertEquals("exo", SettingsStore.normalizeEngine("invalid"))
     }
 
     // --- Version comparison (github-self-update §2) ---

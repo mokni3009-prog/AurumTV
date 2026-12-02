@@ -14,11 +14,11 @@ import com.aurumtv.app.settings.SettingsStore
  * targets the EXACT API shape the sibling skills specify:
  * - `aurum-self-test` §2A: `EngineRouter.firstEngine(PlaySource, Mode, Engine)`,
  *   `EngineRouter.nextEngine(Engine)`, `PlaySource(id, title, uri, isLive, subtitleUri?)`,
- *   modes AUTO / EXO_ONLY / VLC_ONLY, engines EXO / VLC.
+ *   modes EXO / VLC, engines EXO / VLC.
  * - `three-layer-recovery` §2: `RecoveryMachine.onError(PlaybackError)` /
  *   `onRecovered()`, `RecoveryState` (Idle / Loading / Playing /
  *   Recovering(layer, attempt, error) / Failed), error taxonomy
- *   (TRANSIENT_NETWORK, …, PROVIDER_REFUSAL_884), budgets L1=3 / L2=1
+ *   (TRANSIENT_NETWORK, …, PROVIDER_REFUSAL_884), budgets L1=3 / L3=1
  *   per engine / L3=1 failover / 884=0 retries.
  * - `m3u-parser` §1: `parse(text): ParseResult` (entries + malformedLines),
  *   `M3uEntry(kind)` with ContentKind CHANNEL / FILM / SERIES.
@@ -183,11 +183,10 @@ internal object Contracts {
     // multi-engine-coordination §8) — the recovery machine.
     //
     // The machine IS StabilityCoordinator; there is no separate
-    // RecoveryMachine class in this build. chainFor(mode) is the
-    // per-mode engine table, beginPlayback(item, mode) is the
-    // first-engine pick, reportError(item, mode, currentEngine,
-    // error) is the single decision point (RetrySameEngine /
-    // TryEngine / Fail), reportFreeze is a watchdog freeze (an
+    // RecoveryMachine class in this build. beginPlayback(item, mode)
+    // returns the user-selected engine only, reportError(item, mode,
+    // currentEngine, error) is the single decision point
+    // (RetrySameEngine / TryAlternate / Fail), reportFreeze is a watchdog freeze (an
     // EngineCrash), reportPlaying resets the budgets.
     // PlaybackItem(url, title, isLive) is the data class;
     // PlaybackError is the sealed taxonomy in
@@ -256,8 +255,8 @@ internal object Contracts {
 
     /** One coordinator verdict, classified. */
     data class CoordinatorDecision(
-        val kind: String, // RetrySameEngine | TryEngine | Fail
-        val engine: String?, // TryEngine target
+        val kind: String, // RetrySameEngine | TryAlternate | Fail
+        val engine: String?, // legacy field, always null
         val delayMs: Long?, // RetrySameEngine delay
         val message: String? // Fail message
     )
@@ -277,17 +276,6 @@ internal object Contracts {
                 }?.toLong()
                 CoordinatorDecision(name, null, delay, null)
             }
-            "TryEngine" -> {
-                val engine = try {
-                    decision.javaClass.getMethod("getEngine").invoke(decision)?.toString()
-                } catch (_: Throwable) {
-                    try {
-                        decision.javaClass.getDeclaredField("engine").apply { isAccessible = true }
-                            .get(decision)?.toString()
-                    } catch (_: Throwable) { null }
-                }
-                CoordinatorDecision(name, engine, null, null)
-            }
             "Fail" -> {
                 val message = try {
                     decision.javaClass.getMethod("getMessage").invoke(decision) as? String
@@ -305,17 +293,6 @@ internal object Contracts {
 
     private fun coordinatorMethod(coordinator: Any, name: String, arity: Int) =
         coordinator.javaClass.methods.firstOrNull { it.name == name && it.parameterTypes.size == arity }
-
-    /** chainFor(mode) — the per-mode engine table, as engine names. */
-    fun coordinatorChain(coordinator: Any, mode: String): List<String>? {
-        val modeValue = engineMode(mode) ?: return null
-        return try {
-            val method = coordinatorMethod(coordinator, "chainFor", 1) ?: return null
-            @Suppress("UNCHECKED_CAST")
-            val list = method.invoke(coordinator, modeValue) as? List<*> ?: return null
-            list.map { it.toString() }
-        } catch (_: Throwable) { null }
-    }
 
     /** beginPlayback(item, mode) — the first engine, or null (breaker open). */
     fun coordinatorBegin(coordinator: Any, url: String, mode: String, isLive: Boolean = true): String? {

@@ -53,7 +53,7 @@ object FeatureCoverage {
         single("full-player", ErrorReporter.TYPE_PLAYBACK_ERROR, ui = true),
         single("engine-exo", ErrorReporter.TYPE_ENGINE_ERROR),
         single("engine-vlc", ErrorReporter.TYPE_ENGINE_ERROR),
-        single("engine-fallback", ErrorReporter.TYPE_COORD_SWITCH_FAILED),
+        single("engine-selected-only", ErrorReporter.TYPE_ENGINE_GIVEUP),
         single("audio-tracks", ErrorReporter.TYPE_PLAYBACK_ERROR, ui = true),
         single("subtitle-tracks", ErrorReporter.TYPE_PLAYBACK_ERROR, ui = true),
         single("gestures", ErrorReporter.TYPE_UI_ERROR, ui = true),

@@ -98,7 +98,7 @@ class SettingsFragment : Fragment() {
         val span = if (resources.configuration.screenWidthDp < 820) 1 else 2
         list.layoutManager = GridLayoutManager(requireContext(), span)
         list.adapter = adapter
-        // Initial focus: first control of the first card (engine Auto).
+        // Initial focus: first control of the first card (ExoPlayer).
         list.post {
             fun firstFocusable(v: View): View? {
                 if (v.isFocusable && v.isShown) return v
@@ -741,11 +741,7 @@ private fun settingSummaryRes(id: String): Int = when (id) {
 
 /** Display label for a segmented value. */
 private fun segmentedValueLabel(context: Context, id: String, value: String): String = when (id) {
-    "engine" -> when (value) {
-        "exo" -> "ExoPlayer"
-        "vlc" -> "VLC"
-        else -> context.getString(R.string.engine_auto)
-    }
+    "engine" -> if (value == "vlc") "VLC" else "ExoPlayer"
     "buffer_size" -> when (value) {
         "low" -> context.getString(R.string.buffer_low)
         "high" -> context.getString(R.string.buffer_high)

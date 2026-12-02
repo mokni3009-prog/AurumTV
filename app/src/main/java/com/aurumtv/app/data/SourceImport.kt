@@ -1332,9 +1332,23 @@ object DnsModule {
      */
     const val VLC_USER_AGENT: String = com.aurumtv.app.VlcUserAgent.value
 
+    // Maximum-speed rule: raised dispatcher/pool ceilings, automatic.
+    // Server responses (429/884) still stop/back off; this never hammers refusals.
+    const val MAX_REQUESTS: Int = 128
+    const val MAX_REQUESTS_PER_HOST: Int = 32
+    const val CONNECTION_POOL_SIZE: Int = 32
+
+    fun maximumSpeedDispatcher(): okhttp3.Dispatcher =
+        okhttp3.Dispatcher().apply {
+            maxRequests = MAX_REQUESTS
+            maxRequestsPerHost = MAX_REQUESTS_PER_HOST
+        }
+
     /** Plain bootstrap client — NO custom dns (P-01). */
     fun bootstrapClient(context: Context): OkHttpClient =
         OkHttpClient.Builder()
+            .dispatcher(maximumSpeedDispatcher())
+            .connectionPool(okhttp3.ConnectionPool(CONNECTION_POOL_SIZE, 5, TimeUnit.MINUTES))
             .cache(okhttp3.Cache(File(context.cacheDir, "doh"), 10L * 1024 * 1024))
             .build()
 
@@ -1405,7 +1419,7 @@ object DnsModule {
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
-            .connectionPool(okhttp3.ConnectionPool(5, 5, TimeUnit.MINUTES))
+            .connectionPool(okhttp3.ConnectionPool(CONNECTION_POOL_SIZE, 5, TimeUnit.MINUTES))
             .build()
 
     /** Unit-test assertion for P-01: the bootstrap client must use system DNS. */

@@ -667,9 +667,9 @@ private object LibVlcHolder {
         return instance ?: LibVLC(
             appContext,
             arrayListOf(
-                "--network-caching=1000",
-                "--file-caching=1000",
-                "--live-caching=1000",
+                "--network-caching=6000",
+                "--file-caching=6000",
+                "--live-caching=6000",
                 "--avcodec-hw=any",
                 "--vout=android-display",
                 "--clock-jitter=0",

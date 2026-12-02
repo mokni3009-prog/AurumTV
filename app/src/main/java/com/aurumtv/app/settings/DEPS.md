@@ -133,18 +133,18 @@ code compiles standalone. When a contract is unmet, the check FAILS
 with a precise detail (skill P-08). The PRIMARY driver is the real,
 landed `StabilityCoordinator` (`com.aurumtv.app.player`):
 
-- Coordinator: `chainFor(mode)` (AUTO = ExoPlayer→VLC, one attempt
-  per engine; pinned modes never switch), `beginPlayback(item, mode):
-  EngineId?`, `reportError(item, mode, currentEngine, error):
-  LadderDecision` (`RetrySameEngine(delayMs)` / `TryEngine(engine)` /
-  `Fail(message)`), `reportFreeze` / `reportPlaying`; constants
+- Coordinator: no AUTO/chain/fallback; user-selected EXO or VLC only.
+  `beginPlayback(item, mode): EngineId?`,
+  `reportError(item, mode, currentEngine, error): LadderDecision`
+  (`RetrySameEngine(delayMs)` / `TryAlternate` / `Fail(message)`),
+  `reportFreeze` / `reportPlaying`; constants
   `MAX_SAME_ENGINE_RETRIES = 2` (= 3 attempts), `RATE_LIMIT_DELAY_MS =
   10_000`, `RECOVERY_WALL_CAP_MS = 30_000`, `MAX_RECOVERIES_PER_10S =
   8`; messages `USER_MESSAGE_884`, `USER_MESSAGE_SOURCE_DEAD`,
   `USER_MESSAGE_UNSUPPORTED_FORMAT`, `USER_MESSAGE_NETWORK`,
   `USER_MESSAGE_DRM`, `USER_MESSAGE_GENERIC` ("Lecture impossible").
-- `PlayerController` (real): `EngineMode { AUTO, EXO, VLC }`,
-  `PlaybackItem(url, title, isLive)`, `engineMode` (default AUTO),
+- `PlayerController` (real): `EngineMode { EXO, VLC }`,
+  `PlaybackItem(url, title, isLive)`, `engineMode` (default EXO),
   `setEngine(mode)`, `resumePositionFor`, `recoveryJob` field.
   **No `stop()` method, no defer/offline API, no alternate-URL field
   on `PlaybackItem`** — L3 failover and the offline-defer scenario
@@ -229,8 +229,7 @@ landed `StabilityCoordinator` (`com.aurumtv.app.player`):
    can be claimed 100% yet; the coach's real phone remains the final
    visual judge (prototype-fidelity §1 rule 7).
 10. **18 decisions surfaced to the owner** (final report, items 1–18):
-    plan-41 vs prototype-~39 Settings controls; AUTO first-engine
-    routing; L3 failover (no alternate-URL field); audio/subtitle track
+    plan-41 vs prototype-~39 Settings controls; selected-engine routing; L3 failover (no alternate-URL field); audio/subtitle track
     selection + `audioSessionId`; live-edge seek; offline defer;
     coexist assertion count (26 achieved vs skill's 28); coexist S1
     drive reading; L1 "3 attempts" reading; pinned-mode failure

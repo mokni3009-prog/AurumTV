@@ -310,17 +310,23 @@ class LiveTvActivity : ListScreenBase() {
         })
     }
 
+    private var previewEngineMode: EngineMode = EngineMode.EXO
+
     private fun ensurePreviewController() {
-        if (previewController != null) return
-        val settings = UiData.settings(this)
+        val mode = EngineMode.fromSetting(UiData.settings(this).engineMode)
+        val existing = previewController
+        if (existing != null) {
+            if (previewEngineMode != mode) {
+                previewEngineMode = mode
+                existing.setEngine(mode)
+                // Force same-channel preview replay on newly selected engine.
+                previewChannelId = null
+            }
+            return
+        }
+        previewEngineMode = mode
         val controller = PlayerController(this, previewMode = true)
-        controller.setEngine(
-            when (settings.engineMode) {
-                "exo" -> EngineMode.EXO
-                "vlc" -> EngineMode.VLC
-                else -> EngineMode.AUTO
-            },
-        )
+        controller.setEngine(mode)
         // Preview is picture-only; full player owns audible playback.
         controller.setVolumeGain(0)
         previewController = controller

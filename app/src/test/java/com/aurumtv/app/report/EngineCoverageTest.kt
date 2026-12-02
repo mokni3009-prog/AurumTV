@@ -1,6 +1,7 @@
 package com.aurumtv.app.report
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -47,7 +48,7 @@ class EngineCoverageTest {
             "adjacent-preload-fast-zap", "smart-prefetch-metered-gate",
             "cdn-probe-fastest-edge", "key-reachability-refetch",
             "cmcd-stream-server-only",
-            "protocol-routing-rtmp-srt-webrtc-moq-hesp",
+            "protocol-selected-engine-only",
         )) {
             for (engine in EngineCoverage.Engine.entries) {
                 assertEquals(
@@ -55,6 +56,19 @@ class EngineCoverageTest {
                     EngineCoverage.coverage(engine, key),
                 )
             }
+        }
+    }
+
+    @Test
+    fun `no auto row and maximum speed shared`() {
+        assertFalse(EngineCoverage.ROWS.any {
+            it.key.contains("auto-locked") || it.note.contains("AUTO locked")
+        })
+        for (engine in EngineCoverage.Engine.entries) {
+            assertEquals(
+                EngineCoverage.Coverage.SHARED,
+                EngineCoverage.coverage(engine, "maximum-internet-speed"),
+            )
         }
     }
 }

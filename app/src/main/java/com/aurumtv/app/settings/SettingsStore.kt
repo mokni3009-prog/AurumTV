@@ -61,7 +61,7 @@ class SettingsStore(context: Context) {
         const val SECTION_UPDATES = 7
 
         // --- Segmented option values ---
-        val ENGINE_OPTIONS = listOf("auto", "exo", "vlc")
+        val ENGINE_OPTIONS = listOf("exo", "vlc")
         val BUFFER_OPTIONS = listOf("low", "balanced", "high", "max")
         val LATENCY_OPTIONS = listOf("5", "10", "15")
         val RECONNECT_OPTIONS = listOf("3", "5", "10")
@@ -79,7 +79,7 @@ class SettingsStore(context: Context) {
          */
         val ALL_SETTINGS: List<SettingDef> = listOf(
             // 1. Lecture (14)
-            SettingDef("engine", SECTION_PLAYBACK, SettingType.SEGMENTED, ENGINE_OPTIONS, "auto"),
+            SettingDef("engine", SECTION_PLAYBACK, SettingType.SEGMENTED, ENGINE_OPTIONS, "exo"),
             SettingDef("hw_decode", SECTION_PLAYBACK, SettingType.TOGGLE, defaultValue = "true"),
             SettingDef("buffer_size", SECTION_PLAYBACK, SettingType.SEGMENTED, BUFFER_OPTIONS, "balanced"),
             SettingDef("auto_reconnect", SECTION_PLAYBACK, SettingType.TOGGLE, defaultValue = "true"),
@@ -138,11 +138,13 @@ class SettingsStore(context: Context) {
          * These registry cards stay visible for prototype fidelity,
          * locked to the forced value in [getString]/[setString].
          * Rejected items stay off: low-latency mode and lower
-         * quality after cuts. Engine stays AUTO so the recovery
-         * ladder cannot be disabled by pinning one engine.
+         * quality after cuts. Engine choice is NOT forced: the user
+         * alone chooses ExoPlayer or VLC (AUTO removed 2026-12-02).
+         * Maximum-speed buffer profile is forced to "max" so no
+         * user setting throttles prefetch below connection capacity.
          */
         val FORCED_VALUES: Map<String, String> = mapOf(
-            "engine" to "auto",
+            "buffer_size" to "max",
             "hw_decode" to "true",
             "auto_reconnect" to "true",
             "resume_after_network_cut" to "true",
@@ -158,9 +160,19 @@ class SettingsStore(context: Context) {
         )
 
         fun isForced(id: String): Boolean = id in FORCED_VALUES
+
+        /** AUTO removed: only explicit VLC survives; auto/missing/invalid -> ExoPlayer. */
+        fun normalizeEngine(value: String?): String =
+            if (value == "vlc") "vlc" else "exo"
     }
 
     init {
+        // One-time/idempotent AUTO migration. Preserve explicit VLC.
+        val storedEngine = try { prefs.getString("engine", null) } catch (_: Throwable) { null }
+        val normalizedEngine = normalizeEngine(storedEngine)
+        if (storedEngine != normalizedEngine) {
+            try { prefs.edit().putString("engine", normalizedEngine).apply() } catch (_: Throwable) { }
+        }
         check(ALL_SETTINGS.size == EXPECTED_COUNT) {
             "Settings registry must hold exactly 41 settings, holds ${ALL_SETTINGS.size}"
         }
@@ -174,7 +186,10 @@ class SettingsStore(context: Context) {
         FORCED_VALUES[id]?.let { return it }
         val def = ALL_SETTINGS.firstOrNull { it.id == id } ?: return ""
         return try {
-            prefs.getString(id, def.defaultValue) ?: def.defaultValue
+            val stored = prefs.getString(id, def.defaultValue) ?: def.defaultValue
+            if (id == "engine") normalizeEngine(stored)
+            else if (def.type == SettingType.SEGMENTED && stored !in def.options) def.defaultValue
+            else stored
         } catch (throwable: Throwable) {
             ErrorReporter.reportThrowable(
                 appContext, ErrorReporter.TYPE_SETTINGS_ERROR,

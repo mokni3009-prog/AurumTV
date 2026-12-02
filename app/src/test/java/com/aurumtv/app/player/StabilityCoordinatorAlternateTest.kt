@@ -7,44 +7,52 @@ import org.junit.Test
 class StabilityCoordinatorAlternateTest {
 
     @Test
-    fun `source dead tries untried engine before alternate`() {
-        val coordinator = StabilityCoordinator()
-        val item = PlaybackItem(
-            url = "https://example.invalid/a",
-            title = "t",
-            isLive = true,
-            alternateUrl = "https://example.invalid/b",
-        )
-        coordinator.beginPlayback(item, EngineMode.AUTO)
-        val first = coordinator.reportError(
-            item, EngineMode.AUTO, EngineId.EXO, PlaybackError.SourceDead(),
-        )
-        assertTrue(first is StabilityCoordinator.LadderDecision.TryEngine)
-        assertEquals(
-            EngineId.VLC,
-            (first as StabilityCoordinator.LadderDecision.TryEngine).engine,
-        )
-        val second = coordinator.reportError(
-            item, EngineMode.AUTO, EngineId.VLC, PlaybackError.SourceDead(),
-        )
-        assertTrue(second is StabilityCoordinator.LadderDecision.TryAlternate)
+    fun `source dead uses same-engine alternate directly in both modes`() {
+        for (mode in EngineMode.entries) {
+            val coordinator = StabilityCoordinator()
+            val item = PlaybackItem(
+                url = "https://example.invalid/a",
+                title = "t",
+                isLive = true,
+                alternateUrl = "https://example.invalid/b",
+            )
+            assertEquals(mode.name, coordinator.beginPlayback(item, mode)?.name)
+            val decision = coordinator.reportError(
+                item, mode, EngineId.valueOf(mode.name), PlaybackError.SourceDead(),
+            )
+            assertTrue(decision is StabilityCoordinator.LadderDecision.TryAlternate)
+        }
     }
 
     @Test
-    fun `healthy playback resets ladder for mid-playback failure`() {
-        val coordinator = StabilityCoordinator()
-        val item = PlaybackItem(
-            url = "https://example.invalid/a", title = "t", isLive = true,
-        )
-        coordinator.beginPlayback(item, EngineMode.AUTO)
-        coordinator.reportError(
-            item, EngineMode.AUTO, EngineId.EXO, PlaybackError.Decoder(),
-        )
-        coordinator.reportPlaying(item, EngineId.VLC)
-        val decision = coordinator.reportError(
-            item, EngineMode.AUTO, EngineId.VLC, PlaybackError.Decoder(),
-        )
-        assertTrue(decision is StabilityCoordinator.LadderDecision.TryEngine)
+    fun `decoder never switches engine`() {
+        for (mode in EngineMode.entries) {
+            val coordinator = StabilityCoordinator()
+            val item = PlaybackItem(
+                url = "https://example.invalid/a", title = "t", isLive = true,
+            )
+            coordinator.beginPlayback(item, mode)
+            val decision = coordinator.reportError(
+                item, mode, EngineId.valueOf(mode.name), PlaybackError.Decoder(),
+            )
+            assertTrue(decision is StabilityCoordinator.LadderDecision.Fail)
+        }
+    }
+
+    @Test
+    fun `selected engine is exact for every protocol`() {
+        for (mode in EngineMode.entries) {
+            for (url in listOf(
+                "https://example.invalid/live.m3u8",
+                "rtsp://example.invalid/stream",
+                "rtmp://example.invalid/live",
+                "srt://example.invalid:9000",
+            )) {
+                val coordinator = StabilityCoordinator()
+                val item = PlaybackItem(url = url, title = "t", isLive = true)
+                assertEquals(mode.name, coordinator.beginPlayback(item, mode)?.name)
+            }
+        }
     }
 
     @Test
@@ -56,9 +64,9 @@ class StabilityCoordinatorAlternateTest {
             isLive = true,
             alternateUrl = "https://example.invalid/b",
         )
-        coordinator.beginPlayback(item, EngineMode.AUTO)
+        coordinator.beginPlayback(item, EngineMode.EXO)
         val decision = coordinator.reportError(
-            item, EngineMode.AUTO, EngineId.EXO, PlaybackError.Permanent4xx(404),
+            item, EngineMode.EXO, EngineId.EXO, PlaybackError.Permanent4xx(404),
         )
         assertTrue(decision is StabilityCoordinator.LadderDecision.TryAlternate)
     }
@@ -69,9 +77,9 @@ class StabilityCoordinatorAlternateTest {
         val item = PlaybackItem(
             url = "https://example.invalid/a", title = "t", isLive = true,
         )
-        coordinator.beginPlayback(item, EngineMode.AUTO)
+        coordinator.beginPlayback(item, EngineMode.EXO)
         val decision = coordinator.reportError(
-            item, EngineMode.AUTO, EngineId.EXO, PlaybackError.Permanent4xx(404),
+            item, EngineMode.EXO, EngineId.EXO, PlaybackError.Permanent4xx(404),
         )
         assertTrue(decision is StabilityCoordinator.LadderDecision.Fail)
     }
@@ -85,9 +93,9 @@ class StabilityCoordinatorAlternateTest {
             isLive = true,
             alternateUrl = "https://example.invalid/b",
         )
-        coordinator.beginPlayback(item, EngineMode.AUTO)
+        coordinator.beginPlayback(item, EngineMode.EXO)
         val decision = coordinator.reportError(
-            item, EngineMode.AUTO, EngineId.EXO, PlaybackError.ProviderRefusal884(),
+            item, EngineMode.EXO, EngineId.EXO, PlaybackError.ProviderRefusal884(),
         )
         assertTrue(decision is StabilityCoordinator.LadderDecision.Fail)
         assertEquals(

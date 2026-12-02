@@ -6,26 +6,20 @@ import java.security.MessageDigest
 import kotlin.math.min
 
 /**
- * The engine ladder and recovery machine (three-layer-recovery +
- * multi-engine-coordination). One owner: every retry, every engine switch,
- * and every failure verdict passes through here. Engines never switch
- * themselves; the watchdog never acts alone — it reports, this class
- * decides.
+ * The selected-engine recovery machine. One owner: every retry and
+ * failure verdict passes through here. Engines never switch themselves;
+ * the watchdog never acts alone — it reports, this class decides.
  *
  * Rules enforced (do not weaken without a coach decision):
- * - Chain (Auto): ExoPlayer → VLC, one attempt per engine per item —
- *   except RTSP/MMS/RTMP/SRT/WebRTC/MoQ/HESP sources, which start
- *   on VLC first with ExoPlayer as the fallback.
- *   A tried engine is never tried again for the same item in the same
- *   session (session blacklist, per item key).
- * - Pinned mode (EXO / VLC): ONLY that engine. Failure shows
- *   «Lecture impossible» with NO switching. Same-engine L1 retries are
- *   still allowed (they are invisible and stay inside the chosen engine);
- *   the ladder never runs.
+ * - AUTO removed (2026-12-02): user alone chooses EXO or VLC.
+ *   ONLY that engine runs, for every protocol. Failure shows
+ *   «Lecture impossible» with NO engine switching/fallback.
+ *   Same-engine L1 retries and same-engine L3 alternate-source
+ *   failover remain inside the chosen engine.
  * - Budgets: L1 ≤ 2 same-engine re-prepares (ExoPlayer's own 3-attempt
  *   policy lives inside its LoadErrorHandlingPolicy; VLC gets its
  *   L1 here because libvlc has no equivalent policy hook).
- *   L2 ≤ 1 switch per item. L3: when the ladder is exhausted and the
+ *   No L2 engine switch exists. L3: when recovery is exhausted and the
  *   item carries an alternateUrl that has not been used yet, one
  *   failover to that alternate source ([LadderDecision.TryAlternate]);
  *   884/permanent refusals never fail over.
@@ -40,7 +34,7 @@ import kotlin.math.min
  * - Retry-ratio guard: if recovery actions exceed the budget inside a
  *   10 s window, recovery pauses globally for 60 s (thundering-herd
  *   protection). The user still gets a message, never a silent stall.
- * - The machine only moves DOWN the layers (L1 → L2 → FAILED). It never
+ * - The machine only moves DOWN the layers (L1 → L3 → FAILED). It never
  *   goes back up by itself, and it never retries the same layer twice
  *   without a state change in between.
  */
@@ -65,35 +59,6 @@ class StabilityCoordinator(
     private val recentRecoveries = ArrayDeque<Long>()
     private var guardUntilMs: Long = 0L
 
-    // ---- chain ----
-
-    fun chainFor(mode: EngineMode): List<EngineId> = when (mode) {
-        EngineMode.AUTO -> listOf(EngineId.EXO, EngineId.VLC)
-        EngineMode.EXO -> listOf(EngineId.EXO)
-        EngineMode.VLC -> listOf(EngineId.VLC)
-    }
-
-    /**
-     * Item-aware chain. In AUTO, non-HTTP contribution/interactive
-     * protocols route to VLC first, with ExoPlayer as fallback;
-     * everything else keeps
-     * ExoPlayer → VLC. Pinned modes are never rerouted. The URL scheme is
-     * inspected only — the URL itself is never stored or logged.
-     */
-    fun chainFor(item: PlaybackItem, mode: EngineMode): List<EngineId> =
-        if (mode == EngineMode.AUTO && isVlcFirstScheme(item.url)) {
-            listOf(EngineId.VLC, EngineId.EXO)
-        } else {
-            chainFor(mode)
-        }
-
-    /** First engine to try for [item] in [mode] (AUTO routing applied). */
-    fun firstEngineFor(item: PlaybackItem, mode: EngineMode): EngineId =
-        chainFor(item, mode).first()
-
-    private fun isVlcFirstScheme(url: String): Boolean =
-        StabilityDecisionPolicy.isVlcFirst(url)
-
     /**
      * First engine to try for [item] in [mode], or null when the circuit
      * breaker for this source is open (caller shows [breakerMessage]).
@@ -104,7 +69,7 @@ class StabilityCoordinator(
         if (guardUntilMs > clockMs()) return null
         sessionKey = key
         session = ItemSession(startedAtMs = clockMs())
-        return firstEngineFor(item, mode)
+        return when (mode) { EngineMode.EXO -> EngineId.EXO; EngineMode.VLC -> EngineId.VLC }
     }
 
     fun breakerMessage(item: PlaybackItem): String {
@@ -121,8 +86,6 @@ class StabilityCoordinator(
     sealed interface LadderDecision {
         /** Same engine again after [delayMs] (layer 1, invisible). */
         data class RetrySameEngine(val delayMs: Long) : LadderDecision
-        /** Clean handover to [engine] (layer 2). */
-        data class TryEngine(val engine: EngineId) : LadderDecision
         /** Ladder exhausted: fail over once to the item's alternateUrl (layer 3). */
         data object TryAlternate : LadderDecision
         /** Recovery exhausted: show [message], no further automatic action. */
@@ -163,19 +126,7 @@ class StabilityCoordinator(
         }
         if (error is PlaybackError.SourceDead) {
             recordSourceFailure(key)
-            // L2 before L3: an untried engine in AUTO gets its
-            // attempt first (VLC-first schemes must still fall back
-            // to EXO). Only when the ladder is exhausted/pinned does
-            // L3 fail over to the same channel from another enabled
-            // profile (owner decision 2026-12-02).
-            if (mode == EngineMode.AUTO) {
-                val next = chainFor(item, mode)
-                    .firstOrNull { it !in session.triedEngines }
-                if (next != null) {
-                    noteRecovery()
-                    return LadderDecision.TryEngine(next)
-                }
-            }
+            // No engine fallback: L3 same-engine alternate source only.
             return failOrAlternate(item, error, USER_MESSAGE_SOURCE_DEAD)
         }
 
@@ -188,11 +139,6 @@ class StabilityCoordinator(
         if (isGuardTripped()) {
             return LadderDecision.Fail(userMessageFor(error))
         }
-
-        // Fallback order follows the routed first engine (VLC → EXO for
-        // non-HTTP protocols in AUTO, EXO → VLC otherwise).
-        val chain = chainFor(item, mode)
-        val pinned = mode != EngineMode.AUTO
 
         // Layer 1 — same-engine retry, transient network only, budget 2.
         if (error is PlaybackError.TransientNetwork ||
@@ -210,17 +156,17 @@ class StabilityCoordinator(
             }
         }
 
-        // Layer 2 — engine switch. Never in pinned mode, never to an
-        // engine already tried for this item, never more than 2 switches.
-        if (!pinned && error.warrantsEngineSwitch) {
-            val next = chain.firstOrNull { it !in session.triedEngines }
-            if (next != null) {
-                noteRecovery()
-                return LadderDecision.TryEngine(next)
-            }
+        // Behind live window: one same-engine re-prepare seeks to the
+        // live edge; a repeat ends Fail/alternate, never another engine.
+        if (error is PlaybackError.BehindLiveWindow &&
+            session.sameEngineRetries < 1
+        ) {
+            session.sameEngineRetries++
+            noteRecovery()
+            return LadderDecision.RetrySameEngine(0L)
         }
 
-        // Decoder errors in pinned mode, or ladder exhausted.
+        // Decoder errors in selected engine, or recovery exhausted.
         if (error is PlaybackError.Decoder) {
             return failOrAlternate(item, error, USER_MESSAGE_UNSUPPORTED_FORMAT)
         }
@@ -228,8 +174,8 @@ class StabilityCoordinator(
     }
 
     /**
-     * Layer 3 verdict: [LadderDecision.TryAlternate] once, when the
-     * ladder is exhausted, the item carries a usable alternateUrl, and
+     * Layer 3 verdict: [LadderDecision.TryAlternate] once, when
+     * recovery is exhausted, the item carries a usable alternateUrl, and
      * the error is not a permanent refusal (884/permanent never fail
      * over). Otherwise plain [LadderDecision.Fail] with [message].
      */
@@ -252,7 +198,7 @@ class StabilityCoordinator(
         return LadderDecision.Fail(message)
     }
 
-    /** A freeze (watchdog W1/W3) is an engine crash: switch, after release. */
+    /** A freeze (watchdog W1/W3) is an engine crash in the selected engine. */
     fun reportFreeze(
         item: PlaybackItem,
         mode: EngineMode,

@@ -246,11 +246,7 @@ class PlayerActivity : AurumActivity() {
 
         // Engine from the settings (engine #1), volume gain from the boost setting.
         val settings = UiData.settings(this)
-        val engineMode = when (settings.engineMode) {
-            "exo" -> EngineMode.EXO
-            "vlc" -> EngineMode.VLC
-            else -> EngineMode.AUTO
-        }
+        val engineMode = EngineMode.fromSetting(settings.engineMode)
         controller = PlayerController(this)
         requestAudioFocus()
         controller.setEngine(engineMode)
@@ -311,6 +307,8 @@ class PlayerActivity : AurumActivity() {
         subOffChosen = false
         syncTrackButtons()
         val channelIdForAlternate = contentId
+        // Refresh selected engine for zap/retry/next item; never mid-playback.
+        controller.setEngine(EngineMode.fromSetting(UiData.settings(this).engineMode))
         controller.play(
             PlaybackItem(
                 url = url,

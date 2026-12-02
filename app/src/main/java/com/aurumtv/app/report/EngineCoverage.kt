@@ -23,7 +23,7 @@ object EngineCoverage {
     )
 
     val ROWS: List<Row> = listOf(
-        Row("stability-auto-locked", Coverage.SHARED, Coverage.SHARED, "forced-on settings, AUTO locked"),
+        Row("stability-forced-on-selected-engine", Coverage.SHARED, Coverage.SHARED, "forced-on settings in selected engine; no AUTO"),
         Row("error-catcher-stability", Coverage.SHARED, Coverage.SHARED, "per-feature monitor with engine field"),
         Row("adjacent-preload-fast-zap", Coverage.PARTIAL, Coverage.PARTIAL, "retained; direct egress suspended pending proxy"),
         Row("smart-prefetch-metered-gate", Coverage.PARTIAL, Coverage.PARTIAL, "retained; direct egress suspended pending proxy"),
@@ -39,7 +39,7 @@ object EngineCoverage {
         Row("cmcd-stream-server-only", Coverage.PARTIAL, Coverage.PARTIAL, "retained; no CMCD/session id sent direct"),
         Row("stats-download-buffer-dropped-resolution", Coverage.ENGINE, Coverage.ENGINE, "measured where engine exposes it; -1 otherwise"),
         Row("live-edge-resync", Coverage.ENGINE, Coverage.PARTIAL, "Exo live offset; VLC live caching only"),
-        Row("protocol-routing-rtmp-srt-webrtc-moq-hesp", Coverage.PARTIAL, Coverage.PARTIAL, "WebRTC retained, not attempted direct pending proxy"),
+        Row("protocol-selected-engine-only", Coverage.PARTIAL, Coverage.PARTIAL, "selected engine only; WebRTC not attempted direct pending proxy"),
         Row("hw-decode-sw-fallback", Coverage.ENGINE, Coverage.ENGINE, "both request HW with fallback"),
         Row("maximum-quality-no-cap", Coverage.ENGINE, Coverage.ENGINE, "highest rendition, no resolution cap"),
         Row("volume-boost-always", Coverage.ENGINE, Coverage.ENGINE, "Exo gain stage; VLC 0..200 volume"),
@@ -51,6 +51,7 @@ object EngineCoverage {
         Row("image-frame-rate-matching", Coverage.SHARED, Coverage.SHARED, "activity display-mode choice"),
         Row("image-libplacebo-ai-memc-llhls-two-mode", Coverage.PARTIAL, Coverage.PARTIAL, "native fallback only by owner ruling"),
         Row("image-scaling-gpu-surface", Coverage.PARTIAL, Coverage.PARTIAL, "SurfaceView native scaling"),
+        Row("maximum-internet-speed", Coverage.SHARED, Coverage.SHARED, "forced max buffer, no bitrate cap, raised dispatcher/pool"),
     )
 
     fun coverage(engine: Engine, key: String): Coverage? =

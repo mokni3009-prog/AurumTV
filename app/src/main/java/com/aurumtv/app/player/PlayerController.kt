@@ -64,7 +64,15 @@ import kotlin.coroutines.resume
  * second lightweight PlayerController instance be the preview player
  * without ever stealing focus from the main player.
  */
-enum class EngineMode { AUTO, EXO, VLC }
+enum class EngineMode {
+    EXO, VLC;
+
+    companion object {
+        /** AUTO removed: only explicit VLC survives; auto/missing/invalid -> EXO. */
+        fun fromSetting(value: String?): EngineMode =
+            if (value == "vlc") VLC else EXO
+    }
+}
 
 data class PlaybackItem @JvmOverloads constructor(
     val url: String,
@@ -105,7 +113,7 @@ class PlayerController(
     private val _state = MutableStateFlow<PlayerState>(PlayerState.Buffering)
     fun state(): StateFlow<PlayerState> = _state.asStateFlow()
 
-    private var engineMode: EngineMode = EngineMode.AUTO
+    private var engineMode: EngineMode = EngineMode.EXO
     private var volumeGainPercent: Int = 100
     private var surface: Surface? = null
     private var subtitleView: SubtitleView? = null
@@ -344,7 +352,7 @@ class PlayerController(
         item: PlaybackItem,
         startPositionMs: Long,
     ): AttemptOutcome {
-        // Per-engine monitor: report the actual engine, never AUTO.
+        // Per-engine monitor: report the actual selected engine.
         LiveStabilityProbe.onPlaybackStart(appContext, engine.id.name, item.isLive)
         engine.prepare(item, startPositionMs)
         val outcome = waitForFirstFrame(engine, item)
@@ -376,7 +384,7 @@ class PlayerController(
                 )
                 // A prepare stall is not proof of an engine crash:
                 // network/container/load-retry evidence lives in the
-                // diagnostic. Unknown still switches engine in AUTO.
+                // diagnostic. Unknown never switches engine.
                 AttemptOutcome.Failed(PlaybackError.Unknown("prepare-timeout"))
             }
             else -> AttemptOutcome.Failed(PlaybackError.EngineCrash("unexpected-state"))
@@ -537,49 +545,6 @@ class PlayerController(
                                 currentEngine, activeItem, resumePositionFor(activeItem),
                             )
                         }
-                        is StabilityCoordinator.LadderDecision.TryEngine -> {
-                            WatchdogSupervisor.record(WatchdogSupervisor.W5)
-                            // Initiating the approved EXO>VLC switch is
-                            // recovery, not a switch failure. Report
-                            // coord-switch-failed only if creating the
-                            // next engine actually fails.
-                            val nextEngine = try {
-                                createEngine(decision.engine)
-                            } catch (t: Throwable) {
-                                if (t is kotlinx.coroutines.CancellationException) throw t
-                                ErrorReporter.reportCoordSwitchFailed(
-                                    appContext, currentEngineId.name,
-                                    decision.engine.name,
-                                    t.javaClass.simpleName,
-                                )
-                                if (!previewMode) {
-                                    ErrorReporter.clearPlaybackMarker(appContext)
-                                }
-                                releaseActiveEngine()
-                                _state.value = PlayerState.Error(
-                                    StabilityCoordinator.USER_MESSAGE_GENERIC,
-                                )
-                                return
-                            }
-                            ErrorReporter.reportTechnical(
-                                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                                "playback", "coord-switch",
-                                mapOf(
-                                    "from" to currentEngineId.name,
-                                    "to" to decision.engine.name,
-                                    "reasonClass" to
-                                        outcome.error.javaClass.simpleName,
-                                    "isLive" to activeItem.isLive.toString(),
-                                    "preview" to previewMode.toString(),
-                                ),
-                                attachScreenshot = false,
-                            )
-                            currentEngineId = decision.engine
-                            currentEngine = nextEngine
-                            outcome = attemptOn(
-                                currentEngine, activeItem, resumePositionFor(activeItem),
-                            )
-                        }
                         is StabilityCoordinator.LadderDecision.TryAlternate -> {
                             // L3 failover: play the alternate source once.
                             // alternateUrl is consumed (null on the retry
@@ -675,17 +640,11 @@ class PlayerController(
                             if (outcome.error is PlaybackError.SourceDead) {
                                 maybeDeleteDeadSource(activeItem)
                             }
-                            // Ladder-exhausted probe only when the
-                            // ladder really ran (both engines tried
-                            // or L3 consumed), never on 884/pinned/
-                            // single-engine refusals.
-                            val ladderExhausted =
-                                attemptLedger.map { it.first }.distinct().size >= 2
-                            if (ladderExhausted) {
-                                LiveStabilityProbe.onGiveUp(
-                                    appContext, currentEngineId.name,
-                                )
-                            }
+                            // Give-up probe for the selected engine
+                            // only; there is no engine ladder.
+                            LiveStabilityProbe.onGiveUp(
+                                appContext, currentEngineId.name,
+                            )
                             if (activeItem.alternateUrl.isNullOrBlank() &&
                                 outcome.error !is PlaybackError.ProviderRefusal884 &&
                                 outcome.error !is PlaybackError.Drm

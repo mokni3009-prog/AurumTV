@@ -7,26 +7,6 @@ import org.junit.Test
 
 class StabilityDecisionPolicyTest {
     @Test
-    fun `contribution and interactive protocols route VLC first`() {
-        for (url in listOf(
-            "rtmp://example.invalid/live",
-            "srt://example.invalid:9000",
-            "moqt://example.invalid/live",
-            "hesp://example.invalid/live",
-        )) {
-            assertTrue(url, StabilityDecisionPolicy.isVlcFirst(url))
-        }
-        assertFalse(StabilityDecisionPolicy.isVlcFirst("https://example.invalid/live.m3u8"))
-        // WebRTC retained but never attempted direct (ICE IP leak).
-        assertFalse(StabilityDecisionPolicy.isVlcFirst("whep://example.invalid/live"))
-        assertFalse(StabilityDecisionPolicy.isVlcFirst("webrtc://example.invalid/live"))
-        assertEquals(
-            StabilityDecisionPolicy.Protocol.HTTP,
-            StabilityDecisionPolicy.protocolOf("https://example.invalid/live.ts"),
-        )
-    }
-
-    @Test
     fun `tunnelling never bypasses boost or subtitles`() {
         assertTrue(StabilityDecisionPolicy.tunnellingAllowed(true, 100, false))
         assertFalse(StabilityDecisionPolicy.tunnellingAllowed(true, 101, false))

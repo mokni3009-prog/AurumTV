@@ -1,51 +1,15 @@
 package com.aurumtv.app.player
 
 /**
- * Pure policy for owner stability decisions that touch protocol
- * routing, scheduling and TV tunnelling. No URL is stored or logged;
- * only its scheme/extension shape is inspected.
+ * Pure policy for owner stability decisions that touch scheduling
+ * and TV tunnelling. No URL is stored or logged.
  */
 internal object StabilityDecisionPolicy {
-
-    enum class Protocol {
-        HTTP, RTSP, MMS, RTMP, SRT, WEBRTC, MOQ, HESP, OTHER,
-    }
-
-    fun protocolOf(url: String): Protocol {
-        val scheme = url.trimStart().lowercase().substringBefore("://", "")
-        return when (scheme) {
-            "http", "https" -> Protocol.HTTP
-            "rtsp", "rtsps" -> Protocol.RTSP
-            "mms", "mmsh" -> Protocol.MMS
-            "rtmp", "rtmps", "rtmpe", "rtmpt" -> Protocol.RTMP
-            "srt" -> Protocol.SRT
-            "webrtc", "whip", "whep" -> Protocol.WEBRTC
-            "moq", "moqt" -> Protocol.MOQ
-            "hesp" -> Protocol.HESP
-            else -> Protocol.OTHER
-        }
-    }
-
-    /**
-     * Protocols ExoPlayer cannot be trusted to open first. VLC gets
-     * the first attempt in AUTO; ExoPlayer remains the fallback and
-     * pinned engine modes are never rerouted by the coordinator.
-     * WebRTC is retained as a partial feature but is not attempted
-     * direct in this build: ICE/STUN can reveal IP candidates, so it
-     * waits for the owner's intermediary/VPN/proxy choice.
-     * MoQ/HESP are honest attempts only — neither bundled engine
-     * guarantees them, so failure must surface normally.
-     */
-    fun isVlcFirst(url: String): Boolean = when (protocolOf(url)) {
-        Protocol.RTSP, Protocol.MMS, Protocol.RTMP, Protocol.SRT,
-        Protocol.MOQ, Protocol.HESP -> true
-        Protocol.WEBRTC, Protocol.HTTP, Protocol.OTHER -> false
-    }
 
     /**
      * A manifest/container parse failure will not heal by reloading
      * the same bytes under the same interpretation. Stop L1 at once
-     * so reinterpretation/engine switch happens promptly instead of
+     * so reinterpretation happens promptly instead of
      * burning the first-frame deadline. Segment media parse errors
      * keep bounded L1 retry (a later segment may be valid).
      * dataType uses Media3 C.DATA_TYPE_* values (MEDIA = 1).

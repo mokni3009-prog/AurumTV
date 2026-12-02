@@ -274,7 +274,7 @@ object UpdateChecker {
             val outFile = File(context.cacheDir, APK_FILE_NAME)
             conn.inputStream.use { input ->
                 FileOutputStream(outFile).use { out ->
-                    val buf = ByteArray(8192)
+                    val buf = ByteArray(256 * 1024)
                     var downloaded = 0L
                     var lastPercent = -1
                     while (true) {
@@ -408,7 +408,7 @@ object UpdateChecker {
             val session = installer.openSession(sessionId)
             apkFile.inputStream().use { input ->
                 session.openWrite("package", 0, apkFile.length()).use { out ->
-                    input.copyTo(out)
+                    input.copyTo(out, 256 * 1024)
                 }
             }
             val intent = Intent(context, UpdateInstallReceiver::class.java)

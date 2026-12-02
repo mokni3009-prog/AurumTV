@@ -391,8 +391,8 @@ class ExoEngine(context: Context) : IPlayerEngine {
                 // No initial quality cap. Only after a proven decoder
                 // failure on an adaptive stream with known size above
                 // the cap, retry at the next lower rendition ceiling.
-                // Progressive/unknown-format failures switch engine
-                // promptly instead of re-opening the source.
+                // Progressive/unknown-format failures fail in selected
+                // engine instead of re-opening the source.
                 decoderFallbackStep++
                 val (capW, capH) = cap
                 ErrorReporter.reportTechnical(
@@ -776,28 +776,12 @@ class ExoEngine(context: Context) : IPlayerEngine {
             "max" -> 60_000 to 180_000
             else -> 15_000 to 50_000
         }
-        // Techniques 10/124/127: network class + memory class bound
-        // the user profile; metered/low-memory devices get a smaller
-        // ceiling, unmetered Ethernet/Wi-Fi keeps the chosen profile.
-        val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
-        val capabilities = connectivity?.activeNetwork
-            ?.let { connectivity.getNetworkCapabilities(it) }
-        val metered = capabilities?.hasCapability(
-            NetworkCapabilities.NET_CAPABILITY_NOT_METERED,
-        ) != true
-        val activityManager =
-            appContext.getSystemService(ActivityManager::class.java)
-        val lowMemory = activityManager?.isLowRamDevice == true ||
-            (activityManager?.memoryClass ?: 256) <= 128
-        val boundedMaxBuffer = when {
-            lowMemory -> min(maxBuffer, 30_000)
-            metered -> min(maxBuffer, 50_000)
-            else -> maxBuffer
-        }
+        // Maximum-speed rule: no metered/low-memory artificial cap on
+        // prefetch. Buffer profile is forced to "max" in SettingsStore;
+        // physical connection/server remains the only ceiling.
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                min(minBuffer, boundedMaxBuffer), boundedMaxBuffer, 1_000, 2_000,
-            )
+            .setBufferDurationsMs(minBuffer, maxBuffer, 1_000, 2_000)
+            .setTargetBufferBytes(Int.MAX_VALUE)
             .setPrioritizeTimeOverSizeThresholds(true)
             .apply {
                 if (settings.timeshiftEnabled) {
@@ -970,8 +954,8 @@ class ExoEngine(context: Context) : IPlayerEngine {
             PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW ->
                 PlaybackError.BehindLiveWindow()
             // Container/manifest this engine cannot parse (3001–3004):
-            // a format problem, not a network one — switch engines
-            // instead of landing in Unknown (field report: 3003).
+            // a format problem, not a network one — fail in the selected
+            // engine instead of landing in Unknown (field report: 3003).
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
             PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,

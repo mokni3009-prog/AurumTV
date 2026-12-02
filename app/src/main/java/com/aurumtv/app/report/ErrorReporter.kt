@@ -74,7 +74,6 @@ object ErrorReporter {
     const val TYPE_ENGINE_ERROR = "engine-error"
     const val TYPE_ENGINE_GIVEUP = "engine-giveup"
     const val TYPE_ENGINE_HANG = "engine-hang"
-    const val TYPE_COORD_SWITCH_FAILED = "coord-switch-failed"
     const val TYPE_COORD_ENGINE_NOT_ACTIVATED = "coord-engine-not-activated"
     const val TYPE_COORD_STUCK = "coord-stuck"
     const val TYPE_UI_RAIL = "ui-rail"
@@ -738,7 +737,8 @@ object ErrorReporter {
     }
 
     fun reportEngineGiveUp(context: Context, chain: String, singleEngine: Boolean) {
-        // chain: "exo:NETWORK>vlc:ENGINE_CRASH" — enum names only.
+        // Selected engine only; chain is retained as a legacy field name
+        // and carries enum names only, never a cross-engine fallback.
         report(context, TYPE_ENGINE_GIVEUP, "giveup",
             mapOf("chain" to chain, "singleEngine" to singleEngine.toString()))
     }
@@ -746,11 +746,6 @@ object ErrorReporter {
     fun reportEngineHang(context: Context, engine: String, itemKind: String, where: String) {
         report(context, TYPE_ENGINE_HANG, "$engine:$where",
             mapOf("engine" to engine, "kind" to itemKind, "where" to where))
-    }
-
-    fun reportCoordSwitchFailed(context: Context, fromEngine: String, toEngine: String, reason: String) {
-        report(context, TYPE_COORD_SWITCH_FAILED, "$fromEngine>$toEngine",
-            mapOf("from" to fromEngine, "to" to toEngine, "reason" to reason))
     }
 
     fun reportCoordEngineNotActivated(context: Context, engine: String, action: String) {
