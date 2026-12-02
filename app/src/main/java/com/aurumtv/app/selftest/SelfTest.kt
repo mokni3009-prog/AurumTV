@@ -368,7 +368,8 @@ object SelfTest {
             // hosts; the SELECTED provider must be the one answering.
             val viaModule = Contracts.resolveDoHViaModule(env.context, "example.com")
                 ?: return fail("dns", "network", "DnsModule.buildDoh lookup failed")
-            val (address, dohUrl) = viaModule
+            val (rawAddress, dohUrl) = viaModule
+            val address = rawAddress.removePrefix("/")
             val provider = SettingsStore(env.context).dnsProvider
             val urlOk = when (provider) {
                 "google" -> dohUrl.contains("google", ignoreCase = true)
