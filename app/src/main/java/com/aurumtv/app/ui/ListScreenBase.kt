@@ -219,6 +219,11 @@ abstract class ListScreenBase : AurumActivity() {
         // Expanded initially and on section taps; collapse happens
         // only on entry into package/channel lists (owner rule).
         view.setCollapsed(false)
+        view.post {
+            if (view.isCollapsed()) {
+                reportUiAnomaly("sidebar-collapsed-on-entry")
+            }
+        }
         view.onNavigate = { screen ->
             view.setCollapsed(false)
             navigateTo(screen)
@@ -266,6 +271,11 @@ abstract class ListScreenBase : AurumActivity() {
                 override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
                     if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                         sidebar?.setCollapsed(true)
+                        rv.post {
+                            if (sidebar?.isCollapsed() != true) {
+                                reportUiAnomaly("sidebar-not-collapsed-on-list-entry")
+                            }
+                        }
                     }
                     return false
                 }
