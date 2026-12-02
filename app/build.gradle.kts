@@ -92,6 +92,13 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-process:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("androidx.media3:media3-exoplayer:1.11.1")
+    // HLS/DASH media sources: DefaultMediaSourceFactory only creates
+    // HlsMediaSource/DashMediaSource when these modules are on the
+    // classpath; without them every .m3u8/.mpd URL falls back to the
+    // progressive extractor and dies with ERROR_CODE_PARSING_
+    // CONTAINER_UNSUPPORTED (3003) — field reports 2026-12-02.
+    implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
+    implementation("androidx.media3:media3-exoplayer-dash:1.11.1")
     implementation("androidx.media3:media3-datasource:1.11.1")
     // SubtitleView overlay for ExoPlayer text-track cues (player screen).
     implementation("androidx.media3:media3-ui:1.11.1")

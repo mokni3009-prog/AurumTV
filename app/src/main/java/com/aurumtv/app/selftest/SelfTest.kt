@@ -250,6 +250,22 @@ object SelfTest {
                     ?: return fail(id, "engines", "$className has no release/close method")
             }
             withContext(Dispatchers.Main) { releaseMethod.invoke(instance) }
+            if (which == "exo") {
+                // DefaultMediaSourceFactory creates HLS/DASH sources by
+                // reflection only when the modules are packaged; a
+                // missing module makes every .m3u8/.mpd die with 3003
+                // while the engine itself constructs fine (2026-12-02).
+                for (sourceClass in listOf(
+                    "androidx.media3.exoplayer.hls.HlsMediaSource",
+                    "androidx.media3.exoplayer.dash.DashMediaSource",
+                )) {
+                    try {
+                        Class.forName(sourceClass)
+                    } catch (_: Throwable) {
+                        return fail(id, "engines", "missing $sourceClass")
+                    }
+                }
+            }
             pass(id, "engines", "$className constructed + released")
         } catch (t: Throwable) {
             // A missing native library throws UnsatisfiedLinkError (an Error,

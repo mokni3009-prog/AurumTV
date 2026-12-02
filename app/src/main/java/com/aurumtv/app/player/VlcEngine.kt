@@ -145,6 +145,12 @@ class VlcEngine(context: Context) : IPlayerEngine {
         }
         // P-01: Media from a Uri, never from a raw String URL.
         val media = Media(vlc, Uri.parse(item.url))
+        // Plan rule 12-b: every HTTP request carries the VLC
+        // User-Agent — libVLC's native HTTP stack included, not only
+        // the OkHttp paths. Reconnect keeps a live HTTP stream alive
+        // across a dropped connection instead of prepare-timeout.
+        media.addOption(":http-user-agent=${com.aurumtv.app.VlcUserAgent.value}")
+        media.addOption(":http-reconnect=true")
         media.addOption(":network-caching=1500")
         // Max quality: never cap adaptive rendition below source.
         media.addOption(":adaptive-maxwidth=7680")

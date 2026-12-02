@@ -430,6 +430,14 @@ class ExoEngine(context: Context) : IPlayerEngine {
         return when (error.errorCode) {
             PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW ->
                 PlaybackError.BehindLiveWindow()
+            // Container/manifest this engine cannot parse (3001–3004):
+            // a format problem, not a network one — switch engines
+            // instead of landing in Unknown (field report: 3003).
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED ->
+                PlaybackError.Decoder(error.errorCode.toString())
             PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
             PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
             PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED,
