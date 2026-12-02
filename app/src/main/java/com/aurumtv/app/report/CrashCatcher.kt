@@ -173,6 +173,24 @@ object CrashCatcher {
         } catch (_: Throwable) { }
     }
 
+    /**
+     * Report type for exits not handled by a dedicated branch.
+     * Normal lifecycle exits are informational; initialization
+     * failure, signalled, dependency-died, other and unknown exits
+     * remain prev-session-exit errors and are never hidden.
+     */
+    internal fun exitReportType(reason: Int): String = when (reason) {
+        ApplicationExitInfo.REASON_EXIT_SELF,
+        ApplicationExitInfo.REASON_PERMISSION_CHANGE,
+        ApplicationExitInfo.REASON_USER_REQUESTED,
+        ApplicationExitInfo.REASON_USER_STOPPED,
+        ApplicationExitInfo.REASON_FREEZER,
+        ApplicationExitInfo.REASON_PACKAGE_STATE_CHANGE,
+        ApplicationExitInfo.REASON_PACKAGE_UPDATED ->
+            ErrorReporter.TYPE_STABILITY_STATUS
+        else -> ErrorReporter.TYPE_PREV_SESSION_EXIT
+    }
+
     private fun handleExit(context: Context, info: ApplicationExitInfoCompat) {
         when (info.reason) {
             ApplicationExitInfo.REASON_CRASH -> {
@@ -226,15 +244,21 @@ object CrashCatcher {
             }
             else -> {
                 // Owner order: every technical exit is reported with
-                // generic reason/status/memory only.
+                // generic reason/status/memory only. Benign lifecycle
+                // exits are informational; serious/unknown exits
+                // (including initialization failure) stay errors.
+                val type = exitReportType(info.reason)
                 ErrorReporter.reportTechnical(
-                    context, ErrorReporter.TYPE_PREV_SESSION_EXIT,
+                    context, type,
                     "crash-catcher", "application-exit-info",
                     mapOf(
                         "reason" to info.reason.toString(),
                         "status" to info.status.toString(),
                         "pssKb" to info.pss.toString(),
                         "rssKb" to info.rss.toString(),
+                        "classification" to if (
+                            type == ErrorReporter.TYPE_STABILITY_STATUS
+                        ) "informational" else "error",
                     ),
                 )
             }

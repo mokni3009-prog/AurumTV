@@ -1,5 +1,6 @@
 package com.aurumtv.app.ui
 
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -19,6 +20,7 @@ class ListRowAdapter(
     private val onClick: ((RowItem, Int) -> Unit)? = null,
     private val onDoubleClick: ((RowItem, Int) -> Unit)? = null,
     private val onLongPress: ((RowItem, Int) -> Unit)? = null,
+    private val onStarClick: ((RowItem, Int) -> Unit)? = null,
     private val onRegisterLongPress: ((View, () -> Boolean) -> Unit)? = null,
 ) : RecyclerView.Adapter<ListRowAdapter.Holder>(), HighlightOwner {
 
@@ -58,6 +60,16 @@ class ListRowAdapter(
     }
 
     fun itemAt(position: Int): RowItem? = items.getOrNull(position)
+
+    /** Update one row's favourite star in place (no full list rebuild). */
+    fun updateFavorite(stableId: String, isFavorite: Boolean) {
+        val pos = positionOf(stableId)
+        if (pos < 0) return
+        items = items.toMutableList().also {
+            it[pos] = it[pos].copy(isFavorite = isFavorite, showStar = true)
+        }
+        safeNotify.runDataSetUpdate { notifyItemChanged(pos) }
+    }
 
     /**
      * The row currently bound at [position], or null when this holder is
@@ -157,6 +169,51 @@ class ListRowAdapter(
                     name.setRowFocused(false)
                 }
             }
+            star.setOnClickListener {
+                val item = boundItem ?: return@setOnClickListener
+                val current = currentRow(item, bindingAdapterPosition)
+                    ?: return@setOnClickListener
+                setHighlighted(current.stableId)
+                itemView.isActivated = true
+                itemView.isSelected = true
+                onStarClick?.invoke(current, bindingAdapterPosition)
+            }
+            star.setOnFocusChangeListener { view, focused ->
+                FocusFx.apply(view, focused)
+                if (focused) {
+                    val item = boundItem ?: return@setOnFocusChangeListener
+                    val current = currentRow(item, bindingAdapterPosition)
+                    if (current != null) {
+                        setHighlighted(current.stableId)
+                        itemView.isActivated = true
+                        itemView.isSelected = true
+                        name.setRowFocused(true)
+                        onFocus?.invoke(current, bindingAdapterPosition)
+                    }
+                }
+            }
+            star.setOnKeyListener { _, keyCode, event ->
+                // The star is at the start edge: in LTR it is left of
+                // the name, in RTL it is right of the name. Moving
+                // toward the name returns focus to the row.
+                val towardName = if (
+                    itemView.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                ) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+                if (event.action == KeyEvent.ACTION_DOWN && keyCode == towardName) {
+                    itemView.requestFocus(); true
+                } else false
+            }
+            itemView.setOnKeyListener { _, keyCode, event ->
+                val towardStar = if (
+                    itemView.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                ) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
+                if (event.action == KeyEvent.ACTION_DOWN &&
+                    keyCode == towardStar &&
+                    onStarClick != null && star.visibility == View.VISIBLE
+                ) {
+                    star.requestFocus(); true
+                } else false
+            }
             itemView.setOnClickListener {
                 val item = boundItem ?: return@setOnClickListener
                 val current = currentRow(item, bindingAdapterPosition)
@@ -215,8 +272,17 @@ class ListRowAdapter(
             if (item.showStar) {
                 star.visibility = View.VISIBLE
                 star.text = if (item.isFavorite) "★" else "☆"
+                star.contentDescription = itemView.context.getString(
+                    if (item.isFavorite) R.string.in_favs else R.string.add_fav,
+                )
+                val starAction = onStarClick != null
+                star.isFocusable = starAction
+                star.isFocusableInTouchMode = starAction
+                star.isClickable = starAction
             } else {
                 star.visibility = View.GONE
+                star.isFocusable = false
+                star.isClickable = false
             }
             LongPressHelper.cancel(itemView)
             boundItem = item

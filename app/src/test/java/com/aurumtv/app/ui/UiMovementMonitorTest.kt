@@ -38,16 +38,17 @@ class UiMovementMonitorTest {
         )
         assertTrue(UiMovementMonitor.isTransitionAllowed("LiveTvActivity", "MoviesActivity"))
         assertTrue(UiMovementMonitor.isTransitionAllowed("MoviesActivity", "DetailActivity"))
-        assertTrue(!UiMovementMonitor.isTransitionAllowed("LiveTvActivity", "SplashActivity"))
-        // Relaunching the app (launcher intent, process still alive)
-        // legitimately lands on Splash again; internal return does not.
+        // Splash is launcher-only and no internal route starts it:
+        // resuming it is entry/relaunch/task restore, even when the
+        // retained intent no longer carries ACTION_MAIN.
+        assertTrue(UiMovementMonitor.isTransitionAllowed("LiveTvActivity", "SplashActivity"))
         assertTrue(
             UiMovementMonitor.isTransitionAllowed(
                 "AddListActivity", "SplashActivity", launcherEntry = true,
             ),
         )
         assertTrue(
-            !UiMovementMonitor.isTransitionAllowed(
+            UiMovementMonitor.isTransitionAllowed(
                 "AddListActivity", "SplashActivity", launcherEntry = false,
             ),
         )

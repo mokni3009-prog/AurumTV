@@ -62,6 +62,9 @@ class SeriesActivity : ListScreenBase() {
         onFocus = { item, _ -> onItemFocused(item) },
         onClick = { item, _ -> onItemClicked(item) },
         onDoubleClick = { item, _ -> openSelectedItem(item) },
+        onStarClick = { item, _ ->
+            items.firstOrNull { it.id == item.stableId }?.let { toggleFav(it) }
+        },
     )
     private val episodeAdapter = EpisodeAdapter(
         menu = true,
@@ -338,7 +341,7 @@ class SeriesActivity : ListScreenBase() {
             items.map {
                 ListRowAdapter.RowItem(
                     it.id, it.displayNameOverride ?: it.title,
-                    isFavorite = it.isFavorite, showStar = it.isFavorite,
+                    isFavorite = it.isFavorite, showStar = true,
                 )
             },
         )
@@ -542,14 +545,7 @@ class SeriesActivity : ListScreenBase() {
         if (index >= 0) items[index] = updated
         selectedItem = updated
         showDetail(updated)
-        itemAdapter.setItems(
-            items.map {
-                ListRowAdapter.RowItem(
-                    it.id, it.displayNameOverride ?: it.title,
-                    isFavorite = it.isFavorite, showStar = it.isFavorite,
-                )
-            },
-        )
+        itemAdapter.updateFavorite(updated.id, updated.isFavorite)
     }
 
 

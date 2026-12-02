@@ -258,10 +258,17 @@ object LiveStabilityProbe {
         for (n in listOf(44, 182)) markVerified(context, n, engine)
     }
 
-    /** Ladder exhausted: engine-switch recovery failed. */
+    /**
+     * Ladder exhausted because the source/network failed: recovery
+     * (59) ran as designed and engine switching (61) is not
+     * applicable in selected-engine-only mode. Neither is a broken
+     * feature, so no feature-error report is sent; the engine-failure
+     * and giveup reports already carry the incident.
+     */
     fun onGiveUp(context: Context, engine: String) {
-        markFailed(context, 59, engine, "ladder-exhausted")
-        markFailed(context, 61, engine, "ladder-exhausted")
+        val now = nowMs()
+        core.record(59, Status.ACTIVE, engine, "ladder-exhausted-source-failure", now)
+        core.record(61, Status.NOT_APPLICABLE, engine, "selected-engine-only", now)
     }
 
     /** Audio without a rendered video frame. */

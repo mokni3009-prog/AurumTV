@@ -1,6 +1,7 @@
 package com.aurumtv.app.report
 
 import com.aurumtv.app.player.shouldReportSurfaceDestroyed
+import com.aurumtv.app.player.shouldSuspendFirstFrameDeadline
 import com.aurumtv.app.ui.UiMovementMonitor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -48,6 +49,34 @@ class FixBatchPolicyTest {
         // Real wrong return still detectable.
         assertFalse(UiMovementMonitor.isBackReturnAllowed("LiveTvActivity", "PlayerActivity"))
         assertTrue(UiMovementMonitor.isTransitionAllowed("LiveTvActivity", "PlayerActivity"))
+    }
+
+    @Test
+    fun `first frame deadline suspends only for pause or detached surface`() {
+        assertTrue(shouldSuspendFirstFrameDeadline(true, true, true))
+        assertTrue(shouldSuspendFirstFrameDeadline(false, true, false))
+        assertFalse(shouldSuspendFirstFrameDeadline(false, true, true))
+        // No surface from the start is not suspended forever; the
+        // bounded prepare path reports it honestly.
+        assertFalse(shouldSuspendFirstFrameDeadline(false, false, false))
+    }
+
+    @Test
+    fun `benign exits informational initialization failure remains error`() {
+        // ApplicationExitInfo reason values: user requested = 10,
+        // package updated = 16, initialization failure = 7.
+        assertEquals(
+            ErrorReporter.TYPE_STABILITY_STATUS,
+            CrashCatcher.exitReportType(10),
+        )
+        assertEquals(
+            ErrorReporter.TYPE_STABILITY_STATUS,
+            CrashCatcher.exitReportType(16),
+        )
+        assertEquals(
+            ErrorReporter.TYPE_PREV_SESSION_EXIT,
+            CrashCatcher.exitReportType(7),
+        )
     }
 
     @Test

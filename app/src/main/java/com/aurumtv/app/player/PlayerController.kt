@@ -418,23 +418,40 @@ class PlayerController(
         item: PlaybackItem,
     ): EngineState? {
         val startedAt = System.currentTimeMillis()
+        var suspendedMs = 0L
         var lastProgressElapsed = -1L
         var fingerprint = progressFingerprint(engine)
+        val surfaceWasValid = surface?.isValid == true
         while (true) {
             val state = engine.state.value
             if (state is EngineState.Playing || state is EngineState.Error ||
                 state is EngineState.Ended
             ) return state
-            val elapsed = System.currentTimeMillis() - startedAt
+            val elapsed = System.currentTimeMillis() - startedAt - suspendedMs
             val deadline = StabilityDecisionPolicy.firstFrameDeadlineMs(
                 item.isLive, elapsed, lastProgressElapsed,
             )
             if (elapsed >= deadline) return null
+            val suspendStartedAt = System.currentTimeMillis()
             delay(250L)
+            if (shouldSuspendFirstFrameDeadline(
+                    pausedByUser = pausedByUser,
+                    surfaceWasValid = surfaceWasValid,
+                    surfaceValid = surface?.isValid == true,
+                )
+            ) {
+                // A user pause or a detached surface is not a
+                // prepare failure: do not burn the first-frame
+                // deadline while rendering is intentionally or
+                // physically impossible.
+                suspendedMs += System.currentTimeMillis() - suspendStartedAt
+                continue
+            }
             val next = progressFingerprint(engine)
             if (next != fingerprint) {
                 fingerprint = next
-                lastProgressElapsed = System.currentTimeMillis() - startedAt
+                lastProgressElapsed =
+                    System.currentTimeMillis() - startedAt - suspendedMs
             }
         }
     }
@@ -553,16 +570,19 @@ class PlayerController(
                         activeItem, engineMode, currentEngineId, outcome.error,
                     )) {
                         is StabilityCoordinator.LadderDecision.RetrySameEngine -> {
-                            // Recovery action, not a new defect: the
-                            // engine-failure report for this event
-                            // already carries the screenshot.
+                            // Informational aggregate, not an error:
+                            // retrying the selected engine is the
+                            // recovery working as designed. The
+                            // engine-failure report already carries
+                            // the incident and screenshot.
                             ErrorReporter.reportTechnical(
-                                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                                appContext, ErrorReporter.TYPE_STABILITY_STATUS,
                                 "playback", "retry-same-engine",
                                 mapOf(
                                     "engine" to currentEngineId.name,
                                     "delayMs" to decision.delayMs.toString(),
                                     "isLive" to activeItem.isLive.toString(),
+                                    "classification" to "informational",
                                 ),
                                 attachScreenshot = false,
                             )
@@ -1120,3 +1140,11 @@ class PlayerController(
         private const val MAX_OFFLINE_DEFERS: Int = 5
     }
 }
+
+
+/** Pure first-frame deadline policy, unit-tested. */
+internal fun shouldSuspendFirstFrameDeadline(
+    pausedByUser: Boolean,
+    surfaceWasValid: Boolean,
+    surfaceValid: Boolean,
+): Boolean = pausedByUser || (surfaceWasValid && !surfaceValid)

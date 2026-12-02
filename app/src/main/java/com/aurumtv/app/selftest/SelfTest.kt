@@ -87,6 +87,14 @@ object SelfTest {
     const val TOTAL_BUDGET_MS = 10_000L
     const val PER_CHECK_TIMEOUT_MS = 3_000L
 
+    /**
+     * Outer guard for [SelfTestRunner]: strictly above the inner
+     * budget plus one in-flight check, so reaching the budget returns
+     * the partial catalogue result instead of cancelling every check
+     * into one self-test-error (field red, 2026-12-02).
+     */
+    const val OUTER_TIMEOUT_MS = TOTAL_BUDGET_MS + PER_CHECK_TIMEOUT_MS + 2_000L
+
     enum class Status { PASS, FAIL, SKIP }
 
     data class Check(
@@ -1617,7 +1625,7 @@ object SelfTestRunner {
         CoroutineScope(Dispatchers.IO).launch {
             val startedAt = SystemClock.elapsedRealtime()
             val result = try {
-                withTimeout(SelfTest.TOTAL_BUDGET_MS) { SelfTest.run(context.applicationContext) }
+                withTimeout(SelfTest.OUTER_TIMEOUT_MS) { SelfTest.run(context.applicationContext) }
             } catch (t: Throwable) {
                 // Timeout or a run-level throw: red, never a crash.
                 SelfTest.Result(
@@ -1643,7 +1651,7 @@ object SelfTestRunner {
             // Manual run is invoked from Settings on Main; network
             // checks must never run there (field self-test red).
             withContext(Dispatchers.IO) {
-                withTimeout(SelfTest.TOTAL_BUDGET_MS) {
+                withTimeout(SelfTest.OUTER_TIMEOUT_MS) {
                     SelfTest.run(context.applicationContext)
                 }
             }

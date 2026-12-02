@@ -42,6 +42,13 @@ import com.aurumtv.app.update.UpdateChecker
  *     it anyway; this is the explicit reset).
  * 11. [ErrorReporter.markSessionStart] — the session flag (commit()).
  *
+ * Field ANR/init-failure fix (2026-12-02): only the crash handler,
+ * ANR watchdog, background-flush lifecycle registration and KidsLock
+ * reset run on the main thread. Settings/disk/report/self-test/
+ * prewarm/sleep/update/session-marker work runs sequentially on one
+ * daemon thread, preserving the order above without blocking
+ * Application.onCreate or first-frame startup.
+ *
  * Everything here is guarded: a failure in any step is logged locally
  * and never crashes the launch.
  */
@@ -63,27 +70,37 @@ object AppBootstrap {
     fun init(app: Application) {
         val context = app.applicationContext
         step(context, "install-crash-handler") { ErrorReporter.installCrashHandler(context) }
-        step(context, "reporting-setting") {
-            val store = SettingsStore(context)
-            ErrorReporter.setReportingEnabled(context, store.errorReportsEnabled)
-        }
         step(context, "anr-watchdog") { CrashCatcher.startAnrWatchdog(context) }
-        step(context, "previous-exits") { CrashCatcher.checkPreviousExits(context) }
-        step(context, "previous-session") { CrashCatcher.reportPreviousSessionIfNeeded(context) }
-        step(context, "flush-reports") { ErrorReporter.flushPendingReports(context) }
         step(context, "background-flush") { CrashCatcher.registerBackgroundFlush(app) }
-        step(context, "self-test") { SelfTestRunner.runAsync(context) }
-        step(context, "decoder-prewarm") { DecoderPrewarm.start() }
-        step(context, "sleep-timer") { SleepTimer.rearmAfterRestart(context) }
-        step(context, "update-check") {
-            if (SettingsStore(context).checkUpdatesAtStartup) {
-                Handler(Looper.getMainLooper()).postDelayed(
-                    { UpdateChecker.checkOnLaunch(context) },
-                    UPDATE_CHECK_DELAY_MS
-                )
-            }
-        }
         step(context, "kids-lock") { KidsLock.onAppStart() }
-        step(context, "session-marker") { ErrorReporter.markSessionStart(context, "startup") }
+        Thread {
+            step(context, "reporting-setting") {
+                val store = SettingsStore(context)
+                ErrorReporter.setReportingEnabled(context, store.errorReportsEnabled)
+            }
+            step(context, "previous-exits") { CrashCatcher.checkPreviousExits(context) }
+            step(context, "previous-session") {
+                CrashCatcher.reportPreviousSessionIfNeeded(context)
+            }
+            step(context, "flush-reports") { ErrorReporter.flushPendingReports(context) }
+            step(context, "self-test") { SelfTestRunner.runAsync(context) }
+            step(context, "decoder-prewarm") { DecoderPrewarm.start() }
+            step(context, "sleep-timer") { SleepTimer.rearmAfterRestart(context) }
+            step(context, "update-check") {
+                if (SettingsStore(context).checkUpdatesAtStartup) {
+                    Handler(Looper.getMainLooper()).postDelayed(
+                        { UpdateChecker.checkOnLaunch(context) },
+                        UPDATE_CHECK_DELAY_MS
+                    )
+                }
+            }
+            step(context, "session-marker") {
+                ErrorReporter.markSessionStart(context, "startup")
+            }
+        }.apply {
+            isDaemon = true
+            name = "aurum-bootstrap"
+            start()
+        }
     }
 }

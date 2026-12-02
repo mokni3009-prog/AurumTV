@@ -56,6 +56,9 @@ class MoviesActivity : ListScreenBase() {
         onFocus = { item, _ -> onItemFocused(item) },
         onClick = { item, _ -> onItemClicked(item) },
         onDoubleClick = { item, _ -> openSelectedItem(item) },
+        onStarClick = { item, _ ->
+            items.firstOrNull { it.id == item.stableId }?.let { toggleFav(it) }
+        },
     )
 
     private var packages: List<PackageEntity> = emptyList()
@@ -311,7 +314,7 @@ class MoviesActivity : ListScreenBase() {
             items.map {
                 ListRowAdapter.RowItem(
                     it.id, it.displayNameOverride ?: it.name,
-                    isFavorite = it.isFavorite, showStar = it.isFavorite,
+                    isFavorite = it.isFavorite, showStar = true,
                 )
             },
         )
@@ -387,10 +390,9 @@ class MoviesActivity : ListScreenBase() {
         if (index >= 0) items[index] = updated
         selectedItem = updated
         showDetail(updated)
-        showChannelRowsRefresh()
+        itemAdapter.updateFavorite(updated.id, updated.isFavorite)
     }
 
-    private fun showChannelRowsRefresh() = showItemRows()
 
     private fun onItemClicked(item: ListRowAdapter.RowItem) {
         FocusMemory.save("movies_items", item.stableId)
