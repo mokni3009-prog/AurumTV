@@ -24,7 +24,7 @@
     <string name="setting_volume_boost">Volume boost (up to 200%)</string>
     <string name="setting_equalizer">Equalizer (10 bands)</string>
     <string name="setting_chromecast">Chromecast</string>
-    <string name="summary_engine">Auto (Exo → VLC → mpv), ExoPlayer, VLC or mpv. Applies from the next playback.</string>
+    <string name="summary_engine">Auto (Exo → VLC), ExoPlayer or VLC. Applies from the next playback.</string>
     <string name="summary_hw_decode">Uses the device hardware decoder when available.</string>
     <string name="summary_buffer">Playback buffer size: bigger = more stable, slower to start.</string>
     <string name="summary_auto_reconnect">Resumes playback on its own when the stream briefly drops.</string>
@@ -103,7 +103,7 @@
     <string name="setting_unknown">Setting</string>
     <string name="summary_unknown"></string>
 
-    <string name="engine_auto">Auto (Exo → VLC → mpv)</string>
+    <string name="engine_auto">Auto (Exo → VLC)</string>
     <string name="buffer_low">Low</string>
     <string name="buffer_balanced">Balanced</string>
     <string name="buffer_high">High</string>

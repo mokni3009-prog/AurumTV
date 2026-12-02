@@ -13,17 +13,17 @@ import kotlin.math.min
  * decides.
  *
  * Rules enforced (do not weaken without a coach decision):
- * - Chain (Auto): ExoPlayer → VLC → mpv, one attempt per engine per item.
+ * - Chain (Auto): ExoPlayer → VLC, one attempt per engine per item.
  *   A tried engine is never tried again for the same item in the same
  *   session (session blacklist, per item key).
- * - Pinned mode (EXO / VLC / MPV): ONLY that engine. Failure shows
+ * - Pinned mode (EXO / VLC): ONLY that engine. Failure shows
  *   «Lecture impossible» with NO switching. Same-engine L1 retries are
  *   still allowed (they are invisible and stay inside the chosen engine);
  *   the ladder never runs.
  * - Budgets: L1 ≤ 2 same-engine re-prepares (ExoPlayer's own 3-attempt
- *   policy lives inside its LoadErrorHandlingPolicy; VLC/mpv get their
- *   L1 here because libvlc/libmpv have no equivalent policy hook).
- *   L2 ≤ 2 switches per item. L3: no alternate source exists in the data
+ *   policy lives inside its LoadErrorHandlingPolicy; VLC gets its
+ *   L1 here because libvlc has no equivalent policy hook).
+ *   L2 ≤ 1 switch per item. L3: no alternate source exists in the data
  *   model yet, so L3 is failover-to-nothing → FAILED with a clear message.
  *   Whole recovery for one item is capped at ~30 s wall time.
  * - HTTP 884: zero retries at every layer, AND it counts as a source
@@ -63,10 +63,9 @@ class StabilityCoordinator(
     // ---- chain ----
 
     fun chainFor(mode: EngineMode): List<EngineId> = when (mode) {
-        EngineMode.AUTO -> listOf(EngineId.EXO, EngineId.VLC, EngineId.MPV)
+        EngineMode.AUTO -> listOf(EngineId.EXO, EngineId.VLC)
         EngineMode.EXO -> listOf(EngineId.EXO)
         EngineMode.VLC -> listOf(EngineId.VLC)
-        EngineMode.MPV -> listOf(EngineId.MPV)
     }
 
     /**

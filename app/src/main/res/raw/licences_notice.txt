@@ -1,32 +1,17 @@
 AURUM TV — Open-source licences / Licences open source
 
-This app uses the following open-source components. Their full licence
-texts are included in this app (res/raw: gpl_3_0.txt, gpl_2_0.txt,
-lgpl_2_1.txt). A screen to display them inside the app is a decision
-for the owner (no such screen exists in the interactive prototype yet).
+This app uses the following open-source component. Its full licence
+text is included in this app (res/raw: lgpl_2_1.txt). A screen to display
+it inside the app is a decision for the owner (no such screen exists in
+the interactive prototype yet).
 
-1. libmpv 1.4.0 (midasvo) — mpv 0.42.0, FFmpeg 9.1, libplacebo
-   Licence: GNU General Public License v3.0-or-later (GPL-3.0-or-later)
-   The AAR as a whole is effectively GPL-3.0-or-later because libmpv.so
-   links FFmpeg and other GPL components (per midasvo).
-   Source: https://github.com/midasvo/libmpv-android/releases
-   Each release attaches libmpv-<version>-sources.tar.xz — the repository
-   at the tag plus every dependency as downloaded and patched.
-
-2. mpv core (mpv-player/mpv) — GPL-2.0-or-later
-   Source: included in the libmpv sources archive above.
-
-3. FFmpeg 9.1 — GPL-3.0-or-later as built in libmpv
-   Source: included in the libmpv sources archive above.
-   Upstream project: https://ffmpeg.org
-
-4. libVLC 3.7.8 (VideoLAN, LibVLC-Android) — GNU Lesser General Public
+1. libVLC 3.7.8 (VideoLAN, LibVLC-Android) — GNU Lesser General Public
    License v2.1 (LGPL-2.1)
    Source: https://code.videolan.org/videolan/libvlcjni
 
-5. midasvo libmpv Kotlin wrapper (dev.jdtech.mpv) — MIT
-   Source: https://github.com/midasvo/libmpv-android
-
-(Decision 45, implementation doc §18: VLC, mpv and FFmpeg components are
-under GPL/LGPL and the build must respect their terms — correct versions,
-separate native libraries, and the licence texts included in the app.)
+(Decision 45, implementation doc §18: VLC components are under LGPL
+and the build must respect their terms — correct versions, separate
+native libraries, and the licence text included in the app.
+mpv was removed by owner decision 2026-12-02 (decision 49): the
+libmpv / mpv-core / FFmpeg sections and the GPL-3.0 / GPL-2.0 texts
+were removed with it.)

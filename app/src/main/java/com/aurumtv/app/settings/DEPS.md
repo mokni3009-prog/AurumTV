@@ -99,7 +99,7 @@ The Settings host recreates after a language change
 
 | Setting (id) | Getter | Consumer |
 |---|---|---|
-| `engine` | `engineMode` | PlayerController / EngineRouter (4 modes: auto/exo/vlc/mpv). Applies from the next playback; never mid-playback. |
+| `engine` | `engineMode` | PlayerController / EngineRouter (3 modes: auto/exo/vlc). Applies from the next playback; never mid-playback. |
 | `hw_decode` | `hwDecode` | Player engines (HW decode on/off). |
 | `buffer_size` | `bufferProfile` | Player buffer profile (low/balanced/high/max). |
 | `auto_reconnect`, `resume_after_network_cut`, `reconnect_attempts` | … | StabilityCoordinator / L1 retry (three-layer-recovery). |
@@ -113,7 +113,7 @@ The Settings host recreates after a language change
 | `timeshift` | `timeshiftEnabled` | Timeshift module. **Buffer = 30 min, cap = 500 MB (decision 43) — INTERNAL ONLY, never in Settings or any user-visible text.** |
 | `lower_quality_after_cuts` | `lowerQualityAfterCuts` | ABR fallback. OFF by default; when the user enables it explicitly it overrides the max-quality promise for that stream. |
 | `dns` | `dnsProvider` | Network agent (`DnsConfig` — DoH resolve of example.com in the self-test). |
-| `audio_delay` | `audioDelayMs` | Audio path (`audio-sync` skill: AudioProcessor delay / libvlc_audio_set_delay / mpv audio-delay). |
+| `audio_delay` | `audioDelayMs` | Audio path (`audio-sync` skill: AudioProcessor delay / libvlc_audio_set_delay). |
 | `dual_subtitles`, `subtitle_offset`, `online_subtitles` | … | Subtitle agent (OpenSubtitles key is user opt-in storage). |
 | `adapt_refresh_rate` | `adaptRefreshRate` | Display mode switching (50/60 Hz). |
 | `deinterlace` | `deinterlaceMode` | Deinterlace agent (`runtime-deinterlacing`: VLC-preferred route). |
@@ -133,7 +133,7 @@ code compiles standalone. When a contract is unmet, the check FAILS
 with a precise detail (skill P-08). The PRIMARY driver is the real,
 landed `StabilityCoordinator` (`com.aurumtv.app.player`):
 
-- Coordinator: `chainFor(mode)` (AUTO = ExoPlayer→VLC→mpv, one attempt
+- Coordinator: `chainFor(mode)` (AUTO = ExoPlayer→VLC, one attempt
   per engine; pinned modes never switch), `beginPlayback(item, mode):
   EngineId?`, `reportError(item, mode, currentEngine, error):
   LadderDecision` (`RetrySameEngine(delayMs)` / `TryEngine(engine)` /
@@ -143,13 +143,13 @@ landed `StabilityCoordinator` (`com.aurumtv.app.player`):
   8`; messages `USER_MESSAGE_884`, `USER_MESSAGE_SOURCE_DEAD`,
   `USER_MESSAGE_UNSUPPORTED_FORMAT`, `USER_MESSAGE_NETWORK`,
   `USER_MESSAGE_DRM`, `USER_MESSAGE_GENERIC` ("Lecture impossible").
-- `PlayerController` (real): `EngineMode { AUTO, EXO, VLC, MPV }`,
+- `PlayerController` (real): `EngineMode { AUTO, EXO, VLC }`,
   `PlaybackItem(url, title, isLive)`, `engineMode` (default AUTO),
   `setEngine(mode)`, `resumePositionFor`, `recoveryJob` field.
   **No `stop()` method, no defer/offline API, no alternate-URL field
   on `PlaybackItem`** — L3 failover and the offline-defer scenario
   FAIL until those exist (see §7).
-- `EngineContract` (real): `EngineId { EXO, VLC, MPV }`, `PlaybackError`
+- `EngineContract` (real): `EngineId { EXO, VLC }`, `PlaybackError`
   sealed class (TransientNetwork, BehindLiveWindow, Decoder,
   EngineCrash, SourceDead, ProviderRefusal884, Permanent4xx, RateLimit429,
   Drm, EngineUnavailable, Unknown), `VLC_USER_AGENT =

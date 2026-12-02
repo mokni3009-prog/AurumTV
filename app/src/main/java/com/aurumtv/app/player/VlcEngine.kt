@@ -34,8 +34,8 @@ import org.videolan.libvlc.interfaces.IVLCVout
  *   advancing `TimeChanged` (§4 — there is no `onRenderedFirstFrame`
  *   equivalent in libVLC).
  * - `multi-engine-coordination` §6 — lazy init (LibVLC is created only
- *   when VLC is actually chosen), no shared FFmpeg state with mpv, the
- *   surface is detached before any other engine attaches to it.
+ *   when VLC is actually chosen), no shared native state with the other
+ *   engine, the surface is detached before any other engine attaches to it.
  * - `kotlin-concurrency-and-flow` — the engine owns its scope (an explicit
  *   lifecycle: the engine), the event Channel is single-consumer, state is
  *   a `StateFlow` exposed read-only.

@@ -14,8 +14,8 @@ package com.aurumtv.app.player
  *   and PAUSED/IDLE resets the counters.
  *
  * Deliberately NOT implemented: the black-frame watchdog (P-042 — judged
- * not applicable in three-layer-recovery §7 and libmpv-android §10: no
- * pixel access on the mpv path, so a pixel watchdog cannot be built there).
+ * not applicable in three-layer-recovery §7: no pixel access on any
+ * engine path, so a pixel watchdog cannot be built).
  * Freeze is detected by position + state, never by pixels.
  *
  * Unit-testable with a scripted position source and a fake cadence; a mock

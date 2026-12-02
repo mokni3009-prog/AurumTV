@@ -24,7 +24,7 @@
     <string name="setting_volume_boost">تضخيم الصوت (حتى 200٪)</string>
     <string name="setting_equalizer">الموازن (10 نطاقات)</string>
     <string name="setting_chromecast">كروم كاست</string>
-    <string name="summary_engine">تلقائي (Exo ← VLC ← mpv) أو ExoPlayer أو VLC أو mpv. يسري من التشغيل التالي.</string>
+    <string name="summary_engine">تلقائي (Exo ← VLC) أو ExoPlayer أو VLC. يسري من التشغيل التالي.</string>
     <string name="summary_hw_decode">يستعمل فك التشفير العتادي للجهاز عندما يكون متاحًا.</string>
     <string name="summary_buffer">حجم مخزن التشغيل: أكبر = أثبت، وأبطأ في البدء.</string>
     <string name="summary_auto_reconnect">يستأنف التشغيل وحده عندما ينقطع البث لفترة قصيرة.</string>
@@ -103,7 +103,7 @@
     <string name="setting_unknown">إعداد</string>
     <string name="summary_unknown"></string>
 
-    <string name="engine_auto">تلقائي (Exo ← VLC ← mpv)</string>
+    <string name="engine_auto">تلقائي (Exo ← VLC)</string>
     <string name="buffer_low">منخفض</string>
     <string name="buffer_balanced">متوازن</string>
     <string name="buffer_high">مرتفع</string>

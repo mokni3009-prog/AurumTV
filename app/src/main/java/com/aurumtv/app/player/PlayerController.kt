@@ -52,7 +52,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * second lightweight PlayerController instance be the preview player
  * without ever stealing focus from the main player.
  */
-enum class EngineMode { AUTO, EXO, VLC, MPV }
+enum class EngineMode { AUTO, EXO, VLC }
 
 data class PlaybackItem(val url: String, val title: String, val isLive: Boolean)
 
@@ -372,7 +372,6 @@ class PlayerController(
         val engine = when (engineId) {
             EngineId.EXO -> ExoEngine(appContext)
             EngineId.VLC -> VlcEngine(appContext)
-            EngineId.MPV -> MpvEngine(appContext)
         }
         activeEngine = engine
         surface?.let { engine.attachSurface(it) }

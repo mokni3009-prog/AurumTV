@@ -386,7 +386,7 @@ object ErrorReporter {
     // ------------------------------------------------------------------
     // Engine / coordinator / UI reports — wiring, not re-implementation.
     // Values are enum names, chain positions and counts — NEVER a raw
-    // engine message (a libVLC/libmpv message can contain the stream URL)
+    // engine message (a libVLC message can contain the stream URL)
     // and never a title, URL or file name.
     // ------------------------------------------------------------------
     fun reportEngineFailure(context: Context, engine: String, errorClass: String, itemKind: String) {
@@ -395,7 +395,7 @@ object ErrorReporter {
     }
 
     fun reportEngineGiveUp(context: Context, chain: String, singleEngine: Boolean) {
-        // chain: "exo:NETWORK>vlc:ENGINE_CRASH>mpv:UNKNOWN" — enum names only.
+        // chain: "exo:NETWORK>vlc:ENGINE_CRASH" — enum names only.
         report(context, TYPE_ENGINE_GIVEUP, "giveup",
             mapOf("chain" to chain, "singleEngine" to singleEngine.toString()))
     }
@@ -441,7 +441,7 @@ object ErrorReporter {
         lastSummaryWriteMs = now
         try {
             val safeEngine = when (engine) {
-                "exo", "vlc", "mpv" -> engine
+                "exo", "vlc" -> engine
                 else -> "none"
             }
             val bytes = "$currentPhase|$safeEngine|live=$isLive".toByteArray(Charsets.UTF_8)

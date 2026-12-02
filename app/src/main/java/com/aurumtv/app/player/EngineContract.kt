@@ -4,7 +4,7 @@ import android.view.Surface
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Shared contract for the three playback engines (ExoPlayer / VLC / mpv).
+ * Shared contract for the two playback engines (ExoPlayer / VLC).
  *
  * Skills applied:
  * - `multi-engine-coordination` §3 — the unified [IPlayerEngine] contract, the
@@ -21,8 +21,8 @@ import kotlinx.coroutines.flow.StateFlow
  * SHA-256 hash of the URL, computed in [StabilityCoordinator].
  */
 
-/** The three engines, in ladder order (ExoPlayer → VLC → mpv). */
-enum class EngineId { EXO, VLC, MPV }
+/** The two engines, in ladder order (ExoPlayer → VLC). */
+enum class EngineId { EXO, VLC }
 
 /**
  * Unified playback error, classified at the engine boundary.
@@ -52,7 +52,7 @@ sealed class PlaybackError(val debugDetail: String) {
     class RateLimit429(detail: String = "") : PlaybackError(detail)
     /** DRM-protected content no external engine can read: stop and explain. */
     class Drm(detail: String = "") : PlaybackError(detail)
-    /** Engine not available in this build (mpv stub): ladder continues. */
+    /** Engine not available in this build: ladder continues. */
     class EngineUnavailable(detail: String = "") : PlaybackError(detail)
     /** Anything unclassified: treat as transient once, then escalate. */
     class Unknown(detail: String = "") : PlaybackError(detail)

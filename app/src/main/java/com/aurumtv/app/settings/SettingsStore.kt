@@ -63,7 +63,7 @@ class SettingsStore(context: Context) {
         const val SECTION_UPDATES = 7
 
         // --- Segmented option values ---
-        val ENGINE_OPTIONS = listOf("auto", "exo", "vlc", "mpv")
+        val ENGINE_OPTIONS = listOf("auto", "exo", "vlc")
         val BUFFER_OPTIONS = listOf("low", "balanced", "high", "max")
         val LATENCY_OPTIONS = listOf("5", "10", "15")
         val RECONNECT_OPTIONS = listOf("3", "5", "10")

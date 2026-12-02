@@ -32,7 +32,7 @@
     <string name="setting_equalizer">Égaliseur (10 bandes)</string>
     <string name="setting_chromecast">Chromecast</string>
     <!-- 1. Lecture — summaries -->
-    <string name="summary_engine">Auto (Exo → VLC → mpv), ExoPlayer, VLC ou mpv. Le changement s’applique à la prochaine lecture.</string>
+    <string name="summary_engine">Auto (Exo → VLC), ExoPlayer ou VLC. Le changement s’applique à la prochaine lecture.</string>
     <string name="summary_hw_decode">Utilise le décodeur matériel de l’appareil quand il est disponible.</string>
     <string name="summary_buffer">Taille du tampon de lecture : plus grand = plus stable, plus lent à démarrer.</string>
     <string name="summary_auto_reconnect">Reprend la lecture tout seul quand le flux coupe brièvement.</string>
@@ -125,7 +125,7 @@
     <string name="summary_unknown"></string>
 
     <!-- Segmented value labels -->
-    <string name="engine_auto">Auto (Exo → VLC → mpv)</string>
+    <string name="engine_auto">Auto (Exo → VLC)</string>
     <string name="buffer_low">Faible</string>
     <string name="buffer_balanced">Équilibré</string>
     <string name="buffer_high">Élevé</string>

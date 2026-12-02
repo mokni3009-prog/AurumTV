@@ -1,6 +1,7 @@
 // AURUM TV — app module (greenfield, written fresh 2026-12-01).
 // Dependencies exactly as the feature agents' DEPS.md request, latest stable.
-// mpv: midasvo AAR (owner-approved 2026-12-01); MpvEngine is real.
+// mpv: REMOVED by owner decision 2026-12-02 — 2 engines only (ExoPlayer +
+// VLC); every midasvo libmpv version requires compileSdk 37, app is on 36.
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     id("com.android.application")
@@ -89,7 +90,6 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-datasource:1.11.1")
     implementation("org.videolan.android:libvlc-all:3.7.8")
-    implementation("io.github.midasvo:libmpv:1.4.0")
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
     ksp("androidx.room:room-compiler:2.8.5")

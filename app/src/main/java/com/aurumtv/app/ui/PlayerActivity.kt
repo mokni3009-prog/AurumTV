@@ -195,7 +195,6 @@ class PlayerActivity : AurumActivity() {
         val engineMode = when (settings.engineMode) {
             "exo" -> EngineMode.EXO
             "vlc" -> EngineMode.VLC
-            "mpv" -> EngineMode.MPV
             else -> EngineMode.AUTO
         }
         controller = PlayerController(this)

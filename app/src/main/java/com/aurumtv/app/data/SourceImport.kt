@@ -62,7 +62,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
  * DNS (rule 12-ج, android-dns-doh): Google (8.8.8.8/8.8.4.4) default,
  * Cloudflare (1.1.1.1/1.0.0.1) option, via DNS-over-HTTPS with pinned
  * bootstrap hosts — MANDATORY, no silent fallback to system DNS.
- * Honest limit (documented, not hidden): the VLC/mpv engines resolve
+ * Honest limit (documented, not hidden): the VLC engine resolves
  * via system DNS — the chosen DNS covers the ExoPlayer path and the
  * app's own HTTP client only.
  *
@@ -631,7 +631,7 @@ enum class DnsProvider { GOOGLE, CLOUDFLARE }
  * - NO silent fallback to system DNS, ever. If the chosen provider is
  *   unreachable, the error surfaces as [SourceImport.ImportError.DnsError]
  *   with a provider-switch action — never a quiet system-DNS leak (P-05).
- * - Honest limit: VLC/mpv resolve via system DNS (P-09). This module
+ * - Honest limit: VLC resolves via system DNS (P-09). This module
  *   covers the ExoPlayer path and the app's own HTTP client only.
  */
 object DnsModule {

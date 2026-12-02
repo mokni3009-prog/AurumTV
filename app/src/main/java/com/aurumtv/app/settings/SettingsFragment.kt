@@ -591,7 +591,6 @@ private fun segmentedValueLabel(context: Context, id: String, value: String): St
     "engine" -> when (value) {
         "exo" -> "ExoPlayer"
         "vlc" -> "VLC"
-        "mpv" -> "mpv"
         else -> context.getString(R.string.engine_auto)
     }
     "buffer_size" -> when (value) {

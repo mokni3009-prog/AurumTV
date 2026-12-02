@@ -14,7 +14,7 @@ import com.aurumtv.app.settings.SettingsStore
  * targets the EXACT API shape the sibling skills specify:
  * - `aurum-self-test` §2A: `EngineRouter.firstEngine(PlaySource, Mode, Engine)`,
  *   `EngineRouter.nextEngine(Engine)`, `PlaySource(id, title, uri, isLive, subtitleUri?)`,
- *   modes AUTO / EXO_ONLY / VLC_ONLY / MPV_ONLY, engines EXO / VLC / MPV.
+ *   modes AUTO / EXO_ONLY / VLC_ONLY, engines EXO / VLC.
  * - `three-layer-recovery` §2: `RecoveryMachine.onError(PlaybackError)` /
  *   `onRecovered()`, `RecoveryState` (Idle / Loading / Playing /
  *   Recovering(layer, attempt, error) / Failed), error taxonomy
@@ -113,11 +113,9 @@ internal object Contracts {
                 "com.aurumtv.app.player.VlcEngine",
                 "com.aurumtv.app.engines.VlcEngine"
             )
-            else -> listOf(
-                "com.aurumtv.app.engine.MpvEngine",
-                "com.aurumtv.app.player.MpvEngine",
-                "com.aurumtv.app.engines.MpvEngine"
-            )
+            // No third engine: mpv was removed by owner decision 2026-12-02
+            // (2 engines only: ExoPlayer + VLC).
+            else -> return null
         }
         return candidates.firstOrNull { name ->
             try {
