@@ -468,24 +468,5 @@ class LiveTvActivity : ListScreenBase() {
         previewEmpty.visibility = View.VISIBLE
     }
 
-    // ------------------------------------------------------------------
-    // Keys: MENU opens the management window for the focused row (D30).
-    // ------------------------------------------------------------------
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_MENU) {
-            val focused = currentFocus
-            val pkgPos = rvPackages.getChildAdapterPosition(focused ?: return super.onKeyDown(keyCode, event))
-            if (pkgPos >= 0) {
-                pkgAdapter.itemAt(pkgPos)?.let { openPackageMgmt(it) }
-                return true
-            }
-            val chanPos = rvChannels.getChildAdapterPosition(focused)
-            if (chanPos >= 0) {
-                chanAdapter.itemAt(chanPos)?.let { openChannelMgmt(it) }
-                return true
-            }
-        }
-        return super.onKeyDown(keyCode, event)
-    }
 }

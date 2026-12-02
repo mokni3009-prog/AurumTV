@@ -89,6 +89,11 @@ class ListRowAdapter(
         safeNotify.attach(recyclerView)
     }
 
+    override fun onViewRecycled(holder: Holder) {
+        LongPressHelper.cancel(holder.itemView)
+        super.onViewRecycled(holder)
+    }
+
     override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
         safeNotify.detach()
         super.onDetachedFromRecyclerView(recyclerView)
@@ -127,6 +132,59 @@ class ListRowAdapter(
         private val name: MarqueeTextView = view.findViewById(R.id.rowName)
         private val lock: ImageView = view.findViewById(R.id.rowLock)
         private val star: TextView = view.findViewById(R.id.rowStar)
+        private var boundItem: RowItem? = null
+
+        init {
+            // Listeners are installed once per holder. Rebinding only
+            // changes boundItem; it must not stack touch/long-press
+            // handlers that can fire on a later normal/second tap.
+            itemView.setOnFocusChangeListener { view, focused ->
+                FocusFx.apply(view, focused)
+                val item = boundItem ?: return@setOnFocusChangeListener
+                if (focused) {
+                    val current = currentRow(item, bindingAdapterPosition)
+                    if (current != null) {
+                        setHighlighted(current.stableId)
+                        name.setRowFocused(true)
+                        onFocus?.invoke(current, bindingAdapterPosition)
+                    }
+                } else if (!highlight.isHighlighted(item.stableId)) {
+                    name.setRowFocused(false)
+                }
+            }
+            itemView.setOnClickListener {
+                val item = boundItem ?: return@setOnClickListener
+                val current = currentRow(item, bindingAdapterPosition)
+                    ?: return@setOnClickListener
+                setHighlighted(current.stableId)
+                itemView.requestFocus()
+                if (lastClickId == current.stableId && onDoubleClick != null) {
+                    lastClickId = null
+                    onDoubleClick.invoke(current, bindingAdapterPosition)
+                } else {
+                    lastClickId = current.stableId
+                    onClick?.invoke(current, bindingAdapterPosition)
+                }
+            }
+            if (onLongPress != null) {
+                LongPressHelper.attach(itemView) {
+                    val item = boundItem ?: return@attach
+                    currentRow(item, bindingAdapterPosition)?.let { current ->
+                        onLongPress.invoke(current, bindingAdapterPosition)
+                    }
+                }
+                onRegisterLongPress?.invoke(itemView) {
+                    val item = boundItem
+                    val current = item?.let { currentRow(it, bindingAdapterPosition) }
+                    if (current != null) {
+                        onLongPress.invoke(current, bindingAdapterPosition)
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
+        }
 
         fun bindHighlight(item: RowItem) {
             val highlighted = highlight.isHighlighted(item.stableId)
@@ -153,53 +211,16 @@ class ListRowAdapter(
             } else {
                 star.visibility = View.GONE
             }
+            LongPressHelper.cancel(itemView)
+            boundItem = item
             bindHighlight(item)
-            itemView.setOnFocusChangeListener { view, focused ->
-                FocusFx.apply(view, focused)
-                if (focused) {
-                    val current = currentRow(item, bindingAdapterPosition)
-                    if (current != null) {
-                        setHighlighted(current.stableId)
-                        name.setRowFocused(true)
-                        onFocus?.invoke(current, bindingAdapterPosition)
-                    }
-                } else if (!highlight.isHighlighted(item.stableId)) {
-                    name.setRowFocused(false)
-                }
-            }
-            itemView.setOnClickListener {
-                val current = currentRow(item, bindingAdapterPosition)
-                    ?: return@setOnClickListener
-                // Touch does not move Android focus by itself: claim the
-                // single highlight explicitly, then take focus so the
-                // D-pad continues from the tapped row.
-                setHighlighted(current.stableId)
-                itemView.requestFocus()
-                // Second click on the same row opens it, however long
-                // after the first selection click (owner defect
-                // 2026-12-02: a human second tap is rarely <300 ms,
-                // so the old double-tap window never opened content).
-                if (lastClickId == current.stableId && onDoubleClick != null) {
-                    lastClickId = null
-                    onDoubleClick.invoke(current, bindingAdapterPosition)
-                } else {
-                    lastClickId = current.stableId
-                    onClick?.invoke(current, bindingAdapterPosition)
-                }
-            }
             if (onLongPress != null) {
+                // Re-arm the single holder listener for the new row;
+                // cancel() above killed any pending previous-row press.
                 LongPressHelper.attach(itemView) {
-                    currentRow(item, bindingAdapterPosition)?.let { current ->
+                    val bound = boundItem ?: return@attach
+                    currentRow(bound, bindingAdapterPosition)?.let { current ->
                         onLongPress.invoke(current, bindingAdapterPosition)
-                    }
-                }
-                onRegisterLongPress?.invoke(itemView) {
-                    val current = currentRow(item, bindingAdapterPosition)
-                    if (current != null) {
-                        onLongPress.invoke(current, bindingAdapterPosition)
-                        true
-                    } else {
-                        false
                     }
                 }
             }

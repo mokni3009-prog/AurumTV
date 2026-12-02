@@ -56,8 +56,6 @@ class MoviesActivity : ListScreenBase() {
         onFocus = { item, _ -> onItemFocused(item) },
         onClick = { item, _ -> onItemClicked(item) },
         onDoubleClick = { item, _ -> openSelectedItem(item) },
-        onLongPress = { item, _ -> openItemMgmt(item) },
-        onRegisterLongPress = { view, handler -> registerLongPress(view, handler) },
     )
 
     private var packages: List<PackageEntity> = emptyList()
@@ -404,31 +402,5 @@ class MoviesActivity : ListScreenBase() {
         showDetail(movie)
     }
 
-    private fun openItemMgmt(item: ListRowAdapter.RowItem) {
-        val movie = items.firstOrNull { it.id == item.stableId } ?: return
-        val panel = ManagementPanel.forItem(
-            movie.profileId, movie.packageId, movie.id,
-            movie.displayNameOverride ?: movie.name,
-            M3uParser.ContentKind.FILM, movie.isFavorite, false,
-        )
-        panel.onChanged = { loadPackages(forceContent = true) }
-        panel.show(supportFragmentManager, "mgmt")
-    }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_MENU) {
-            val focused = currentFocus ?: return super.onKeyDown(keyCode, event)
-            val pkgPos = rvPackages.getChildAdapterPosition(focused)
-            if (pkgPos >= 0) {
-                pkgAdapter.itemAt(pkgPos)?.let { openPackageMgmt(it) }
-                return true
-            }
-            val itemPos = rvItems.getChildAdapterPosition(focused)
-            if (itemPos >= 0) {
-                itemAdapter.itemAt(itemPos)?.let { openItemMgmt(it) }
-                return true
-            }
-        }
-        return super.onKeyDown(keyCode, event)
-    }
 }

@@ -62,8 +62,6 @@ class SeriesActivity : ListScreenBase() {
         onFocus = { item, _ -> onItemFocused(item) },
         onClick = { item, _ -> onItemClicked(item) },
         onDoubleClick = { item, _ -> openSelectedItem(item) },
-        onLongPress = { item, _ -> openItemMgmt(item) },
-        onRegisterLongPress = { view, handler -> registerLongPress(view, handler) },
     )
     private val episodeAdapter = EpisodeAdapter(
         menu = true,
@@ -554,33 +552,7 @@ class SeriesActivity : ListScreenBase() {
         )
     }
 
-    private fun openItemMgmt(item: ListRowAdapter.RowItem) {
-        val series = items.firstOrNull { it.id == item.stableId } ?: return
-        val panel = ManagementPanel.forItem(
-            series.profileId, series.packageId, series.id,
-            series.displayNameOverride ?: series.title,
-            M3uParser.ContentKind.SERIES, series.isFavorite, false,
-        )
-        panel.onChanged = { loadPackages(forceContent = true) }
-        panel.show(supportFragmentManager, "mgmt")
-    }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_MENU) {
-            val focused = currentFocus ?: return super.onKeyDown(keyCode, event)
-            val pkgPos = rvPackages.getChildAdapterPosition(focused)
-            if (pkgPos >= 0) {
-                pkgAdapter.itemAt(pkgPos)?.let { openPackageMgmt(it) }
-                return true
-            }
-            val itemPos = rvItems.getChildAdapterPosition(focused)
-            if (itemPos >= 0) {
-                itemAdapter.itemAt(itemPos)?.let { openItemMgmt(it) }
-                return true
-            }
-        }
-        return super.onKeyDown(keyCode, event)
-    }
 
     /** BACK closes the episode menu first (one press per layer). */
     override fun onAurumBack() {

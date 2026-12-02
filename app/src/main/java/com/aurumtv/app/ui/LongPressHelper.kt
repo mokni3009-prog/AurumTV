@@ -2,52 +2,79 @@ package com.aurumtv.app.ui
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import java.util.WeakHashMap
 
 /**
- * 500 ms long-press (navigation plan §0 rule 8, touch-views-gestures):
- * the timeout comes from [UiConstants.LONG_PRESS_MS]; a haptic tick
- * fires when the press is recognised. Touch only — D-pad long-press
- * (DPAD_CENTER held) is routed by [AurumActivity] to the same callback
- * through [AurumActivity.registerLongPress].
+ * 500 ms touch long-press (navigation plan §0 rule 8).
+ *
+ * One state per view: rebinding/recycling a RecyclerView row cancels
+ * any pending press from the previous bind. A normal tap or second tap
+ * can therefore never inherit a stale runnable and open management.
+ * D-pad long-press is routed separately by [AurumActivity].
  */
 object LongPressHelper {
 
+    private class State(
+        val handler: Handler,
+        var runnable: Runnable? = null,
+        var downAtMs: Long = 0L,
+        var fired: Boolean = false,
+    )
+
+    private val states = WeakHashMap<View, State>()
+
     fun attach(view: View, onLongPress: () -> Unit) {
-        val handler = Handler(Looper.getMainLooper())
-        var fired = false
-        val runnable = Runnable {
-            fired = true
-            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            onLongPress()
-        }
+        cancel(view)
+        val state = State(Handler(Looper.getMainLooper()))
+        states[view] = state
         view.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    fired = false
-                    handler.postDelayed(runnable, UiConstants.LONG_PRESS_MS)
+                    state.fired = false
+                    state.downAtMs = SystemClock.elapsedRealtime()
+                    state.runnable?.let { state.handler.removeCallbacks(it) }
+                    val runnable = Runnable {
+                        if (states[view] === state &&
+                            SystemClock.elapsedRealtime() - state.downAtMs >=
+                            UiConstants.LONG_PRESS_MS
+                        ) {
+                            state.fired = true
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            onLongPress()
+                        }
+                    }
+                    state.runnable = runnable
+                    state.handler.postDelayed(runnable, UiConstants.LONG_PRESS_MS)
                     false
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    handler.removeCallbacks(runnable)
-                    // A short tap is a normal click (return false). Once
-                    // the long-press fired, consume UP so the click does
-                    // not also run and fight the management panel
-                    // (owner defect 2026-12-02).
-                    val consume = fired
-                    fired = false
+                    state.runnable?.let { state.handler.removeCallbacks(it) }
+                    state.runnable = null
+                    val consume = state.fired
+                    state.fired = false
                     consume
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    // Leaving the view cancels the press.
-                    if (!isInside(view, event)) handler.removeCallbacks(runnable)
+                    if (!isInside(view, event)) {
+                        state.runnable?.let { state.handler.removeCallbacks(it) }
+                        state.runnable = null
+                    }
                     false
                 }
                 else -> false
             }
         }
+    }
+
+    fun cancel(view: View) {
+        val state = states.remove(view) ?: return
+        state.runnable?.let { state.handler.removeCallbacks(it) }
+        state.runnable = null
+        state.fired = false
     }
 
     private fun isInside(view: View, event: MotionEvent): Boolean {
