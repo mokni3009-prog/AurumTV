@@ -23,7 +23,7 @@ class StabilityDecisionRegistryTest {
         val byKey = StabilityDecisionRegistry.ENTRIES.groupBy { it.implementationKey }
         assertEquals(4, byKey.getValue("owner-deleted-ll-hls").size)
         assertEquals(2, byKey.getValue("ll-hls-partial-segments").size)
-        assertEquals(4, byKey.getValue("owner-deleted-interstitials-alerts").size)
+        assertEquals(3, byKey.getValue("owner-deleted-interstitials-alerts").size)
         assertTrue(
             StabilityDecisionRegistry.implementationKeys().size <
                 StabilityDecisionRegistry.ALL_ENTRIES.size,
