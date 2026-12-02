@@ -150,9 +150,16 @@ class StabilityCoordinator(
             recordSourceFailure(key)
             return LadderDecision.Fail(USER_MESSAGE_884)
         }
-        if (error is PlaybackError.Permanent4xx || error is PlaybackError.Drm) {
+        if (error is PlaybackError.Drm) {
             recordSourceFailure(key)
             return LadderDecision.Fail(userMessageFor(error))
+        }
+        if (error is PlaybackError.Permanent4xx) {
+            recordSourceFailure(key)
+            // No retry of the refused source, ever. A different
+            // source for the same channel (another enabled profile)
+            // is L3 failover, not a retry; 884 above never does this.
+            return failOrAlternate(item, error, userMessageFor(error))
         }
         if (error is PlaybackError.SourceDead) {
             recordSourceFailure(key)
@@ -222,7 +229,8 @@ class StabilityCoordinator(
         message: String,
     ): LadderDecision {
         val alternate = item.alternateUrl
-        if (!error.isPermanent &&
+        if (error !is PlaybackError.ProviderRefusal884 &&
+            error !is PlaybackError.Drm &&
             !alternate.isNullOrBlank() &&
             alternate != item.url &&
             !session.alternateUsed

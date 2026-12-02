@@ -60,6 +60,9 @@ class ProfileActivity : ListScreenBase() {
         findViewById<TextView>(R.id.profHead).setText(R.string.prof_head)
         btnAddProfile.setOnClickListener { addProfile() }
         registerHighlightOwner(adapter)
+        // Valid focus from entry, before async cards arrive; load
+        // moves it to the first card only if focus is still here.
+        focusSoon(btnAddProfile)
         loadCards()
     }
 
@@ -79,9 +82,12 @@ class ProfileActivity : ListScreenBase() {
             profEmpty.visibility = if (cards.isEmpty()) View.VISIBLE else View.GONE
             profLimit.visibility = if (cards.size >= UiConstants.MAX_PROFILES) View.VISIBLE else View.GONE
             if (cards.isNotEmpty()) {
-                restoreFocus("profile", rvProfiles.getChildAt(0) ?: rvProfiles) { id ->
-                    val pos = adapter.positionOf(id)
-                    if (pos >= 0) rvProfiles.layoutManager?.findViewByPosition(pos) else null
+                val focus = currentFocus
+                if (focus == null || focus === btnAddProfile || !focus.isShown) {
+                    restoreFocus("profile", rvProfiles.getChildAt(0) ?: rvProfiles) { id ->
+                        val pos = adapter.positionOf(id)
+                        if (pos >= 0) rvProfiles.layoutManager?.findViewByPosition(pos) else null
+                    }
                 }
             } else {
                 focusSoon(btnAddProfile)

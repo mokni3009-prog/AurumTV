@@ -22,6 +22,7 @@ object UiMonitor {
     private val dedup = UiAnomalyDedup()
     @Volatile private var lastScreen: String? = null
     @Volatile private var pendingBackFrom: java.lang.ref.WeakReference<Activity>? = null
+    @Volatile private var pendingBackAtMs: Long = 0L
     private val installed = java.util.Collections.newSetFromMap(
         java.util.WeakHashMap<Activity, Boolean>(),
     )
@@ -94,6 +95,7 @@ object UiMonitor {
     /** BACK pressed: next resume must be an allowed return. */
     fun onBackPressed(activity: Activity) {
         pendingBackFrom = java.lang.ref.WeakReference(activity)
+        pendingBackAtMs = System.currentTimeMillis()
     }
 
     /**
@@ -107,9 +109,14 @@ object UiMonitor {
         val backFrom = backActivity?.javaClass?.simpleName
         // BACK that only closed a layer leaves its activity resumed;
         // it must not poison the next unrelated transition.
-        if (backFrom != null && backActivity.isFinishing) {
+        if (UiMovementMonitor.backExpectationValid(
+                backFrom,
+                backActivity?.isFinishing == true,
+                System.currentTimeMillis() - pendingBackAtMs,
+            )
+        ) {
             pendingBackFrom = null
-            if (!UiMovementMonitor.isBackReturnAllowed(backFrom, to)) {
+            if (backFrom != null && !UiMovementMonitor.isBackReturnAllowed(backFrom, to)) {
                 report(
                     activity,
                     UiMovementMonitor.navigation(

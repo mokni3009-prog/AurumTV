@@ -157,6 +157,12 @@ interface IPlayerEngine {
      * After this call the engine must never be used again.
      */
     fun release()
+
+    /**
+     * Generic prepare-timeout diagnostics: enum/count/state values
+     * only — never URL, title, host or account data.
+     */
+    fun prepareDiagnostic(): Map<String, String> = emptyMap()
 }
 
 /** User-Agent for every HTTP request of the ExoPlayer path (plan rule 12-b). */

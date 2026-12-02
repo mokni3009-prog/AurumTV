@@ -126,6 +126,22 @@ object UiMovementMonitor {
         }
     }
 
+    /**
+     * A pending BACK expectation is only valid for the immediate
+     * return transition: the BACK activity must actually be
+     * finishing (internal layer-close/double-BACK leaves it resumed)
+     * and the return must arrive promptly. Otherwise it expires and
+     * the next resume is judged as a normal transition, so a later
+     * forward navigation (e.g. to Player) is not a false anomaly.
+     */
+    fun backExpectationValid(
+        backFrom: String?,
+        backActivityFinishing: Boolean,
+        ageMs: Long,
+        maxAgeMs: Long = 2_000L,
+    ): Boolean = backFrom != null && backActivityFinishing &&
+        ageMs in 0..maxAgeMs
+
     /** Expected return target after BACK from [from] (same = layer). */
     fun isBackReturnAllowed(from: String, to: String): Boolean {
         if (from == to) return true

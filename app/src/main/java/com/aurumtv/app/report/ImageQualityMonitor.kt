@@ -67,6 +67,7 @@ object ImageQualityMonitor {
                 "hdrTransfer" to hdr.toString(),
                 "eventTimeMs" to System.currentTimeMillis().toString(),
             ),
+            attachScreenshot = false,
         )
     }
 

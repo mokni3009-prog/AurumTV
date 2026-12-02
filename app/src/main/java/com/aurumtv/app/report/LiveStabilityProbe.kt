@@ -136,9 +136,63 @@ object LiveStabilityProbe {
             }
         }
         // Partial/server-contract/coverage states are known audit
-        // classifications, not observed failures. Reporting each one
-        // as playback-error (with a screenshot) flooded the queue and
-        // competed with startup; only markFailed() reports.
+        // classifications, not observed failures. One aggregated
+        // informational status per engine per process (counts +
+        // generic IDs, no screenshot) preserves owner monitoring
+        // without flooding; FAILED reports immediately via markFailed.
+        reportAggregateOnce(context, engine, now)
+    }
+
+    private val reportedAggregates = HashSet<String>()
+
+    /** Pure aggregate spec, unit-tested: counts + generic IDs only. */
+    internal fun aggregateExtra(engine: String, nowMs: Long): Map<String, String> {
+        val partial = mutableListOf<Int>()
+        val server = mutableListOf<Int>()
+        val conflicting = mutableListOf<Int>()
+        for (entry in StabilityDecisionRegistry.ALL_ENTRIES) {
+            when (entry.mode) {
+                StabilityDecisionRegistry.Mode.APP_PARTIAL -> partial += entry.technique
+                StabilityDecisionRegistry.Mode.SERVER_CONTRACT -> server += entry.technique
+                StabilityDecisionRegistry.Mode.CONFLICTING -> conflicting += entry.technique
+                else -> Unit
+            }
+        }
+        val coverageEngine = when (engine) {
+            "EXO" -> EngineCoverage.Engine.EXO
+            "VLC" -> EngineCoverage.Engine.VLC
+            else -> null
+        }
+        val coveragePartial = if (coverageEngine == null) emptyList() else {
+            EngineCoverage.ROWS.filter {
+                (if (coverageEngine == EngineCoverage.Engine.EXO) it.exo else it.vlc) ==
+                    EngineCoverage.Coverage.PARTIAL
+            }.map { it.key }
+        }
+        return mapOf(
+            "engine" to engine,
+            "status" to "partial-aggregate",
+            "partialCount" to partial.size.toString(),
+            "serverContractCount" to server.size.toString(),
+            "conflictingCount" to conflicting.size.toString(),
+            "coveragePartialCount" to coveragePartial.size.toString(),
+            "partialIds" to partial.joinToString(","),
+            "serverContractIds" to server.joinToString(","),
+            "conflictingIds" to conflicting.joinToString(","),
+            "coveragePartialIds" to coveragePartial.joinToString(","),
+            "eventTimeMs" to nowMs.toString(),
+        )
+    }
+
+    @Synchronized
+    private fun reportAggregateOnce(context: Context, engine: String, nowMs: Long) {
+        if (!reportedAggregates.add(engine)) return
+        ErrorReporter.reportTechnical(
+            context, ErrorReporter.TYPE_STABILITY_STATUS,
+            "playback", "stability-status-aggregate",
+            aggregateExtra(engine, nowMs),
+            attachScreenshot = false,
+        )
     }
 
     fun markActive(context: Context, technique: Int, engine: String) {

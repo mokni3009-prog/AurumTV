@@ -334,16 +334,10 @@ class LiveTvActivity : ListScreenBase() {
                 previewState = state
                 findViewById<View>(R.id.previewStatus).visibility =
                     if (state is PlayerState.Playing) View.VISIBLE else View.GONE
-                if (state is PlayerState.Error) {
-                    reportUiAnomaly(
-                        "preview-playback-error",
-                        mapOf(
-                            "action" to "preview",
-                            "expected" to "rendered-video-frame",
-                            "actual" to "preview-error",
-                        ),
-                    )
-                }
+                // Preview failure visibility is the controller's
+                // engine-failure/giveup report (preview=true). A
+                // second UI-defect report here only duplicated a
+                // dead-source giveup as a UI fault.
             }
         }
     }

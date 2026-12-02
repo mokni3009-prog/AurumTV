@@ -487,7 +487,8 @@ class PlayerActivity : AurumActivity() {
         controlsRoot.visibility = View.VISIBLE
         hideHandler.removeCallbacks(hideRunnable)
         val focused = currentFocus
-        if (focused == null || !focused.isShown || !focused.isEnabled) {
+        if (focused == null || focused.id == R.id.tapArea ||
+            !focused.isShown || !focused.isEnabled) {
             focusSoon(btnPlayPause)
         }
         scheduleHide()

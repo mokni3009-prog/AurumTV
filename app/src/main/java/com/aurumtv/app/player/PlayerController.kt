@@ -352,21 +352,30 @@ class PlayerController(
             is EngineState.Ended -> AttemptOutcome.Ended
             null -> {
                 WatchdogSupervisor.record(WatchdogSupervisor.W4)
-                LiveStabilityProbe.onAudioOnly(appContext, engine.id.name)
-                // Playing requires a rendered video frame, never audio
-                // alone. This is the black-frame/audio-only anomaly.
+                val diagnostic = runCatching { engine.prepareDiagnostic() }
+                    .getOrDefault(emptyMap())
+                // Audio-only technique failure only on evidence of
+                // audio actually playing without a video frame.
+                if (diagnostic["audioPlaying"] == "true") {
+                    LiveStabilityProbe.onAudioOnly(appContext, engine.id.name)
+                }
                 ErrorReporter.reportTechnical(
                     appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
                     "player", "no-rendered-video-frame",
-                    mapOf(
-                        "engine" to engine.id.name,
-                        "expected" to "rendered-video-frame",
-                        "actual" to engine.state.value.javaClass.simpleName,
-                        "surfaceAttached" to (surface?.isValid == true).toString(),
-                        "live" to item.isLive.toString(),
-                    ),
+                    buildMap {
+                        put("engine", engine.id.name)
+                        put("expected", "rendered-video-frame")
+                        put("actual", engine.state.value.javaClass.simpleName)
+                        put("surfaceAttached", (surface?.isValid == true).toString())
+                        put("live", item.isLive.toString())
+                        put("preview", previewMode.toString())
+                        putAll(diagnostic)
+                    },
                 )
-                AttemptOutcome.Failed(PlaybackError.EngineCrash("prepare-timeout"))
+                // A prepare stall is not proof of an engine crash:
+                // network/container/load-retry evidence lives in the
+                // diagnostic. Unknown still switches engine in AUTO.
+                AttemptOutcome.Failed(PlaybackError.Unknown("prepare-timeout"))
             }
             else -> AttemptOutcome.Failed(PlaybackError.EngineCrash("unexpected-state"))
         }
@@ -468,7 +477,8 @@ class PlayerController(
                     if (activeItem.alternateUrl.isNullOrBlank() &&
                         activeItem.alternateUrlProvider != null &&
                         !alternateResolutionAttempted &&
-                        !outcome.error.isPermanent
+                        outcome.error !is PlaybackError.ProviderRefusal884 &&
+                        outcome.error !is PlaybackError.Drm
                     ) {
                         alternateResolutionAttempted = true
                         val provider = activeItem.alternateUrlProvider
@@ -867,6 +877,7 @@ class PlayerController(
                 put("errorClass", error.javaClass.simpleName)
                 put("detail", detail)
                 put("isLive", item.isLive.toString())
+                put("preview", previewMode.toString())
                 if (httpStatus != null) put("httpStatus", httpStatus.toString())
             },
         )

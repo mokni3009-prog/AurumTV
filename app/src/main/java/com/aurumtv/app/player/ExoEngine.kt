@@ -128,6 +128,10 @@ class ExoEngine(context: Context) : IPlayerEngine {
     private var lastVideoHeight: Int = 0
     private var lastFrameRate: Float = -1f
     private var decoderFallbackStep: Int = 0
+    @Volatile private var lastLoadErrorClass: String = "none"
+    @Volatile private var lastLoadErrorHttpCode: Int = -1
+    @Volatile private var lastLoadErrorCount: Int = 0
+    @Volatile private var lastPlayerErrorCode: Int = -1
     private var bandwidthMeter: DefaultBandwidthMeter? = null
     private var liveResyncArmed: Boolean = false
     @Volatile
@@ -334,6 +338,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            lastPlayerErrorCode = error.errorCode
             if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW &&
                 !liveWindowRecoveredOnce
             ) {
@@ -498,6 +503,10 @@ class ExoEngine(context: Context) : IPlayerEngine {
         lastVideoWidth = 0
         lastVideoHeight = 0
         decoderFallbackStep = 0
+        lastLoadErrorClass = "none"
+        lastLoadErrorHttpCode = -1
+        lastLoadErrorCount = 0
+        lastPlayerErrorCode = -1
         _state.value = EngineState.Preparing
         val exo = player ?: buildPlayer().also { player = it }
         maxQualityTrackSelectionParameters(exo)
@@ -679,6 +688,34 @@ class ExoEngine(context: Context) : IPlayerEngine {
         return group to trackIndex
     }
 
+    override fun prepareDiagnostic(): Map<String, String> {
+        val exo = player
+        val onMain = isMainThread()
+        return mapOf(
+            "engineState" to _state.value.javaClass.simpleName,
+            "playbackState" to if (onMain) (exo?.playbackState?.toString() ?: "none") else "off-main",
+            "isPlaying" to if (onMain) (exo?.isPlaying?.toString() ?: "false") else "unknown",
+            "firstFrameRendered" to firstFrameRendered.toString(),
+            "bufferedMs" to if (onMain && exo != null) {
+                (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L).toString()
+            } else "-1",
+            "positionMs" to cachedPositionMs.toString(),
+            "mimeKind" to currentMimeKind.name,
+            "reinterpreted" to reinterpretedOnce.toString(),
+            "decoderFallbackStep" to decoderFallbackStep.toString(),
+            "lastLoadErrorClass" to lastLoadErrorClass,
+            "lastLoadErrorHttpCode" to lastLoadErrorHttpCode.toString(),
+            "lastLoadErrorCount" to lastLoadErrorCount.toString(),
+            "lastPlayerErrorCode" to lastPlayerErrorCode.toString(),
+            "videoCodec" to lastVideoCodec,
+            "width" to lastVideoWidth.toString(),
+            "height" to lastVideoHeight.toString(),
+            "audioTrackCount" to cachedAudioTracks.size.toString(),
+            "audioPlaying" to (onMain && exo?.isPlaying == true &&
+                cachedAudioTracks.isNotEmpty()).toString(),
+        )
+    }
+
     override fun release() {
         if (released) return
         released = true
@@ -767,7 +804,13 @@ class ExoEngine(context: Context) : IPlayerEngine {
             .setBandwidthMeter(bandwidthMeter)
             .setTrackSelector(selector)
             .setWakeMode(C.WAKE_MODE_NETWORK)
-            .setMediaSourceFactory(AurumMediaSourceFactory(dataSourceFactory()))
+            .setMediaSourceFactory(
+                AurumMediaSourceFactory(dataSourceFactory()) { errorClass, httpCode, count ->
+                    lastLoadErrorClass = errorClass
+                    lastLoadErrorHttpCode = httpCode ?: -1
+                    lastLoadErrorCount = count
+                },
+            )
             .build()
             .also { exo ->
                 exo.addListener(listener)
@@ -972,9 +1015,18 @@ internal fun httpCodeOf(throwable: Throwable?): Int? {
  * once the budget is spent — the machine then escalates to layer 2 instead
  * of looping. L1 is invisible by design: the user sees a brief spinner.
  */
-private class AurumLoadErrorHandlingPolicy : DefaultLoadErrorHandlingPolicy() {
+private class AurumLoadErrorHandlingPolicy(
+    private val onLoadError: (String, Int?, Int) -> Unit = { _, _, _ -> },
+) : DefaultLoadErrorHandlingPolicy() {
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
         val httpCode = httpCodeOf(loadErrorInfo.exception)
+        // Generic diagnostic only: exception class + HTTP code + count.
+        runCatching {
+            onLoadError(
+                loadErrorInfo.exception.javaClass.simpleName,
+                httpCode, loadErrorInfo.errorCount,
+            )
+        }
         if (httpCode == ExoEngine.HTTP_PROVIDER_REFUSAL_884) return C.TIME_UNSET
         if (loadErrorInfo.errorCount > MAX_L1_ATTEMPTS) return C.TIME_UNSET
         if (httpCode == 408 || httpCode == 429) {
@@ -1033,8 +1085,9 @@ private class AurumRenderersFactory(
  */
 private class AurumMediaSourceFactory(
     dataSourceFactory: DataSource.Factory,
+    onLoadError: (String, Int?, Int) -> Unit = { _, _, _ -> },
 ) : MediaSource.Factory {
-    private val policy = AurumLoadErrorHandlingPolicy()
+    private val policy = AurumLoadErrorHandlingPolicy(onLoadError)
     // #190-192 app-side DRM support: Widevine sessions through the
     // same DoH data source + classified load policy. License/key
     // rotation and renewal remain server/session dependent; no

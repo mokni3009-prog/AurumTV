@@ -103,6 +103,7 @@ class VlcEngine(context: Context) : IPlayerEngine {
     private var lastStatsAtMs: Long = 0L
     /** Guards async Main posts against a release/prepare that superseded them. */
     private var attachGeneration: Int = 0
+    @Volatile private var intentionalDetach: Boolean = false
 
     private val voutCallback = object : IVLCVout.Callback {
         override fun onSurfacesCreated(vout: IVLCVout) {
@@ -115,8 +116,12 @@ class VlcEngine(context: Context) : IPlayerEngine {
             // Controller re-attaches a fresh surface via attachSurface().
             videoLayoutReady = false
             voutCount = 0
-            if (!released && pendingSurface?.isValid == true &&
-                _state.value is EngineState.Playing) {
+            if (shouldReportSurfaceDestroyed(
+                    released, intentionalDetach,
+                    pendingSurface?.isValid == true,
+                    _state.value is EngineState.Playing,
+                )
+            ) {
                 ErrorReporter.reportTechnical(
                     appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
                     "player", "vlc-surface-destroyed",
@@ -139,10 +144,11 @@ class VlcEngine(context: Context) : IPlayerEngine {
                 mapOf("engine" to "VLC"),
             )
         }
+        intentionalDetach = validSurface == null
         if (pendingSurface !== validSurface) {
             videoLayoutReady = false
             voutCount = 0
-            if (_state.value is EngineState.Playing) {
+            if (validSurface != null && _state.value is EngineState.Playing) {
                 _state.value = EngineState.Buffering
             }
         }
@@ -163,6 +169,7 @@ class VlcEngine(context: Context) : IPlayerEngine {
             return
         }
         currentItem = item
+        intentionalDetach = pendingSurface?.isValid != true
         if (pendingSurface?.isValid != true) {
             pendingSurface = null
             ErrorReporter.reportTechnical(
@@ -401,8 +408,22 @@ class VlcEngine(context: Context) : IPlayerEngine {
     /** libVLC exposes no Android audio session id — honest 0, no fake EQ attach. */
     override fun audioSessionId(): Int = 0
 
+    override fun prepareDiagnostic(): Map<String, String> = mapOf(
+        "engineState" to _state.value.javaClass.simpleName,
+        "playingSignalled" to playingSignalled.toString(),
+        "timeAdvanced" to timeAdvanced.toString(),
+        "voutCount" to voutCount.toString(),
+        "videoLayoutReady" to videoLayoutReady.toString(),
+        "bufferingPercent" to bufferingPercent.toInt().toString(),
+        "positionMs" to lastTimeMs.toString(),
+        "width" to layoutWidth.toString(),
+        "height" to layoutHeight.toString(),
+        "audioPlaying" to (playingSignalled && timeAdvanced).toString(),
+    )
+
     override fun release() {
         if (released) return
+        intentionalDetach = true
         released = true
         attachGeneration++
         eventJob?.cancel()
@@ -455,6 +476,7 @@ class VlcEngine(context: Context) : IPlayerEngine {
      * ANR), never parallel with another teardown, and never awaited.
      */
     private fun stopPlayer() {
+        intentionalDetach = true
         val mp = player ?: return
         player = null
         runCatching { mp.setEventListener(null) }
@@ -574,6 +596,18 @@ class VlcEngine(context: Context) : IPlayerEngine {
         if (Looper.myLooper() == Looper.getMainLooper()) action() else mainHandler.post(action)
     }
 }
+
+/**
+ * Genuine surface loss while playing is reported/recovered;
+ * intentional detach/release/exit is normal lifecycle and must
+ * neither report nor flip state. Pure, unit-tested.
+ */
+internal fun shouldReportSurfaceDestroyed(
+    released: Boolean,
+    intentionalDetach: Boolean,
+    surfaceStillValid: Boolean,
+    playing: Boolean,
+): Boolean = !released && !intentionalDetach && surfaceStillValid && playing
 
 /**
  * One LibVLC per process (skill §3 rule 1), application context only
