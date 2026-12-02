@@ -55,8 +55,8 @@ internal fun playbackMimeKind(url: String, isLive: Boolean): PlaybackMimeKind {
     return PlaybackMimeKind.UNKNOWN
 }
 
-/**
- * Generic URL-shape class(url: String): String {
+/** Generic URL-shape class for generic reports; never the URL. */
+internal fun extensionClass(url: String): String {
     val path = url.lowercase().substringBefore('?').substringBefore('#')
     val lastSegment = path.substringAfterLast('/')
     if (lastSegment.endsWith(".m3u8") || path.contains(".m3u8/") ||

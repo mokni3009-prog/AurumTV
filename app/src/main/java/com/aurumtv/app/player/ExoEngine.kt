@@ -797,7 +797,7 @@ private object FixedTrackSelectionFactory : ExoTrackSelection.Factory {
         val definition = definitions[index]
         FixedTrackSelection(
             definition.group, definition.tracks[0],
-            C.SELECTION_REASON_UNKNOWN, null,
+            C.SELECTION_REASON_UNKNOWN,
         )
     }
 }

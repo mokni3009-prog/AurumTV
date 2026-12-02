@@ -173,7 +173,7 @@ class VlcEngine(context: Context) : IPlayerEngine {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             mainHandler.post {
                 if (!released) {
-                    prepareInternal(item, startPositionMs)
+                    prepareInternal(item, startPositionMs, resetEofRecoveries)
                 }
             }
             return

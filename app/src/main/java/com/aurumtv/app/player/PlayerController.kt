@@ -491,7 +491,10 @@ class PlayerController(
                 // Final failure: free the surface/audio now so a
                 // dead engine never holds them past the message.
                 releaseActiveEngine()
-                _state.value = PlayerState.Error(decision.message)
+                _state.value = PlayerState.Error(
+                    (decision as? StabilityCoordinator.RecoveryDecision.Fail)
+                        ?.message ?: "Lecture impossible",
+                )
             }
         }
     }

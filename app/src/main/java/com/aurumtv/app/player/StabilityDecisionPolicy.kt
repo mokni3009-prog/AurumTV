@@ -5,6 +5,20 @@ package com.aurumtv.app.player
  */
 internal object StabilityDecisionPolicy {
 
+    /** First-frame deadline: live 10 s, VOD 15 s, extended while progress is seen. */
+    fun firstFrameDeadlineMs(
+        isLive: Boolean,
+        elapsedMs: Long,
+        lastProgressElapsedMs: Long,
+    ): Long {
+        val base = if (isLive) 10_000L else 15_000L
+        return if (lastProgressElapsedMs >= 0L) {
+            maxOf(base, lastProgressElapsedMs + base)
+        } else {
+            base
+        }
+    }
+
 
     /** Full attempt chain for giveup reporting: "EXO:Decoder>VLC:SourceDead". */
     fun formatGiveUpChain(attempts: List<Pair<String, String>>): String =
