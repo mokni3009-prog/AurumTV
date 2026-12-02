@@ -7,7 +7,7 @@ import org.junit.Test
 class StabilityCoordinatorAlternateTest {
 
     @Test
-    fun `source dead fails over once to alternate`() {
+    fun `source dead tries untried engine before alternate`() {
         val coordinator = StabilityCoordinator()
         val item = PlaybackItem(
             url = "https://example.invalid/a",
@@ -16,10 +16,35 @@ class StabilityCoordinatorAlternateTest {
             alternateUrl = "https://example.invalid/b",
         )
         coordinator.beginPlayback(item, EngineMode.AUTO)
-        val decision = coordinator.reportError(
+        val first = coordinator.reportError(
             item, EngineMode.AUTO, EngineId.EXO, PlaybackError.SourceDead(),
         )
-        assertTrue(decision is StabilityCoordinator.LadderDecision.TryAlternate)
+        assertTrue(first is StabilityCoordinator.LadderDecision.TryEngine)
+        assertEquals(
+            EngineId.VLC,
+            (first as StabilityCoordinator.LadderDecision.TryEngine).engine,
+        )
+        val second = coordinator.reportError(
+            item, EngineMode.AUTO, EngineId.VLC, PlaybackError.SourceDead(),
+        )
+        assertTrue(second is StabilityCoordinator.LadderDecision.TryAlternate)
+    }
+
+    @Test
+    fun `healthy playback resets ladder for mid-playback failure`() {
+        val coordinator = StabilityCoordinator()
+        val item = PlaybackItem(
+            url = "https://example.invalid/a", title = "t", isLive = true,
+        )
+        coordinator.beginPlayback(item, EngineMode.AUTO)
+        coordinator.reportError(
+            item, EngineMode.AUTO, EngineId.EXO, PlaybackError.Decoder(),
+        )
+        coordinator.reportPlaying(item, EngineId.VLC)
+        val decision = coordinator.reportError(
+            item, EngineMode.AUTO, EngineId.VLC, PlaybackError.Decoder(),
+        )
+        assertTrue(decision is StabilityCoordinator.LadderDecision.TryEngine)
     }
 
     @Test

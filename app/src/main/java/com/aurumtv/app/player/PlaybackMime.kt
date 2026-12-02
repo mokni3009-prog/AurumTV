@@ -25,6 +25,17 @@ internal fun playbackMimeKind(url: String, isLive: Boolean): PlaybackMimeKind {
     if (queryValues.any { it == "m3u8" || it.endsWith(".m3u8") }) {
         return PlaybackMimeKind.HLS
     }
+    // Explicit progressive output (get.php?output=ts shape): the body
+    // is a raw TS/other container, never a playlist. Routing it to
+    // HLS first guarantees a manifest parse failure + a wasted
+    // provider connection before reinterpretation (field 2026-12-02).
+    if (queryValues.any {
+            it == "ts" || it == "mpegts" || it == "raw" ||
+                it.endsWith(".ts") || it.endsWith(".raw")
+        }
+    ) {
+        return PlaybackMimeKind.UNKNOWN
+    }
     if (queryValues.any { it == "mpd" || it.endsWith(".mpd") }) {
         return PlaybackMimeKind.DASH
     }
@@ -71,3 +82,39 @@ internal fun reinterpretedMimeKind(
         else -> null
     }
 }
+
+/**
+ * Remembered reinterpretation verdicts, keyed by the existing
+ * SHA-256 source hash (never the URL). Extension-less live URLs are
+ * guessed HLS first; when the body proves progressive (or the
+ * reverse), preview -> full player and retries in this process go
+ * straight to the proven container instead of re-opening the source
+ * for a doomed manifest probe (connection-limit providers refuse
+ * the extra opens). In-process only, bounded, enum values only.
+ */
+internal object MimeVerdictMemory {
+    private const val MAX_ENTRIES = 64
+    private val verdicts = LinkedHashMap<String, PlaybackMimeKind>()
+
+    @Synchronized
+    fun remember(sourceKey: String, kind: PlaybackMimeKind) {
+        verdicts.remove(sourceKey)
+        verdicts[sourceKey] = kind
+        while (verdicts.size > MAX_ENTRIES) {
+            verdicts.remove(verdicts.keys.first())
+        }
+    }
+
+    @Synchronized
+    fun recall(sourceKey: String): PlaybackMimeKind? = verdicts[sourceKey]
+
+    @Synchronized
+    fun clearForTest() = verdicts.clear()
+}
+
+/** Initial routing: a remembered verdict beats the URL-shape guess. */
+internal fun initialMimeKind(
+    url: String,
+    isLive: Boolean,
+    remembered: PlaybackMimeKind?,
+): PlaybackMimeKind = remembered ?: playbackMimeKind(url, isLive)

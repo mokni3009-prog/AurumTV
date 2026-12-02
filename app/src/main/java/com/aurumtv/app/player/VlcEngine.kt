@@ -78,7 +78,10 @@ class VlcEngine(context: Context) : IPlayerEngine {
     private val teardownScope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO.limitedParallelism(1),
     )
-    private val eventChannel = Channel<MediaPlayer.Event>(Channel.UNLIMITED)
+    private val eventChannel =
+        Channel<Pair<Int, MediaPlayer.Event>>(Channel.UNLIMITED)
+    @Volatile private var eventGeneration: Int = 0
+    private var eofRecoveries: Int = 0
     private var eventJob: Job? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -154,19 +157,35 @@ class VlcEngine(context: Context) : IPlayerEngine {
         pendingSurface = validSurface
         val mp = player ?: return
         attachGeneration++
-        val generation = attachGeneration
+        val attachGen = attachGeneration
         runOnMain {
-            if (generation != attachGeneration || released) return@runOnMain
+            if (attachGen != attachGeneration || released) return@runOnMain
             attachVout(mp)
         }
     }
 
-    override fun prepare(item: PlaybackItem, startPositionMs: Long) {
+    override fun prepare(item: PlaybackItem, startPositionMs: Long) =
+        prepareInternal(item, startPositionMs, resetEofRecoveries = true)
+
+    private fun prepareInternal(
+        item: PlaybackItem,
+        startPositionMs: Long,
+        resetEofRecoveries: Boolean,
+    ) {
         check(!released) { "VlcEngine used after release()" }
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            mainHandler.post { if (!released) prepare(item, startPositionMs) }
+            mainHandler.post {
+                if (!released) {
+                    prepareInternal(item, startPositionMs, resetEofRecoveries)
+                }
+            }
             return
         }
+        if (resetEofRecoveries) eofRecoveries = 0
+        // Stale events from a previous attempt must never verdict
+        // this one: bump generation and drain the queue.
+        eventGeneration++
+        while (eventChannel.tryReceive().isSuccess) { /* drain */ }
         currentItem = item
         intentionalDetach = pendingSurface?.isValid != true
         if (pendingSurface?.isValid != true) {
@@ -197,14 +216,16 @@ class VlcEngine(context: Context) : IPlayerEngine {
         player = mp
         eventJob?.cancel()
         eventJob = scope.launch { collectEvents() }
+        val eventGen = eventGeneration
         mp.setEventListener { event ->
-            // P-02: never call libvlc inside onEvent. Forward only.
-            eventChannel.trySend(event)
+            // P-02: never call libvlc inside onEvent. Forward only,
+            // tagged with this attempt's generation.
+            eventChannel.trySend(eventGen to event)
         }
         attachGeneration++
-        val generation = attachGeneration
+        val attachGen = attachGeneration
         runOnMain {
-            if (generation != attachGeneration || released) return@runOnMain
+            if (attachGen != attachGeneration || released) return@runOnMain
             attachVout(mp)
         }
         // P-01: Media from a Uri, never from a raw String URL.
@@ -488,8 +509,9 @@ class VlcEngine(context: Context) : IPlayerEngine {
      * Runs in a coroutine, never inside `onEvent` (P-02).
      */
     private suspend fun collectEvents() {
-        for (event in eventChannel) {
+        for ((generation, event) in eventChannel) {
             if (released) return
+            if (generation != eventGeneration) continue
             when (event.type) {
                 MediaPlayer.Event.Opening -> {
                     _state.value = EngineState.Buffering
@@ -530,25 +552,51 @@ class VlcEngine(context: Context) : IPlayerEngine {
                     _state.value = EngineState.Paused
                 }
                 MediaPlayer.Event.Stopped -> {
-                    // Fail fast: stopped before Playing is a failed
-                    // attempt, not a reason to burn the whole deadline.
-                    _state.value = if (!playingSignalled &&
-                        (_state.value is EngineState.Preparing ||
-                            _state.value is EngineState.Buffering)
-                    ) {
-                        EngineState.Error(
-                            PlaybackError.EngineCrash("vlc-stopped-before-playing"),
-                        )
-                    } else {
+                    // Fail fast: stopped before a rendered frame is a
+                    // failed attempt (even if Playing was signalled
+                    // with no vout), not Idle burning the deadline.
+                    _state.value = if (_state.value is EngineState.Playing) {
                         EngineState.Idle
+                    } else {
+                        EngineState.Error(
+                            PlaybackError.EngineCrash("vlc-stopped-before-frame"),
+                        )
                     }
                 }
                 MediaPlayer.Event.EndReached -> {
-                    // For live, end-of-media is a source failure, not "finished".
-                    _state.value = if (currentItem?.isLive == true) {
-                        EngineState.Error(PlaybackError.SourceDead("vlc-end-reached-live"))
-                    } else {
-                        EngineState.Ended
+                    // Live EOF: one in-engine re-prepare recovery
+                    // (mirror EXO clean-EOF; transient server close /
+                    // segment gap), then SourceDead. VOD ends normally.
+                    val item = currentItem
+                    when (StabilityDecisionPolicy.vlcLiveEof(
+                        item?.isLive == true, eofRecoveries,
+                    )) {
+                        StabilityDecisionPolicy.VlcLiveEof.RECOVER_ONCE -> {
+                            eofRecoveries++
+                            ErrorReporter.reportTechnical(
+                                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                                "player", "vlc-live-eof-recovery",
+                                mapOf("engine" to "VLC", "live" to "true"),
+                                attachScreenshot = false,
+                            )
+                            _state.value = EngineState.Buffering
+                            if (item != null) {
+                                mainHandler.post {
+                                    if (!released) {
+                                        prepareInternal(
+                                            item, 0L,
+                                            resetEofRecoveries = false,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        StabilityDecisionPolicy.VlcLiveEof.SOURCE_DEAD ->
+                            _state.value = EngineState.Error(
+                                PlaybackError.SourceDead("vlc-end-reached-live"),
+                            )
+                        StabilityDecisionPolicy.VlcLiveEof.ENDED ->
+                            _state.value = EngineState.Ended
                     }
                 }
                 MediaPlayer.Event.EncounteredError -> {

@@ -51,9 +51,60 @@ internal object StabilityDecisionPolicy {
      * dataType uses Media3 C.DATA_TYPE_* values (MEDIA = 1).
      */
     fun isTerminalLoadError(exceptionClass: String, dataType: Int): Boolean =
+        isTerminalLoadError(exceptionClass, dataType, PlaybackMimeKind.HLS)
+
+    /**
+     * Progressive (UNKNOWN) container parse failure is deterministic:
+     * re-opening the same live endpoint three more times only burns
+     * provider connections (field: ParserException count=4, no frame).
+     * HLS/DASH media-segment parse errors keep bounded L1 retry.
+     */
+    fun isTerminalLoadError(
+        exceptionClass: String,
+        dataType: Int,
+        mimeKind: PlaybackMimeKind,
+    ): Boolean =
         exceptionClass == "UnrecognizedInputFormatException" ||
             exceptionClass == "PlaylistParserException" ||
-            (exceptionClass == "ParserException" && dataType != 1)
+            (exceptionClass == "ParserException" &&
+                (dataType != 1 || mimeKind == PlaybackMimeKind.UNKNOWN))
+
+    /**
+     * Decoder-rendition cap decision. A cap only helps an adaptive
+     * (HLS/DASH) stream whose known size exceeds the cap; on a
+     * progressive single-rendition container or with unknown format
+     * (codec unknown, 0x0) it is a no-op that costs a re-open.
+     * Returns the (width,height) cap or null for no fallback retry.
+     */
+    fun decoderFallbackCap(
+        mimeKind: PlaybackMimeKind,
+        width: Int,
+        height: Int,
+        step: Int,
+    ): Pair<Int, Int>? {
+        if (mimeKind == PlaybackMimeKind.UNKNOWN) return null
+        if (width <= 0 || height <= 0) return null
+        val cap = when (step) {
+            0 -> 1920 to 1080
+            1 -> 1280 to 720
+            else -> return null
+        }
+        return if (width > cap.first || height > cap.second) cap else null
+    }
+
+    enum class VlcLiveEof { RECOVER_ONCE, SOURCE_DEAD, ENDED }
+
+    /** Live EOF: one in-engine recovery (mirror EXO clean-EOF), then dead. */
+    fun vlcLiveEof(isLive: Boolean, eofRecoveries: Int): VlcLiveEof = when {
+        !isLive -> VlcLiveEof.ENDED
+        eofRecoveries < 1 -> VlcLiveEof.RECOVER_ONCE
+        else -> VlcLiveEof.SOURCE_DEAD
+    }
+
+    /** Full attempt chain for giveup reporting: "EXO:Decoder>VLC:SourceDead". */
+    fun formatGiveUpChain(attempts: List<Pair<String, String>>): String =
+        attempts.joinToString(">") { (engine, error) -> "$engine:$error" }
+            .ifEmpty { "none" }
 
     /**
      * Video tunnelling (decision 27) only on TV and only when it

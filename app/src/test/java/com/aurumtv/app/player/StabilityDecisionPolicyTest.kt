@@ -72,4 +72,89 @@ class StabilityDecisionPolicyTest {
         assertTrue(StabilityDecisionPolicy.isVvcMime("video/h266"))
         assertFalse(StabilityDecisionPolicy.isVvcMime("video/hevc"))
     }
+
+    @Test
+    fun `progressive parser load error terminal, hls segment retries`() {
+        assertTrue(
+            StabilityDecisionPolicy.isTerminalLoadError(
+                "ParserException", 1, PlaybackMimeKind.UNKNOWN,
+            ),
+        )
+        assertFalse(
+            StabilityDecisionPolicy.isTerminalLoadError(
+                "ParserException", 1, PlaybackMimeKind.HLS,
+            ),
+        )
+    }
+
+    @Test
+    fun `decoder fallback cap gated to adaptive known size above cap`() {
+        // Field defect: unknown codec 0x0 progressive must not cap/retry.
+        assertEquals(
+            null,
+            StabilityDecisionPolicy.decoderFallbackCap(
+                PlaybackMimeKind.UNKNOWN, 0, 0, 0,
+            ),
+        )
+        assertEquals(
+            null,
+            StabilityDecisionPolicy.decoderFallbackCap(
+                PlaybackMimeKind.HLS, 0, 0, 0,
+            ),
+        )
+        assertEquals(
+            null,
+            StabilityDecisionPolicy.decoderFallbackCap(
+                PlaybackMimeKind.HLS, 1920, 1080, 0,
+            ),
+        )
+        assertEquals(
+            1920 to 1080,
+            StabilityDecisionPolicy.decoderFallbackCap(
+                PlaybackMimeKind.HLS, 3840, 2160, 0,
+            ),
+        )
+        assertEquals(
+            1280 to 720,
+            StabilityDecisionPolicy.decoderFallbackCap(
+                PlaybackMimeKind.HLS, 3840, 2160, 1,
+            ),
+        )
+        assertEquals(
+            null,
+            StabilityDecisionPolicy.decoderFallbackCap(
+                PlaybackMimeKind.HLS, 3840, 2160, 2,
+            ),
+        )
+    }
+
+    @Test
+    fun `vlc live eof recovers once then source dead, vod ends`() {
+        assertEquals(
+            StabilityDecisionPolicy.VlcLiveEof.RECOVER_ONCE,
+            StabilityDecisionPolicy.vlcLiveEof(true, 0),
+        )
+        assertEquals(
+            StabilityDecisionPolicy.VlcLiveEof.SOURCE_DEAD,
+            StabilityDecisionPolicy.vlcLiveEof(true, 1),
+        )
+        assertEquals(
+            StabilityDecisionPolicy.VlcLiveEof.ENDED,
+            StabilityDecisionPolicy.vlcLiveEof(false, 0),
+        )
+    }
+
+    @Test
+    fun `giveup chain lists every attempt in order`() {
+        assertEquals(
+            "EXO:Decoder>VLC:SourceDead",
+            StabilityDecisionPolicy.formatGiveUpChain(
+                listOf("EXO" to "Decoder", "VLC" to "SourceDead"),
+            ),
+        )
+        assertEquals(
+            "none",
+            StabilityDecisionPolicy.formatGiveUpChain(emptyList()),
+        )
+    }
 }

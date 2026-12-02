@@ -163,9 +163,19 @@ class StabilityCoordinator(
         }
         if (error is PlaybackError.SourceDead) {
             recordSourceFailure(key)
-            // A dead source is exactly what L3 exists for: one
-            // failover to the same channel from another enabled
-            // profile when available (owner decision 2026-12-02).
+            // L2 before L3: an untried engine in AUTO gets its
+            // attempt first (VLC-first schemes must still fall back
+            // to EXO). Only when the ladder is exhausted/pinned does
+            // L3 fail over to the same channel from another enabled
+            // profile (owner decision 2026-12-02).
+            if (mode == EngineMode.AUTO) {
+                val next = chainFor(item, mode)
+                    .firstOrNull { it !in session.triedEngines }
+                if (next != null) {
+                    noteRecovery()
+                    return LadderDecision.TryEngine(next)
+                }
+            }
             return failOrAlternate(item, error, USER_MESSAGE_SOURCE_DEAD)
         }
 
@@ -259,6 +269,8 @@ class StabilityCoordinator(
         val key = sourceKey(item.url)
         ensureSession(key)
         session.sameEngineRetries = 0
+        session.triedEngines.clear()
+        session.alternateUsed = false
         session.startedAtMs = clockMs()
         clearSourceFailure(key)
     }

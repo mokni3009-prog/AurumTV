@@ -118,6 +118,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
     private var liveWindowRecoveredOnce: Boolean = false
     private var cleanEofRecoveredOnce: Boolean = false
     private var currentMimeKind: PlaybackMimeKind = PlaybackMimeKind.UNKNOWN
+    private var initialMimeKindValue: PlaybackMimeKind = PlaybackMimeKind.UNKNOWN
     private var reinterpretedOnce: Boolean = false
     private var prepareStartedAtMs: Long = 0L
     private var rebufferCount: Int = 0
@@ -350,20 +351,50 @@ class ExoEngine(context: Context) : IPlayerEngine {
                 player?.seekToDefaultPosition()
                 return
             }
+            // Reinterpretation before decoder fallback: a container
+            // misroute must flip once, not burn rendition re-prepares.
+            val item = currentItem
+            val reinterpreted = if (item != null && !reinterpretedOnce) {
+                reinterpretedMimeKind(
+                    item.url, item.isLive, currentMimeKind, error.errorCode,
+                )
+            } else {
+                null
+            }
+            if (item != null && reinterpreted != null) {
+                reinterpretedOnce = true
+                currentMimeKind = reinterpreted
+                MimeVerdictMemory.remember(
+                    StabilityCoordinator.sourceKey(item.url), reinterpreted,
+                )
+                firstFrameRendered = false
+                // Successful reinterpretation is recovery, not a defect report.
+                player?.setMediaItem(buildMediaItem(item, reinterpreted))
+                player?.prepare()
+                player?.play()
+                _state.value = EngineState.Buffering
+                return
+            }
             val decoderError = error.errorCode ==
                 PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
                 error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED ||
                 error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED
-            if (decoderError && decoderFallbackStep < 2 && currentItem != null) {
+            val cap = if (decoderError && currentItem != null) {
+                StabilityDecisionPolicy.decoderFallbackCap(
+                    currentMimeKind, lastVideoWidth, lastVideoHeight,
+                    decoderFallbackStep,
+                )
+            } else {
+                null
+            }
+            if (cap != null) {
                 // No initial quality cap. Only after a proven decoder
-                // failure, retry the same engine at the next lower
-                // rendition ceiling (4K -> Full HD -> HD).
+                // failure on an adaptive stream with known size above
+                // the cap, retry at the next lower rendition ceiling.
+                // Progressive/unknown-format failures switch engine
+                // promptly instead of re-opening the source.
                 decoderFallbackStep++
-                val (capW, capH) = if (decoderFallbackStep == 1) {
-                    1920 to 1080
-                } else {
-                    1280 to 720
-                }
+                val (capW, capH) = cap
                 ErrorReporter.reportTechnical(
                     appContext, ErrorReporter.TYPE_STABILITY_STATUS,
                     "player", "decoder-rendition-fallback",
@@ -385,25 +416,6 @@ class ExoEngine(context: Context) : IPlayerEngine {
                         .setMaxVideoSize(capW, capH)
                         .build()
                 firstFrameRendered = false
-                player?.prepare()
-                player?.play()
-                _state.value = EngineState.Buffering
-                return
-            }
-            val item = currentItem
-            val reinterpreted = if (item != null && !reinterpretedOnce) {
-                reinterpretedMimeKind(
-                    item.url, item.isLive, currentMimeKind, error.errorCode,
-                )
-            } else {
-                null
-            }
-            if (item != null && reinterpreted != null) {
-                reinterpretedOnce = true
-                currentMimeKind = reinterpreted
-                firstFrameRendered = false
-                // Successful reinterpretation is recovery, not a defect report.
-                player?.setMediaItem(buildMediaItem(item, reinterpreted))
                 player?.prepare()
                 player?.play()
                 _state.value = EngineState.Buffering
@@ -495,7 +507,11 @@ class ExoEngine(context: Context) : IPlayerEngine {
         liveWindowRecoveredOnce = false
         cleanEofRecoveredOnce = false
         reinterpretedOnce = false
-        currentMimeKind = playbackMimeKind(item.url, item.isLive)
+        currentMimeKind = initialMimeKind(
+            item.url, item.isLive,
+            MimeVerdictMemory.recall(StabilityCoordinator.sourceKey(item.url)),
+        )
+        initialMimeKindValue = currentMimeKind
         prepareStartedAtMs = android.os.SystemClock.elapsedRealtime()
         rebufferCount = 0
         droppedFrames = 0
@@ -701,6 +717,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
             } else "-1",
             "positionMs" to cachedPositionMs.toString(),
             "mimeKind" to currentMimeKind.name,
+            "initialMimeKind" to initialMimeKindValue.name,
             "reinterpreted" to reinterpretedOnce.toString(),
             "decoderFallbackStep" to decoderFallbackStep.toString(),
             "lastLoadErrorClass" to lastLoadErrorClass,
@@ -805,7 +822,9 @@ class ExoEngine(context: Context) : IPlayerEngine {
             .setTrackSelector(selector)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setMediaSourceFactory(
-                AurumMediaSourceFactory(dataSourceFactory()) { errorClass, httpCode, count ->
+                AurumMediaSourceFactory(
+                    dataSourceFactory(), { currentMimeKind },
+                ) { errorClass, httpCode, count ->
                     lastLoadErrorClass = errorClass
                     lastLoadErrorHttpCode = httpCode ?: -1
                     lastLoadErrorCount = count
@@ -960,6 +979,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
                 PlaybackError.Decoder(error.errorCode.toString())
             PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
             PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FAILED,
             PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED,
             PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
             PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED ->
@@ -1016,6 +1036,7 @@ internal fun httpCodeOf(throwable: Throwable?): Int? {
  * of looping. L1 is invisible by design: the user sees a brief spinner.
  */
 private class AurumLoadErrorHandlingPolicy(
+    private val mimeKind: () -> PlaybackMimeKind = { PlaybackMimeKind.HLS },
     private val onLoadError: (String, Int?, Int) -> Unit = { _, _, _ -> },
 ) : DefaultLoadErrorHandlingPolicy() {
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
@@ -1031,6 +1052,7 @@ private class AurumLoadErrorHandlingPolicy(
         if (StabilityDecisionPolicy.isTerminalLoadError(
                 loadErrorInfo.exception.javaClass.simpleName,
                 loadErrorInfo.mediaLoadData.dataType,
+                mimeKind(),
             )
         ) return C.TIME_UNSET
         if (loadErrorInfo.errorCount > MAX_L1_ATTEMPTS) return C.TIME_UNSET
@@ -1090,9 +1112,10 @@ private class AurumRenderersFactory(
  */
 private class AurumMediaSourceFactory(
     dataSourceFactory: DataSource.Factory,
+    mimeKind: () -> PlaybackMimeKind = { PlaybackMimeKind.HLS },
     onLoadError: (String, Int?, Int) -> Unit = { _, _, _ -> },
 ) : MediaSource.Factory {
-    private val policy = AurumLoadErrorHandlingPolicy(onLoadError)
+    private val policy = AurumLoadErrorHandlingPolicy(mimeKind, onLoadError)
     // #190-192 app-side DRM support: Widevine sessions through the
     // same DoH data source + classified load policy. License/key
     // rotation and renewal remain server/session dependent; no

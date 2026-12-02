@@ -440,7 +440,11 @@ class PlayerController(
         var currentEngineId = engineId
         // activeItem changes only on L3 failover (alternateUrl consumed).
         var activeItem = item
-        var alternateResolutionAttempted = false
+        var alternateResolutionAttempts = 0
+        var alternateResolutionOutcome = "not-attempted"
+        // Attempt ledger: every engine failure in order, for the
+        // giveup chain (never only the final engine).
+        val attemptLedger = mutableListOf<Pair<String, String>>()
         var outcome: AttemptOutcome = if (firstError != null) {
             AttemptOutcome.Failed(firstError)
         } else {
@@ -465,6 +469,8 @@ class PlayerController(
                     return
                 }
                 is AttemptOutcome.Failed -> {
+                    attemptLedger += currentEngineId.name to
+                        outcome.error.javaClass.simpleName
                     reportPlaybackFailure(currentEngineId, activeItem, outcome.error)
                     // Coexist S3: offline + resume-after-cut on → defer
                     // instead of burning the recovery ladder (see
@@ -478,21 +484,39 @@ class PlayerController(
                     }
                     if (activeItem.alternateUrl.isNullOrBlank() &&
                         activeItem.alternateUrlProvider != null &&
-                        !alternateResolutionAttempted &&
+                        alternateResolutionAttempts < 2 &&
+                        alternateResolutionOutcome != "no-match" &&
                         outcome.error !is PlaybackError.ProviderRefusal884 &&
                         outcome.error !is PlaybackError.Drm
                     ) {
-                        alternateResolutionAttempted = true
+                        // Resolve before the coordinator verdict (L3
+                        // needs the URL present); a timeout/error may
+                        // re-resolve once on the next failure instead
+                        // of silently losing L3 for the whole item.
+                        alternateResolutionAttempts++
                         val provider = activeItem.alternateUrlProvider
+                        var timedOut = false
                         val resolved = try {
-                            withTimeoutOrNull(3_000L) { provider?.invoke() }
+                            withTimeoutOrNull(3_000L) {
+                                listOf(provider?.invoke())
+                            }.also { if (it == null) timedOut = true }
+                                ?.firstOrNull()
                         } catch (t: Throwable) {
                             if (t is kotlinx.coroutines.CancellationException) throw t
+                            alternateResolutionOutcome = "error"
                             null
                         }
-                        if (!resolved.isNullOrBlank() && resolved != activeItem.url) {
-                            activeItem = activeItem.copy(alternateUrl = resolved)
-                            currentItem = activeItem
+                        when {
+                            !resolved.isNullOrBlank() &&
+                                resolved != activeItem.url -> {
+                                alternateResolutionOutcome = "found"
+                                activeItem = activeItem.copy(alternateUrl = resolved)
+                                currentItem = activeItem
+                            }
+                            alternateResolutionOutcome != "error" ->
+                                alternateResolutionOutcome =
+                                    if (timedOut) "timeout"
+                                    else "no-match"
                         }
                     }
                     when (val decision = coordinator.reportError(
@@ -537,6 +561,19 @@ class PlayerController(
                                 )
                                 return
                             }
+                            ErrorReporter.reportTechnical(
+                                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                                "playback", "coord-switch",
+                                mapOf(
+                                    "from" to currentEngineId.name,
+                                    "to" to decision.engine.name,
+                                    "reasonClass" to
+                                        outcome.error.javaClass.simpleName,
+                                    "isLive" to activeItem.isLive.toString(),
+                                    "preview" to previewMode.toString(),
+                                ),
+                                attachScreenshot = false,
+                            )
                             currentEngineId = decision.engine
                             currentEngine = nextEngine
                             outcome = attemptOn(
@@ -638,11 +675,45 @@ class PlayerController(
                             if (outcome.error is PlaybackError.SourceDead) {
                                 maybeDeleteDeadSource(activeItem)
                             }
-                            LiveStabilityProbe.onGiveUp(appContext, currentEngineId.name)
+                            // Ladder-exhausted probe only when the
+                            // ladder really ran (both engines tried
+                            // or L3 consumed), never on 884/pinned/
+                            // single-engine refusals.
+                            val ladderExhausted =
+                                attemptLedger.map { it.first }.distinct().size >= 2
+                            if (ladderExhausted) {
+                                LiveStabilityProbe.onGiveUp(
+                                    appContext, currentEngineId.name,
+                                )
+                            }
+                            if (activeItem.alternateUrl.isNullOrBlank() &&
+                                outcome.error !is PlaybackError.ProviderRefusal884 &&
+                                outcome.error !is PlaybackError.Drm
+                            ) {
+                                ErrorReporter.reportTechnical(
+                                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                                    "playback", "l3-unavailable",
+                                    mapOf(
+                                        "reason" to when {
+                                            activeItem.alternateUrlProvider == null ->
+                                                "no-provider"
+                                            else -> alternateResolutionOutcome
+                                        },
+                                        "errorClass" to
+                                            outcome.error.javaClass.simpleName,
+                                        "isLive" to activeItem.isLive.toString(),
+                                        "preview" to previewMode.toString(),
+                                    ),
+                                    attachScreenshot = false,
+                                )
+                            }
                             ErrorReporter.reportEngineGiveUp(
                                 appContext,
-                                "${currentEngineId.name}:${outcome.error.javaClass.simpleName}",
-                                engineMode != EngineMode.AUTO,
+                                StabilityDecisionPolicy.formatGiveUpChain(
+                                    attemptLedger,
+                                ),
+                                attemptLedger.map { it.first }
+                                    .distinct().size <= 1,
                             )
                             if (!previewMode) ErrorReporter.clearPlaybackMarker(appContext)
                             // Final failure: free the surface/audio now so a

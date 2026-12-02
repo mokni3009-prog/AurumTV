@@ -22,7 +22,7 @@ class PlaybackMimeTest {
     fun `extensionless live http routes to hls, progressive stays unknown`() {
         assertEquals(
             PlaybackMimeKind.HLS,
-            playbackMimeKind("http://host/get.php?output=ts", true),
+            playbackMimeKind("http://host/live/123", true),
         )
         assertEquals(
             PlaybackMimeKind.UNKNOWN,
@@ -62,5 +62,39 @@ class PlaybackMimeTest {
                 "http://host/movie/file.mp4", false, PlaybackMimeKind.UNKNOWN, 3003,
             ),
         )
+    }
+
+    @Test
+    fun `explicit progressive output query routes unknown not hls`() {
+        assertEquals(
+            PlaybackMimeKind.UNKNOWN,
+            playbackMimeKind("http://host/get.php?output=ts", true),
+        )
+        assertEquals(
+            PlaybackMimeKind.UNKNOWN,
+            playbackMimeKind("http://host/get.php?type=mpegts", true),
+        )
+        assertEquals(
+            PlaybackMimeKind.HLS,
+            playbackMimeKind("http://host/get.php?output=m3u8", true),
+        )
+    }
+
+    @Test
+    fun `remembered verdict beats url shape guess`() {
+        MimeVerdictMemory.clearForTest()
+        assertEquals(
+            PlaybackMimeKind.HLS,
+            initialMimeKind("http://host/live/123", true, null),
+        )
+        MimeVerdictMemory.remember("key1", PlaybackMimeKind.UNKNOWN)
+        assertEquals(
+            PlaybackMimeKind.UNKNOWN,
+            initialMimeKind(
+                "http://host/live/123", true,
+                MimeVerdictMemory.recall("key1"),
+            ),
+        )
+        MimeVerdictMemory.clearForTest()
     }
 }

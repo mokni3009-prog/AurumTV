@@ -46,7 +46,16 @@ class LlHlsPlaylistParserFactory : HlsPlaylistParserFactory {
         private val delegate: ParsingLoadable.Parser<HlsPlaylist>,
     ) : ParsingLoadable.Parser<HlsPlaylist> {
         override fun parse(uri: Uri, inputStream: InputStream): HlsPlaylist {
-            val text = inputStream.readBytes().toString(Charsets.UTF_8)
+            // Bounded read + prefix fail-fast: a misrouted live TS
+            // body never EOFs, so an unbounded readBytes() buffers
+            // forever and reinterpretation never starts inside the
+            // first-frame deadline (field 2026-12-02).
+            val bytes = readBounded(inputStream, MAX_PLAYLIST_BYTES)
+            val text = bytes.toString(Charsets.UTF_8)
+            if (!isHlsPlaylistText(text)) {
+                throw androidx.media3.common.ParserException
+                    .createForMalformedManifest("not an HLS playlist", null)
+            }
             val filtered = filterLlHlsPlaylist(text)
             // Generic tag-shape monitoring only; no playlist content,
             // URI or name is reported.
@@ -66,6 +75,34 @@ class LlHlsPlaylistParserFactory : HlsPlaylistParserFactory {
     }
 
     companion object {
+        const val MAX_PLAYLIST_BYTES: Int = 2 * 1024 * 1024
+
+        /** Read at most [maxBytes]; a longer body is not a playlist. */
+        fun readBounded(input: InputStream, maxBytes: Int): ByteArray {
+            val buffer = ByteArray(maxBytes + 1)
+            var total = 0
+            while (total < buffer.size) {
+                val read = input.read(buffer, total, buffer.size - total)
+                if (read < 0) break
+                total += read
+                // Fail fast once the prefix proves non-playlist, so a
+                // flowing binary body is abandoned in milliseconds.
+                if (total >= 64 &&
+                    !isHlsPlaylistText(
+                        String(buffer, 0, total, Charsets.UTF_8),
+                    )
+                ) {
+                    return buffer.copyOf(total)
+                }
+            }
+            return buffer.copyOf(total)
+        }
+
+        /** HLS playlists start with #EXTM3U (BOM/blank lines allowed). */
+        fun isHlsPlaylistText(text: String): Boolean =
+            text.trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+                .startsWith("#EXTM3U")
+
         /** Pure filter, unit-tested. Keeps blocking/delta, drops parts. */
         fun filterLlHlsPlaylist(text: String): String =
             text.lineSequence()
