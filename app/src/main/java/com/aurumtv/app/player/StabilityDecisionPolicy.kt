@@ -122,6 +122,37 @@ internal object StabilityDecisionPolicy {
     fun surfaceWaitDeadlineMs(isLive: Boolean): Long =
         firstFrameDeadlineMs(isLive, elapsedMs = 0L, lastProgressElapsedMs = -1L)
 
+    /**
+     * No-rendered-frame reporting guard (2026-12-02 VLC batch): a
+     * genuine no-frame with a valid attached surface on the still-
+     * active attempt reports. A detached surface already produced
+     * its own surface-missing/destroyed report, and a superseded or
+     * released attempt (post-giveup) must not report stale state
+     * (field: Paused/detached 19 s after giveup).
+     */
+    fun shouldReportNoRenderedFrame(
+        attemptStillActive: Boolean,
+        surfaceAttached: Boolean,
+    ): Boolean = attemptStillActive && surfaceAttached
+
+    /**
+     * VLC vout re-attach recovery: Playing signalled (stream opened,
+     * buffering complete) but no vout/layout yet means the surface
+     * attach was lost (old-player teardown race / surface recreation
+     * mid-prepare), not that the source is dead. One bounded
+     * re-attach per attempt; genuine no-frame still reaches the
+     * first-frame deadline and reports.
+     */
+    fun shouldReattachVlcVout(
+        playingSignalled: Boolean,
+        voutCount: Int,
+        videoLayoutReady: Boolean,
+        surfaceValid: Boolean,
+        alreadyReattached: Boolean,
+        released: Boolean,
+    ): Boolean = playingSignalled && surfaceValid && !alreadyReattached &&
+        !released && (voutCount <= 0 || !videoLayoutReady)
+
     /** VVC/H.266 is never filtered out (decision 26). */
     fun isVvcMime(mimeType: String?): Boolean {
         val mime = mimeType?.lowercase().orEmpty()

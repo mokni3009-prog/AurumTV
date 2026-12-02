@@ -131,6 +131,92 @@ class StabilityDecisionPolicyTest {
     }
 
     @Test
+    fun `no rendered frame reports only active attached attempt`() {
+        assertTrue(
+            StabilityDecisionPolicy.shouldReportNoRenderedFrame(
+                attemptStillActive = true,
+                surfaceAttached = true,
+            ),
+        )
+        assertFalse(
+            StabilityDecisionPolicy.shouldReportNoRenderedFrame(
+                attemptStillActive = false,
+                surfaceAttached = true,
+            ),
+        )
+        assertFalse(
+            StabilityDecisionPolicy.shouldReportNoRenderedFrame(
+                attemptStillActive = true,
+                surfaceAttached = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `vlc vout reattach is bounded to signalled missing vout`() {
+        assertTrue(
+            StabilityDecisionPolicy.shouldReattachVlcVout(
+                playingSignalled = true,
+                voutCount = 0,
+                videoLayoutReady = false,
+                surfaceValid = true,
+                alreadyReattached = false,
+                released = false,
+            ),
+        )
+        assertFalse(
+            StabilityDecisionPolicy.shouldReattachVlcVout(
+                playingSignalled = true,
+                voutCount = 1,
+                videoLayoutReady = true,
+                surfaceValid = true,
+                alreadyReattached = false,
+                released = false,
+            ),
+        )
+        assertFalse(
+            StabilityDecisionPolicy.shouldReattachVlcVout(
+                playingSignalled = true,
+                voutCount = 0,
+                videoLayoutReady = false,
+                surfaceValid = true,
+                alreadyReattached = true,
+                released = false,
+            ),
+        )
+        assertFalse(
+            StabilityDecisionPolicy.shouldReattachVlcVout(
+                playingSignalled = false,
+                voutCount = 0,
+                videoLayoutReady = false,
+                surfaceValid = true,
+                alreadyReattached = false,
+                released = false,
+            ),
+        )
+        assertFalse(
+            StabilityDecisionPolicy.shouldReattachVlcVout(
+                playingSignalled = true,
+                voutCount = 0,
+                videoLayoutReady = false,
+                surfaceValid = false,
+                alreadyReattached = false,
+                released = false,
+            ),
+        )
+        assertFalse(
+            StabilityDecisionPolicy.shouldReattachVlcVout(
+                playingSignalled = true,
+                voutCount = 0,
+                videoLayoutReady = false,
+                surfaceValid = true,
+                alreadyReattached = false,
+                released = true,
+            ),
+        )
+    }
+
+    @Test
     fun `giveup chain lists every attempt in order`() {
         assertEquals(
             "EXO:Decoder>VLC:SourceDead",

@@ -106,6 +106,7 @@ class VlcEngine(context: Context) : IPlayerEngine {
     /** Guards async Main posts against a release/prepare that superseded them. */
     private var attachGeneration: Int = 0
     @Volatile private var intentionalDetach: Boolean = false
+    @Volatile private var voutReattachAttempted: Boolean = false
 
     private val voutCallback = object : IVLCVout.Callback {
         override fun onSurfacesCreated(vout: IVLCVout) {
@@ -199,6 +200,7 @@ class VlcEngine(context: Context) : IPlayerEngine {
         playingSignalled = false
         voutCount = 0
         videoLayoutReady = false
+        voutReattachAttempted = false
         timeAdvanced = false
         pendingSeekMs = if (item.isLive) 0L else startPositionMs
         lastTimeMs = 0L
@@ -513,6 +515,7 @@ class VlcEngine(context: Context) : IPlayerEngine {
                     if (_state.value !is EngineState.Playing) {
                         _state.value = EngineState.Buffering
                     }
+                    if (event.buffering >= 100f) maybeReattachVout()
                 }
                 MediaPlayer.Event.Playing -> {
                     playingSignalled = true
@@ -525,6 +528,7 @@ class VlcEngine(context: Context) : IPlayerEngine {
                     if (_state.value !is EngineState.Playing) {
                         _state.value = EngineState.Buffering
                     }
+                    maybeReattachVout()
                     maybeEmitPlaying()
                 }
                 MediaPlayer.Event.TimeChanged -> {
@@ -599,6 +603,37 @@ class VlcEngine(context: Context) : IPlayerEngine {
                     _state.value = EngineState.Error(PlaybackError.Unknown("vlc-error"))
                 }
             }
+        }
+    }
+
+    /**
+     * One bounded vout re-attach per attempt when libVLC signalled
+     * Playing (field 2026-12-02: buffering=100%, playingSignalled,
+     * voutCount=0, layout not ready, position 0 until prepare
+     * timeout) — the surface attach was lost, the source was not
+     * dead. Runs on Main (IVLCVout is main-thread), never inside
+     * onEvent. If the re-attach does not produce a vout/layout, the
+     * Controller deadline still reports the genuine no-frame.
+     */
+    private fun maybeReattachVout() {
+        if (!StabilityDecisionPolicy.shouldReattachVlcVout(
+                playingSignalled = playingSignalled,
+                voutCount = voutCount,
+                videoLayoutReady = videoLayoutReady,
+                surfaceValid = pendingSurface?.isValid == true,
+                alreadyReattached = voutReattachAttempted,
+                released = released,
+            )
+        ) return
+        voutReattachAttempted = true
+        val mp = player ?: return
+        val attachGen = attachGeneration
+        runOnMain {
+            if (released || attachGen != attachGeneration || player !== mp) {
+                return@runOnMain
+            }
+            runCatching { mp.vlcVout.detachViews() }
+            attachVout(mp)
         }
     }
 

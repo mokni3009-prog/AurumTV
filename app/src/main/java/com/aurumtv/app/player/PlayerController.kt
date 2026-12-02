@@ -370,7 +370,11 @@ class PlayerController(
                 if (diagnostic["audioPlaying"] == "true") {
                     LiveStabilityProbe.onAudioOnly(appContext, engine.id.name)
                 }
-                ErrorReporter.reportTechnical(
+                if (StabilityDecisionPolicy.shouldReportNoRenderedFrame(
+                        attemptStillActive = activeEngine === engine,
+                        surfaceAttached = surface?.isValid == true,
+                    )
+                ) ErrorReporter.reportTechnical(
                     appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
                     "player", "no-rendered-video-frame",
                     buildMap {
@@ -518,7 +522,7 @@ class PlayerController(
                 is AttemptOutcome.Failed -> {
                     attemptLedger += currentEngineId.name to
                         outcome.error.javaClass.simpleName
-                    reportPlaybackFailure(currentEngineId, activeItem, outcome.error)
+                    reportPlaybackFailure(currentEngine, currentEngineId, activeItem, outcome.error)
                     // Coexist S3: offline + resume-after-cut on → defer
                     // instead of burning the recovery ladder (see
                     // deferUntilNetworkReturns). Checked before the
@@ -946,6 +950,7 @@ class PlayerController(
     }
 
     private fun reportPlaybackFailure(
+        engine: IPlayerEngine,
         engineId: EngineId,
         item: PlaybackItem,
         error: PlaybackError,
@@ -957,6 +962,17 @@ class PlayerController(
             ?: if (error is PlaybackError.ProviderRefusal884) 884
             else if (error is PlaybackError.RateLimit429) 429
             else null
+        // ONE incident report per failure (2026-12-02 batch: each
+        // TransientNetwork produced engine-failure +
+        // stream-network-failure copy + retry-same-engine = 3 reports
+        // for one event). The engine diagnostic (mimeKind,
+        // reinterpreted, lastPlayerErrorCode, codec/size for EXO;
+        // vout/layout for VLC) rides here so a 3003 giveup is
+        // distinguishable from a genuinely unsupported container.
+        // Genuine failures still report exactly once, with screenshot;
+        // giveup/L3 reports still follow a terminal failure.
+        val diagnostic = runCatching { engine.prepareDiagnostic() }
+            .getOrDefault(emptyMap())
         ErrorReporter.reportTechnical(
             appContext, ErrorReporter.TYPE_ENGINE_ERROR,
             "playback", "engine-failure",
@@ -967,24 +983,11 @@ class PlayerController(
                 put("detail", detail)
                 put("isLive", item.isLive.toString())
                 put("preview", previewMode.toString())
+                put("extensionClass", extensionClass(item.url))
                 if (httpStatus != null) put("httpStatus", httpStatus.toString())
+                putAll(diagnostic)
             },
         )
-        if (httpStatus != null || error is PlaybackError.TransientNetwork) {
-            // Same event as engine-failure above, which already
-            // carries the screenshot; this is the network-class copy.
-            ErrorReporter.reportTechnical(
-                appContext, ErrorReporter.TYPE_NETWORK_ERROR,
-                "playback", "stream-network-failure",
-                buildMap {
-                    put("engine", engineId.name)
-                    put("errorClass", error.javaClass.simpleName)
-                    put("isLive", item.isLive.toString())
-                    if (httpStatus != null) put("httpStatus", httpStatus.toString())
-                },
-                attachScreenshot = false,
-            )
-        }
     }
 
     /** Mid-playback engine failure: one recovery at a time, decided by the coordinator. */

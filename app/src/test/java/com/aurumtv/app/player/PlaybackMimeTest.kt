@@ -130,4 +130,14 @@ class PlaybackMimeTest {
         )
         MimeVerdictMemory.clearForTest()
     }
+
+    @Test
+    fun `extension class is generic category only`() {
+        assertEquals("manifest", extensionClass("https://host/live/index.m3u8?x=1"))
+        assertEquals("manifest", extensionClass("https://host/live/manifest.mpd"))
+        assertEquals("progressive", extensionClass("http://host/movie/file.mkv"))
+        assertEquals("progressive", extensionClass("http://host/movie/file.mp4?x=1"))
+        assertEquals("none", extensionClass("http://host/movie/12345"))
+        assertEquals("other", extensionClass("http://host/movie/file.xyz"))
+    }
 }

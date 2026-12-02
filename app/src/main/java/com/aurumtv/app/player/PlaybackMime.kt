@@ -133,3 +133,23 @@ internal fun initialMimeKind(
     isLive: Boolean,
     remembered: PlaybackMimeKind?,
 ): PlaybackMimeKind = remembered ?: playbackMimeKind(url, isLive)
+
+/**
+ * Generic URL-shape class for diagnostics: manifest / progressive /
+ * none / other. Category only — never the URL, host, or file name.
+ * Distinguishes a 3003 on a known progressive container (genuinely
+ * unsupported) from extension-less VOD that may be HLS.
+ */
+internal fun extensionClass(url: String): String {
+    val path = url.lowercase().substringBefore('?').substringBefore('#')
+    val lastSegment = path.substringAfterLast('/')
+    if (lastSegment.endsWith(".m3u8") || path.contains(".m3u8/") ||
+        lastSegment.endsWith(".mpd") || path.contains(".mpd/")
+    ) return "manifest"
+    val extension = lastSegment.substringAfterLast('.', "")
+    return when {
+        extension.isEmpty() -> "none"
+        extension in progressiveExtensions -> "progressive"
+        else -> "other"
+    }
+}

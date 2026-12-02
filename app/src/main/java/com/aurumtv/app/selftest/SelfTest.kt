@@ -20,6 +20,7 @@ import com.aurumtv.app.settings.SettingsStore
 import com.aurumtv.app.settings.SleepTimer
 import com.aurumtv.app.ui.UiMovementMonitor
 import com.aurumtv.app.update.UpdateChecker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -95,6 +96,15 @@ object SelfTest {
      */
     const val OUTER_TIMEOUT_MS = TOTAL_BUDGET_MS + PER_CHECK_TIMEOUT_MS + 2_000L
 
+    /**
+     * Per-socket timeout for blocking HTTP checks. connectTimeout and
+     * readTimeout apply separately and a blocking socket call cannot
+     * be cancelled by withTimeoutOrNull, so 2 x this must stay inside
+     * [PER_CHECK_TIMEOUT_MS] (was 5 s/8 s: one slow endpoint could
+     * blow the whole 10 s budget non-cooperatively).
+     */
+    const val HTTP_CHECK_TIMEOUT_MS = 1_400
+
     enum class Status { PASS, FAIL, SKIP }
 
     data class Check(
@@ -125,26 +135,55 @@ object SelfTest {
      * Runs all 39 checks. Never throws. Each check is guarded by a
      * per-check timeout and a catch-all; a throwing check is a FAIL.
      */
-    suspend fun run(context: Context): Result {
+    /**
+     * [partialSink], when given, receives every completed check as it
+     * lands, so a total-budget timeout in the caller can report the
+     * partial result instead of discarding it (2026-12-02 field red:
+     * passed=0 total=1 — all completed checks were thrown away).
+     */
+    suspend fun run(
+        context: Context,
+        partialSink: MutableList<Check>? = null,
+    ): Result {
         val appContext = context.applicationContext
         val startedAt = SystemClock.elapsedRealtime()
-        val checks = mutableListOf<Check>()
+        val checks = partialSink ?: mutableListOf()
         val offline = !isOnline(appContext)
         val env = Env(appContext, offline)
         for (spec in CATALOGUE) {
-            val check = try {
-                withTimeoutOrNull(PER_CHECK_TIMEOUT_MS) { spec.run(env) }
-                    ?: Check(spec.id, spec.group, Status.FAIL, "timeout")
-            } catch (t: Throwable) {
-                Check(spec.id, spec.group, Status.FAIL, t.javaClass.simpleName)
-            }
-            checks.add(check)
             if (SystemClock.elapsedRealtime() - startedAt > TOTAL_BUDGET_MS) {
                 checks.add(Check("self-test-timeout", "run", Status.FAIL, "budget spent"))
                 break
             }
+            val check = try {
+                withTimeoutOrNull(PER_CHECK_TIMEOUT_MS) { spec.run(env) }
+                    ?: Check(spec.id, spec.group, Status.FAIL, "timeout")
+            } catch (t: CancellationException) {
+                // Total-budget timeout: propagate so the caller reports
+                // the partial sink; swallowing it here corrupted the
+                // result shape.
+                throw t
+            } catch (t: Throwable) {
+                Check(spec.id, spec.group, Status.FAIL, t.javaClass.simpleName)
+            }
+            checks.add(check)
         }
-        return Result(checks, SystemClock.elapsedRealtime() - startedAt)
+        return Result(checks.toList(), SystemClock.elapsedRealtime() - startedAt)
+    }
+
+    /**
+     * Pure result assembly for a run that ended by timeout/throw:
+     * completed checks are preserved, plus one terminal FAIL naming
+     * the cause. Never collapses a partial run to total=1 when checks
+     * already completed.
+     */
+    internal fun partialResult(
+        completed: List<Check>,
+        causeSimpleName: String,
+        durationMs: Long,
+    ): Result {
+        val terminal = Check("self-test-error", "run", Status.FAIL, causeSimpleName)
+        return Result(completed + terminal, durationMs)
     }
 
     /** Themed context for inflation (skill P-06: never inflate with a bare application context). */
@@ -402,7 +441,7 @@ object SelfTest {
     private fun checkStream(env: Env): Check {
         if (env.offline) return skip("stream", "network", "offline")
         return try {
-            val code = httpGetCode("https://example.com/", 5000)
+            val code = httpGetCode("https://example.com/", HTTP_CHECK_TIMEOUT_MS)
             if (code in 200..299) pass("stream", "network", "HTTP $code")
             else fail("stream", "network", "HTTP $code")
         } catch (t: Throwable) {
@@ -414,7 +453,8 @@ object SelfTest {
         if (env.offline) return skip("update", "network", "offline")
         return try {
             val code = httpGetCode(
-                "https://api.github.com/repos/mokni3009-prog/AurumTV/releases/latest", 8000
+                "https://api.github.com/repos/mokni3009-prog/AurumTV/releases/latest",
+                HTTP_CHECK_TIMEOUT_MS,
             )
             when {
                 code in 200..299 || code == 404 ->
@@ -438,7 +478,7 @@ object SelfTest {
             return fail("reporter", "network", "endpoint missing /report route")
         }
         return try {
-            val code = httpGetCode(endpoint, 5000)
+            val code = httpGetCode(endpoint, HTTP_CHECK_TIMEOUT_MS)
             pass("reporter", "network", "report endpoint answered HTTP $code")
         } catch (t: Throwable) {
             fail("reporter", "network", t.javaClass.simpleName)
@@ -1624,18 +1664,17 @@ object SelfTestRunner {
         if (!runGuard.compareAndSet(false, true)) return // never run twice
         CoroutineScope(Dispatchers.IO).launch {
             val startedAt = SystemClock.elapsedRealtime()
+            val partial = mutableListOf<SelfTest.Check>()
             val result = try {
-                withTimeout(SelfTest.OUTER_TIMEOUT_MS) { SelfTest.run(context.applicationContext) }
+                withTimeout(SelfTest.OUTER_TIMEOUT_MS) {
+                    SelfTest.run(context.applicationContext, partial)
+                }
             } catch (t: Throwable) {
-                // Timeout or a run-level throw: red, never a crash.
-                SelfTest.Result(
-                    listOf(
-                        SelfTest.Check(
-                            "self-test-error", "run", SelfTest.Status.FAIL,
-                            t.javaClass.simpleName
-                        )
-                    ),
-                    SystemClock.elapsedRealtime() - startedAt
+                // Timeout or a run-level throw: red, never a crash, and
+                // completed checks are preserved (not total=1).
+                SelfTest.partialResult(
+                    partial.toList(), t.javaClass.simpleName,
+                    SystemClock.elapsedRealtime() - startedAt,
                 )
             }
             val durationMs = SystemClock.elapsedRealtime() - startedAt
@@ -1647,18 +1686,19 @@ object SelfTestRunner {
     /** Manual re-run from the Settings self-test row (same implementation). */
     suspend fun runManual(context: Context): SelfTest.Result {
         val startedAt = SystemClock.elapsedRealtime()
+        val partial = mutableListOf<SelfTest.Check>()
         val result = try {
             // Manual run is invoked from Settings on Main; network
             // checks must never run there (field self-test red).
             withContext(Dispatchers.IO) {
                 withTimeout(SelfTest.OUTER_TIMEOUT_MS) {
-                    SelfTest.run(context.applicationContext)
+                    SelfTest.run(context.applicationContext, partial)
                 }
             }
         } catch (t: Throwable) {
-            SelfTest.Result(
-                listOf(SelfTest.Check("self-test-error", "run", SelfTest.Status.FAIL, t.javaClass.simpleName)),
-                SystemClock.elapsedRealtime() - startedAt
+            SelfTest.partialResult(
+                partial.toList(), t.javaClass.simpleName,
+                SystemClock.elapsedRealtime() - startedAt,
             )
         }
         val durationMs = SystemClock.elapsedRealtime() - startedAt

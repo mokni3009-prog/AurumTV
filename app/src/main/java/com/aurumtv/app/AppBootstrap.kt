@@ -3,6 +3,7 @@ package com.aurumtv.app
 import android.app.Application
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.aurumtv.app.report.CrashCatcher
 import com.aurumtv.app.report.ErrorReporter
 import com.aurumtv.app.selftest.SelfTestRunner
@@ -11,6 +12,7 @@ import com.aurumtv.app.settings.SettingsStore
 import com.aurumtv.app.settings.SleepTimer
 import com.aurumtv.app.player.DecoderPrewarm
 import com.aurumtv.app.update.UpdateChecker
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * AppBootstrap — the single ordered entry point for everything that must
@@ -56,6 +58,8 @@ object AppBootstrap {
 
     private const val UPDATE_CHECK_DELAY_MS = 1500L
 
+    private val started = AtomicBoolean(false)
+
     private fun step(context: android.content.Context, name: String, block: () -> Unit) {
         try {
             block()
@@ -68,7 +72,9 @@ object AppBootstrap {
     }
 
     fun init(app: Application) {
+        if (!started.compareAndSet(false, true)) return
         val context = app.applicationContext
+        val initStartedAtMs = SystemClock.elapsedRealtime()
         step(context, "install-crash-handler") { ErrorReporter.installCrashHandler(context) }
         step(context, "anr-watchdog") { CrashCatcher.startAnrWatchdog(context) }
         step(context, "background-flush") { CrashCatcher.registerBackgroundFlush(app) }
@@ -82,20 +88,25 @@ object AppBootstrap {
             step(context, "previous-session") {
                 CrashCatcher.reportPreviousSessionIfNeeded(context)
             }
+            // Immediately after the previous-session read (same thread,
+            // read-before-write preserved): minimise the window where a
+            // death would leave the previous marker in place.
+            step(context, "session-marker") {
+                ErrorReporter.markSessionStart(context, "startup")
+            }
             step(context, "flush-reports") { ErrorReporter.flushPendingReports(context) }
             step(context, "self-test") { SelfTestRunner.runAsync(context) }
             step(context, "decoder-prewarm") { DecoderPrewarm.start() }
             step(context, "sleep-timer") { SleepTimer.rearmAfterRestart(context) }
             step(context, "update-check") {
                 if (SettingsStore(context).checkUpdatesAtStartup) {
+                    val elapsedMs = SystemClock.elapsedRealtime() - initStartedAtMs
+                    val delayMs = (UPDATE_CHECK_DELAY_MS - elapsedMs).coerceAtLeast(0L)
                     Handler(Looper.getMainLooper()).postDelayed(
                         { UpdateChecker.checkOnLaunch(context) },
-                        UPDATE_CHECK_DELAY_MS
+                        delayMs
                     )
                 }
-            }
-            step(context, "session-marker") {
-                ErrorReporter.markSessionStart(context, "startup")
             }
         }.apply {
             isDaemon = true
