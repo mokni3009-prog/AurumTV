@@ -62,7 +62,7 @@ class SettingsStore(context: Context) {
 
         // --- Segmented option values ---
         val ENGINE_OPTIONS = listOf("mpv", "vlc", "exo")
-        val BUFFER_OPTIONS = listOf("low", "balanced", "high")
+        val BUFFER_OPTIONS = listOf("petit", "moyen", "grand", "tres_grand")
         val LATENCY_OPTIONS = listOf("5", "10", "15")
         val SLEEP_OPTIONS = listOf("off", "30", "60", "90", "120")
         val DELAY_OPTIONS = listOf("-500", "-250", "0", "250", "500")
@@ -78,7 +78,7 @@ class SettingsStore(context: Context) {
             // 1. Lecture (11)
             SettingDef("engine", SECTION_PLAYBACK, SettingType.SEGMENTED, ENGINE_OPTIONS, "mpv"),
             SettingDef("hw_decode", SECTION_PLAYBACK, SettingType.TOGGLE, defaultValue = "true"),
-            SettingDef("buffer_size", SECTION_PLAYBACK, SettingType.SEGMENTED, BUFFER_OPTIONS, "balanced"),
+            SettingDef("buffer_size", SECTION_PLAYBACK, SettingType.SEGMENTED, BUFFER_OPTIONS, "moyen"),
             SettingDef("skip_intro", SECTION_PLAYBACK, SettingType.TOGGLE, defaultValue = "true"),
             SettingDef("skip_credits", SECTION_PLAYBACK, SettingType.TOGGLE, defaultValue = "true"),
             SettingDef("autoplay_next_episode", SECTION_PLAYBACK, SettingType.TOGGLE, defaultValue = "true"),
@@ -125,12 +125,9 @@ class SettingsStore(context: Context) {
          * alone chooses mpv (default), VLC or ExoPlayer; the automatic
          * engine-switching code was deleted 2026-12-02.
          */
-        val FORCED_VALUES: Map<String, String> = mapOf(
-            "hw_decode" to "true",
-            "preload_neighbors" to "true",
-            "timeshift" to "true",
-            "error_reports" to "true",
-        )
+        // Owner 2026-12-02: every settings option has its own
+        // enable/disable toggle; nothing is locked automatic.
+        val FORCED_VALUES: Map<String, String> = emptyMap()
 
         fun isForced(id: String): Boolean = id in FORCED_VALUES
 
@@ -140,6 +137,14 @@ class SettingsStore(context: Context) {
          */
         fun normalizeEngine(value: String?): String =
             if (value == "vlc" || value == "exo") value else "mpv"
+
+        /** Buffer size (owner 2026-12-02): petit/moyen/grand/tres_grand. */
+        fun normalizeBuffer(value: String?): String = when (value) {
+            "petit", "low" -> "petit"
+            "grand", "high" -> "grand"
+            "tres_grand", "max" -> "tres_grand"
+            else -> "moyen"
+        }
 
         /** Settings read-back for the stored engine choice. */
         fun readBackEngine(stored: String?): String = normalizeEngine(stored)
@@ -162,9 +167,24 @@ class SettingsStore(context: Context) {
     }
 
     // --- Generic access ---
+    /** Per-option enable toggle (owner 2026-12-02), default on. */
+    fun isSettingEnabled(id: String): Boolean =
+        try { prefs.getBoolean("enabled_$id", true) } catch (_: Throwable) { true }
+
+    fun setSettingEnabled(id: String, enabled: Boolean) {
+        try { prefs.edit().putBoolean("enabled_$id", enabled).commit() }
+        catch (_: Throwable) { }
+        // Disabling must actually remove the effect immediately.
+        applySideEffect(id, getString(id))
+    }
+
     fun getString(id: String): String {
-        FORCED_VALUES[id]?.let { return it }
         val def = ALL_SETTINGS.firstOrNull { it.id == id } ?: return ""
+        if (!isSettingEnabled(id)) {
+            // Disabled option: neutral value, no effect.
+            return if (def.type == SettingType.TOGGLE) "false"
+            else def.defaultValue
+        }
         return try {
             val stored = prefs.getString(id, def.defaultValue) ?: def.defaultValue
             if (id == "engine") readBackEngine(stored)
@@ -187,8 +207,6 @@ class SettingsStore(context: Context) {
      * when the value is not a legal option for the setting.
      */
     fun setString(id: String, value: String): Boolean {
-        // Locked stability/rejected values: no user disable path.
-        FORCED_VALUES[id]?.let { forced -> return value == forced }
         val def = ALL_SETTINGS.firstOrNull { it.id == id } ?: run {
             ErrorReporter.reportTechnical(
                 appContext, ErrorReporter.TYPE_SETTINGS_ERROR,
@@ -267,7 +285,7 @@ class SettingsStore(context: Context) {
     // --- Typed getters (consumers listed in DEPS.md) ---
     val engineMode: String get() = getString("engine")
     val hwDecode: Boolean get() = getBoolean("hw_decode")
-    val bufferProfile: String get() = getString("buffer_size")
+    val bufferProfile: String get() = normalizeBuffer(getString("buffer_size"))
     val skipIntro: Boolean get() = getBoolean("skip_intro")
     val skipCredits: Boolean get() = getBoolean("skip_credits")
     val autoplayNextEpisode: Boolean get() = getBoolean("autoplay_next_episode")

@@ -101,7 +101,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 class SourceImport(
     private val context: Context,
     private val db: AppDatabase,
-    private val client: OkHttpClient = HttpClients.appClient(context),
+    private var client: OkHttpClient = HttpClients.appClient(context),
 ) {
 
     companion object {
@@ -223,6 +223,10 @@ class SourceImport(
             return@withContext ImportResult.Failed("Profil introuvable: veuillez créer la liste à nouveau")
         }
         if (!profile.enabled) profileDao.setEnabled(profileId, true)
+        // Per-playlist User-Agent for this import (owner 2026-12-02).
+        client = HttpClients.appClient(
+            context, PlaylistOptions.effectiveUserAgent(profile.userAgent),
+        )
 
         db.importStateDao().put(
             ImportStateEntity(
@@ -1297,7 +1301,10 @@ object HttpClients {
     const val VLC_USER_AGENT: String = com.aurumtv.app.VlcUserAgent.value
 
     /** The app HTTP client: device DNS + VLC User-Agent on every request. */
-    fun appClient(context: Context): OkHttpClient =
+    fun appClient(
+        context: Context,
+        userAgent: String = VLC_USER_AGENT,
+    ): OkHttpClient =
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
@@ -1307,7 +1314,7 @@ object HttpClients {
             .addInterceptor { chain ->
                 chain.proceed(
                     chain.request().newBuilder()
-                        .header("User-Agent", VLC_USER_AGENT)
+                        .header("User-Agent", userAgent)
                         .header("Accept", "*/*")
                         .build(),
                 )
@@ -1316,8 +1323,11 @@ object HttpClients {
             .build()
 
     /** Playback client: 10 s connect, 30 s read, HTTP/2 + HTTP/1.1. */
-    fun playbackClient(context: Context): OkHttpClient =
-        appClient(context).newBuilder()
+    fun playbackClient(
+        context: Context,
+        userAgent: String = VLC_USER_AGENT,
+    ): OkHttpClient =
+        appClient(context, userAgent).newBuilder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))

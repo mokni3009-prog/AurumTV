@@ -359,13 +359,25 @@ class LiveTvActivity : ListScreenBase() {
         previewChannelId = channel.id
         previewState = PlayerState.Buffering
         findViewById<View>(R.id.previewStatus).visibility = View.GONE
-        previewController?.play(
-            PlaybackItem(
-                url = channel.url,
-                title = channel.displayNameOverride ?: channel.name,
-                isLive = true,
-            ),
-        )
+        lifecycleScope.launch {
+            val profile = withContext(Dispatchers.IO) {
+                runCatching {
+                    UiData.db(this@LiveTvActivity).profileDao()
+                        .byId(channel.profileId)
+                }.getOrNull()
+            }
+            if (previewChannelId != channel.id) return@launch
+            previewController?.play(
+                PlaybackItem(
+                    url = com.aurumtv.app.data.PlaylistOptions.applyFormat(
+                        channel.url, profile?.streamFormat,
+                    ),
+                    title = channel.displayNameOverride ?: channel.name,
+                    isLive = true,
+                    userAgent = profile?.userAgent,
+                ),
+            )
+        }
     }
 
     private fun releasePreview(keepResume: Boolean = true) {

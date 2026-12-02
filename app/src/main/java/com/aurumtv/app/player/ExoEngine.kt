@@ -572,8 +572,9 @@ class ExoEngine(context: Context) : IPlayerEngine {
         val renderersFactory = AurumRenderersFactory(appContext)
         // buffer_size setting -> LoadControl durations (techniques 9/11).
         val (minBuffer, maxBuffer) = when (settings.bufferProfile) {
-            "low" -> 5_000 to 15_000
-            "high" -> 30_000 to 90_000
+            "petit" -> 5_000 to 15_000
+            "grand" -> 30_000 to 90_000
+            "tres_grand" -> 45_000 to 120_000
             else -> 15_000 to 50_000
         }
         val loadControl = DefaultLoadControl.Builder()
@@ -639,7 +640,11 @@ class ExoEngine(context: Context) : IPlayerEngine {
         // come from the client. DefaultDataSource still handles
         // file/content URIs around it.
         val httpFactory: HttpDataSource.Factory = OkHttpDataSource.Factory(
-            HttpClients.playbackClient(appContext),
+            HttpClients.playbackClient(
+                appContext,
+                com.aurumtv.app.data.PlaylistOptions
+                    .effectiveUserAgent(currentItem?.userAgent),
+            ),
         )
         val upstream = DefaultDataSource.Factory(appContext, httpFactory)
         if (!SettingsStore(appContext).timeshiftEnabled) return upstream

@@ -35,6 +35,8 @@ class AddListSheet : DialogFragment() {
     private var initialName: String = ""
     private var initialUrl: String = ""
     private var initialType: SourceType = SourceType.LINK_M3U
+    private var initialUserAgent: String = ""
+    private var initialStreamFormat: String = "asis"
 
     companion object {
         fun newAdd(): AddListSheet = AddListSheet().apply { mode = Mode.ADD }
@@ -44,12 +46,16 @@ class AddListSheet : DialogFragment() {
             name: String,
             url: String,
             type: SourceType,
+            userAgent: String? = null,
+            streamFormat: String = "asis",
         ): AddListSheet = AddListSheet().apply {
             mode = Mode.EDIT
             this.profileId = profileId
             initialName = name
             initialUrl = url
             initialType = type
+            initialUserAgent = userAgent.orEmpty()
+            initialStreamFormat = streamFormat
         }
     }
 
@@ -73,6 +79,21 @@ class AddListSheet : DialogFragment() {
         val nameField = view.findViewById<EditText>(R.id.addName)
         val urlField = view.findViewById<EditText>(R.id.addUrl)
         val typeSpinner = view.findViewById<Spinner>(R.id.addSource)
+        val uaField = view.findViewById<EditText>(R.id.addUserAgent)
+        val formatSpinner = view.findViewById<Spinner>(R.id.addStreamFormat)
+        uaField.setText(initialUserAgent)
+        formatSpinner.adapter = ArrayAdapter(
+            ctx, R.layout.item_spinner,
+            listOf(
+                ctx.getString(R.string.format_asis),
+                ctx.getString(R.string.format_m3u8),
+                ctx.getString(R.string.format_ts),
+            ),
+        ).apply { setDropDownViewResource(R.layout.item_spinner) }
+        formatSpinner.setSelection(
+            com.aurumtv.app.data.PlaylistOptions.FORMAT_OPTIONS
+                .indexOf(initialStreamFormat).coerceAtLeast(0),
+        )
         val error = view.findViewById<TextView>(R.id.addError)
         nameField.setText(initialName)
         urlField.setText(initialUrl)
@@ -113,10 +134,17 @@ class AddListSheet : DialogFragment() {
             val manager = UiData.profiles(ctx)
             lifecycleScope.launch {
                 val result = withContext(Dispatchers.IO) {
+                    val input = ProfileManager.ProfileInput(
+                        name, type, url,
+                        userAgent = uaField.text.toString().trim()
+                            .takeIf { it.isNotEmpty() },
+                        streamFormat = com.aurumtv.app.data.PlaylistOptions
+                            .FORMAT_OPTIONS[formatSpinner.selectedItemPosition],
+                    )
                     if (mode == Mode.EDIT && profileId != null) {
-                        manager.editSource(profileId!!, ProfileManager.ProfileInput(name, type, url))
+                        manager.editSource(profileId!!, input)
                     } else {
-                        manager.create(ProfileManager.ProfileInput(name, type, url))
+                        manager.create(input)
                     }
                 }
                 result.fold(

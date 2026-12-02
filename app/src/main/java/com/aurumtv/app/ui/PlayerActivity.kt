@@ -95,6 +95,8 @@ class PlayerActivity : AurumActivity() {
     private var contentKind: String = M3uParser.ContentKind.CHANNEL.name
     private var contentId: String = ""
     private var profileId: String = ""
+    private var playlistUserAgent: String? = null
+    private var playlistStreamFormat: String = "asis"
     private var resumePositionMs: Long = 0L
     private var resumed = false
 
@@ -282,6 +284,15 @@ class PlayerActivity : AurumActivity() {
             controller.state().collect { state -> onPlayerState(state) }
         }
         if (isLive) loadPackageChannels()
+        lifecycleScope.launch {
+            val profile = withContext(Dispatchers.IO) {
+                runCatching {
+                    UiData.db(this@PlayerActivity).profileDao().byId(profileId)
+                }.getOrNull()
+            }
+            playlistUserAgent = profile?.userAgent
+            playlistStreamFormat = profile?.streamFormat ?: "asis"
+        }
         // Initial focus: play/pause (task rule).
         focusSoon(btnPlayPause)
         scheduleHide()
@@ -304,7 +315,9 @@ class PlayerActivity : AurumActivity() {
         controller.setEngine(EngineMode.fromSetting(UiData.settings(this).engineMode))
         controller.play(
             PlaybackItem(
-                url = url,
+                url = com.aurumtv.app.data.PlaylistOptions
+                    .applyFormat(url, playlistStreamFormat),
+                userAgent = playlistUserAgent,
                 title = title,
                 isLive = isLive,
                 adjacentUrls = if (isLive && packageChannels.isNotEmpty() &&
@@ -515,7 +528,10 @@ class PlayerActivity : AurumActivity() {
                 controller.preloadAdjacent(
                     StabilityMissingPolicy.adjacentIndices(
                         currentIndex, packageChannels.size,
-                    ).map { packageChannels[it].url },
+                    ).map {
+                        com.aurumtv.app.data.PlaylistOptions
+                            .applyFormat(packageChannels[it].url, playlistStreamFormat)
+                    },
                 )
             }
             findViewById<TextView>(R.id.playerSub)?.text = packageName

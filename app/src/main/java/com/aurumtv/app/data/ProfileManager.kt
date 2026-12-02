@@ -72,6 +72,8 @@ class ProfileManager(private val db: AppDatabase) {
         val name: String,
         val sourceType: SourceType,
         val sourceRef: String, // URL or SAF URI, verbatim
+        val userAgent: String? = null, // per-playlist; null = VLC default
+        val streamFormat: String = "asis",
     )
 
     private val profileDao get() = db.profileDao()
@@ -103,6 +105,11 @@ class ProfileManager(private val db: AppDatabase) {
                 db.withTransaction {
                     profileDao.rename(unverified.id, input.name.trim())
                     profileDao.setEnabled(unverified.id, true)
+                    profileDao.updatePlaylistOptions(
+                        unverified.id,
+                        input.userAgent?.trim()?.takeIf { it.isNotEmpty() },
+                        PlaylistOptions.normalizeFormat(input.streamFormat),
+                    )
                 }
                 return Result.success(profileDao.byId(unverified.id) ?: unverified)
             }
@@ -116,6 +123,8 @@ class ProfileManager(private val db: AppDatabase) {
                 createdAt = System.currentTimeMillis(),
                 lastImportAt = null, // DRAFT until import
                 newPackagesVisible = true,
+                userAgent = input.userAgent?.trim()?.takeIf { it.isNotEmpty() },
+                streamFormat = PlaylistOptions.normalizeFormat(input.streamFormat),
             )
             db.withTransaction {
                 // CAP — enforced in code, in-transaction (§5.3):
@@ -206,6 +215,11 @@ class ProfileManager(private val db: AppDatabase) {
             db.withTransaction {
                 profileDao.rename(profileId, input.name.trim())
                 profileDao.updateSourceRef(profileId, input.sourceRef)
+                profileDao.updatePlaylistOptions(
+                    profileId,
+                    input.userAgent?.trim()?.takeIf { it.isNotEmpty() },
+                    PlaylistOptions.normalizeFormat(input.streamFormat),
+                )
             }
             Result.success(profileDao.byId(profileId) ?: existing)
         } catch (t: Throwable) {

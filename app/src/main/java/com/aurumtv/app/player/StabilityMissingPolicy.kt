@@ -15,6 +15,7 @@ object StabilityMissingPolicy {
     /** #15: smart prefetch is bounded to 1..3 segments. */
     fun segmentPrefetchCount(bufferedMs: Long, metered: Boolean): Int = when {
         metered -> 0
+        bufferedMs >= 30_000L -> 4
         bufferedMs >= 20_000L -> 3
         bufferedMs >= 10_000L -> 2
         bufferedMs >= 4_000L -> 1

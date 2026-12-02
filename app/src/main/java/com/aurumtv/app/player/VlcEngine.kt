@@ -228,14 +228,15 @@ class VlcEngine(context: Context) : IPlayerEngine {
         // Plan rule 12-b: every HTTP request carries the VLC
         // User-Agent — libVLC's native HTTP stack included, not only
         // the OkHttp paths.
-        media.addOption(":http-user-agent=${com.aurumtv.app.VlcUserAgent.value}")
+        media.addOption(":http-user-agent=${com.aurumtv.app.data.PlaylistOptions.effectiveUserAgent(item.userAgent)}")
         // Privacy rule: no CMCD/session-correlation header. The
         // CMCD feature is retained as partial pending the owner's
         // intermediary choice; no session identifier is sent direct.
         val vlcSettings = SettingsStore(appContext)
         cachingMs = when (vlcSettings.bufferProfile) {
-            "low" -> 500
-            "high" -> 3_000
+            "petit" -> 500
+            "grand" -> 3_000
+            "tres_grand" -> 5_000
             else -> 1_500
         }
         media.addOption(":network-caching=$cachingMs")

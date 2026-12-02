@@ -78,6 +78,8 @@ data class PlaybackItem @JvmOverloads constructor(
     val isLive: Boolean,
     /** Adjacent live URLs for forced-on preload; never reported. */
     val adjacentUrls: List<String> = emptyList(),
+    /** Per-playlist User-Agent; null = VLC default. Never reported. */
+    val userAgent: String? = null,
 )
 
 sealed interface PlayerState {
@@ -234,7 +236,17 @@ class PlayerController(
         val engine = engineMode.name.lowercase()
         preloadJob = scope.launch(Dispatchers.IO) {
             StabilityNetworkSupport.prefetchAdjacent(
-                appContext, urls, bufferedMs = 10_000L, engine = engine,
+                appContext, urls,
+                bufferedMs = when (
+                    com.aurumtv.app.settings.SettingsStore(appContext)
+                        .bufferProfile
+                ) {
+                    "petit" -> 4_000L
+                    "grand" -> 20_000L
+                    "tres_grand" -> 30_000L
+                    else -> 10_000L
+                },
+                engine = engine,
             )
         }
     }

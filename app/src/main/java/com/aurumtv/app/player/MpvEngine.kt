@@ -474,7 +474,7 @@ class MpvEngine(context: Context) : IPlayerEngine {
             created.setOptionString(
                 "hwdec", if (settings.hwDecode) "mediacodec" else "no",
             )
-            created.setOptionString("user-agent", VLC_USER_AGENT)
+            created.setOptionString("user-agent", com.aurumtv.app.data.PlaylistOptions.effectiveUserAgent(currentItem?.userAgent))
             // Cache from the user's buffer profile; live latency
             // is a floor for cache-secs.
             created.setOptionString("cache", "yes")
@@ -840,8 +840,9 @@ class MpvEngine(context: Context) : IPlayerEngine {
      */
     private fun cacheProfile(settings: SettingsStore): Pair<Double, Long> {
         val (secs, bytes) = when (settings.bufferProfile) {
-            "low" -> 15.0 to 64L * MIB
-            "high" -> 90.0 to 384L * MIB
+            "petit" -> 15.0 to 64L * MIB
+            "grand" -> 90.0 to 384L * MIB
+            "tres_grand" -> 120.0 to 512L * MIB
             else -> 50.0 to 192L * MIB
         }
         return maxOf(secs, settings.liveLatencySeconds.toDouble()) to bytes

@@ -170,6 +170,7 @@ class ProfileActivity : ListScreenBase() {
         val sheet = AddListSheet.newEdit(
             card.profile.id, card.profile.name,
             card.profile.sourceRef, card.profile.sourceType,
+            card.profile.userAgent, card.profile.streamFormat,
         )
         sheet.onSaved = { profileId, _, _ -> runImport(profileId) }
         sheet.show(supportFragmentManager, "edit_list")

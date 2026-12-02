@@ -13,6 +13,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.room.Transaction
 import androidx.room.Update
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -264,6 +265,10 @@ data class ProfileEntity(
     /** Per-source circuit-breaker state (three-layer-recovery §5): consecutive failures. */
     val consecutiveFailures: Int = 0,
     val lastFailureAt: Long? = null,
+    /** Per-playlist User-Agent (owner 2026-12-02); null = VLC default. Never logged/reported. */
+    val userAgent: String? = null,
+    /** Per-playlist stream format: asis (default) / m3u8 / ts. */
+    val streamFormat: String = "asis",
 )
 
 /** Bouquets / groups. Counted and loaded explicitly (rule 12-أ). */
@@ -532,6 +537,9 @@ interface ProfileDao {
 
     @Query("UPDATE profiles SET enabled = :enabled WHERE id = :id")
     suspend fun setEnabled(id: String, enabled: Boolean)
+
+    @Query("UPDATE profiles SET userAgent = :userAgent, streamFormat = :streamFormat WHERE id = :id")
+    suspend fun updatePlaylistOptions(id: String, userAgent: String?, streamFormat: String)
 
     @Query("UPDATE profiles SET sourceRef = :sourceRef WHERE id = :id")
     suspend fun updateSourceRef(id: String, sourceRef: String)
@@ -1045,7 +1053,7 @@ object AurumFolders {
         ErrorReportEntity::class,
         ImportStateEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1059,6 +1067,16 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun errorReportDao(): ErrorReportDao
 
     companion object {
+        /** v2: per-playlist User-Agent + stream format (owner 2026-12-02). */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE profiles ADD COLUMN userAgent TEXT")
+                db.execSQL(
+                    "ALTER TABLE profiles ADD COLUMN streamFormat TEXT NOT NULL DEFAULT 'asis'",
+                )
+            }
+        }
+
         const val DATABASE_NAME: String = "aurum-tv.db"
 
         @Volatile
@@ -1079,6 +1097,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     DATABASE_NAME,
                 )
+                    .addMigrations(MIGRATION_1_2)
                     .addCallback(object : Callback() {
                         override fun onOpen(db: SupportSQLiteDatabase) {
                             super.onOpen(db)

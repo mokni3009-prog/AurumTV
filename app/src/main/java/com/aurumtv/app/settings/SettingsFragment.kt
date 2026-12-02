@@ -465,6 +465,39 @@ class SettingsFragment : Fragment() {
                 }
             }
 
+            private fun enableSwitch(
+                context: Context, def: SettingsStore.SettingDef,
+                controlsToGate: List<View>,
+            ): Switch {
+                val sw = Switch(context).apply {
+                    isChecked = store.isSettingEnabled(def.id)
+                    showText = false
+                    switchMinWidth = dp(56)
+                    thumbDrawable = context.getDrawable(R.drawable.toggle_thumb_selector)
+                    trackDrawable = context.getDrawable(R.drawable.toggle_track_selector)
+                    layoutParams = LinearLayout.LayoutParams(dp(56), dp(30))
+                    contentDescription = context.getString(
+                        R.string.setting_enable,
+                    ) + " " + context.getString(settingTitleRes(def.id))
+                }
+                claimOnFocus(sw, "${def.id}:enabled")
+                fun gate() {
+                    val on = store.isSettingEnabled(def.id)
+                    controlsToGate.forEach {
+                        it.isEnabled = on
+                        it.alpha = if (on) 1f else 0.4f
+                    }
+                }
+                sw.setOnClickListener {
+                    setHighlighted("${def.id}:enabled")
+                    sw.requestFocus()
+                    store.setSettingEnabled(def.id, sw.isChecked)
+                    gate()
+                }
+                gate()
+                return sw
+            }
+
             private fun addSegmented(context: Context, def: SettingsStore.SettingDef) {
                 val label = TextView(context).apply {
                     setText(settingTitleRes(def.id))
@@ -476,7 +509,19 @@ class SettingsFragment : Fragment() {
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                     ).apply { topMargin = dp(12); bottomMargin = dp(6) }
                 }
-                controls.addView(label)
+                val labelRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    )
+                }
+                label.layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f,
+                )
+                labelRow.addView(label)
+                controls.addView(labelRow)
                 val flow = SettingsFlowLayout(context).apply {
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -515,6 +560,7 @@ class SettingsFragment : Fragment() {
                     flow.addView(button)
                 }
                 controls.addView(flow)
+                labelRow.addView(enableSwitch(context, def, listOf(flow)))
             }
 
             private fun addToggle(context: Context, def: SettingsStore.SettingDef) {
@@ -551,6 +597,7 @@ class SettingsFragment : Fragment() {
                     onActivate(def)
                     toggle.isChecked = store.getBoolean(def.id)
                 }
+                row.addView(enableSwitch(context, def, listOf(label, toggle)))
                 row.addView(label)
                 row.addView(toggle)
                 controls.addView(row)
@@ -578,7 +625,20 @@ class SettingsFragment : Fragment() {
                     button.requestFocus()
                     onActivate(def)
                 }
-                controls.addView(button)
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    )
+                }
+                button.layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f,
+                )
+                row.addView(enableSwitch(context, def, listOf(button)))
+                row.addView(button)
+                controls.addView(row)
             }
 
             private fun addSelfTest(context: Context) {
@@ -725,9 +785,10 @@ private fun settingSummaryRes(id: String): Int = when (id) {
 private fun segmentedValueLabel(context: Context, id: String, value: String): String = when (id) {
     "engine" -> when (value) { "vlc" -> "VLC"; "exo" -> "ExoPlayer"; else -> "mpv" }
     "buffer_size" -> when (value) {
-        "low" -> context.getString(R.string.buffer_low)
-        "high" -> context.getString(R.string.buffer_high)
-        else -> context.getString(R.string.buffer_balanced)
+        "petit" -> context.getString(R.string.buffer_petit)
+        "grand" -> context.getString(R.string.buffer_grand)
+        "tres_grand" -> context.getString(R.string.buffer_tres_grand)
+        else -> context.getString(R.string.buffer_moyen)
     }
     "live_latency" -> context.getString(R.string.value_seconds, value)
     "sleep_timer" -> if (value == "off") context.getString(R.string.value_off)
