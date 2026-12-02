@@ -152,18 +152,13 @@ object DevErrorScreenshot {
     fun isCurrent(activity: Activity): Boolean =
         currentActivity?.get() === activity && !activity.isFinishing && !activity.isDestroyed
 
-    /**
-     * Pure binding rule (unit-tested): a screenshot may only be
-     * attached when it was drawn from the reporting activity itself
-     * while that activity was current. Anything else attaches none
-     * rather than a later/wrong screen.
-     */
     internal fun shouldAttach(
         reportingActivity: String?,
         capturedActivity: String?,
         wasCurrentAtCall: Boolean,
-    ): Boolean = wasCurrentAtCall && capturedActivity != null &&
-        (reportingActivity == null || reportingActivity == capturedActivity)
+    ): Boolean = ScreenshotBinding.shouldAttach(
+        reportingActivity, capturedActivity, wasCurrentAtCall,
+    )
 
     /**
      * Snapshot the reporting activity NOW (Main thread only: view

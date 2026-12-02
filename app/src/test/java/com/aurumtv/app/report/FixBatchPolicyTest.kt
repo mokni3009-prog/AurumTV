@@ -11,12 +11,12 @@ class FixBatchPolicyTest {
 
     @Test
     fun `screenshot attaches only from reporting current activity`() {
-        assertTrue(DevErrorScreenshot.shouldAttach("MoviesActivity", "MoviesActivity", true))
+        assertTrue(ScreenshotBinding.shouldAttach("MoviesActivity", "MoviesActivity", true))
         // Later Live TV frame for a Movies report: never attach.
-        assertFalse(DevErrorScreenshot.shouldAttach("MoviesActivity", "LiveTvActivity", true))
-        assertFalse(DevErrorScreenshot.shouldAttach("MoviesActivity", "MoviesActivity", false))
-        assertFalse(DevErrorScreenshot.shouldAttach("MoviesActivity", null, true))
-        assertTrue(DevErrorScreenshot.shouldAttach(null, "PlayerActivity", true))
+        assertFalse(ScreenshotBinding.shouldAttach("MoviesActivity", "LiveTvActivity", true))
+        assertFalse(ScreenshotBinding.shouldAttach("MoviesActivity", "MoviesActivity", false))
+        assertFalse(ScreenshotBinding.shouldAttach("MoviesActivity", null, true))
+        assertTrue(ScreenshotBinding.shouldAttach(null, "PlayerActivity", true))
     }
 
     @Test
