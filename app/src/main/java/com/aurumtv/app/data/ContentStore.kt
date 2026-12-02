@@ -23,9 +23,11 @@ import kotlinx.coroutines.flow.Flow
  *    rows (content-lists §2.3 step 3) — so a package shows even when a
  *    `packageId` is broken; a content row whose package is missing
  *    still loads, under «Toutes» (local-database §2.2).
- *  - Only ENABLED profiles contribute. Profiles exist but none enabled
- *    → the screens show «Aucun profil actif», never silence
- *    (content-lists §6).
+ *  - Only ENABLED profiles with a successful verified import
+ *    contribute. Unverified rows from a failed import are kept for
+ *    re-import but never presented as a complete library. Profiles
+ *    exist but none enabled/verified → the screens show «Aucun
+ *    profil actif», never silence (content-lists §6).
  *  - Every `load()` is wrapped in try/catch by the caller — on DB
  *    failure the empty state + short French toast, never a crash.
  *
@@ -79,14 +81,23 @@ class ContentStore(private val db: AppDatabase) {
     private val catalog get() = db.catalogDao()
     private val profiles get() = db.profileDao()
 
-    /** Ids of the enabled profiles — the only profiles that contribute to any screen. */
+    /** Ids of enabled, verified profiles — the only profiles that
+     * contribute content to any screen. */
     suspend fun enabledProfileIds(): List<String> =
-        profiles.sources().filter { it.enabled }.map { it.id }
+        profiles.sources().filter { SplashRouting.isVerifiedActive(it) }.map { it.id }
 
-    /** True when the app has any stored rows at all (splash routing:
-     * Live TV only if `storedRows > 0`, otherwise AddList). */
-    suspend fun storedRowCount(): Int =
-        catalog.countAllChannels() + catalog.countAllMovies() + catalog.countAllSeries()
+    /** Verified stored rows only (splash/content visibility): rows
+     * belonging to a profile whose import never succeeded do not
+     * count as a library. */
+    suspend fun storedRowCount(): Int {
+        var total = 0
+        for (profileId in enabledProfileIds()) {
+            total += catalog.countChannelsByProfile(profileId) +
+                catalog.countMoviesByProfile(profileId) +
+                catalog.countSeriesByProfile(profileId)
+        }
+        return total
+    }
 
     /** Observable profile list for the Profile screen (≤ 10 rows). */
     fun observeProfiles(): Flow<List<ProfileEntity>> = profiles.observeSources()

@@ -63,7 +63,7 @@ class SplashActivity : AurumActivity() {
         handler.removeCallbacksAndMessages(null)
         lifecycleScope.launch {
             val hasContent = withContext(Dispatchers.IO) {
-                runCatching { UiData.profiles(this@SplashActivity).hasStoredContent() }.getOrDefault(false)
+                runCatching { UiData.profiles(this@SplashActivity).hasVerifiedContent() }.getOrDefault(false)
             }
             val target = if (hasContent) LiveTvActivity::class.java else AddListActivity::class.java
             startActivity(Intent(this@SplashActivity, target))

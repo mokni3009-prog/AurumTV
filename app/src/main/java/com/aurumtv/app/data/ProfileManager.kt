@@ -87,6 +87,23 @@ class ProfileManager(private val db: AppDatabase) {
      */
     suspend fun create(input: ProfileInput): Result<ProfileEntity> {
         return try {
+            // Re-import recovery: a profile left by a failed/unverified
+            // import (lastImportAt == null) with the exact same source
+            // is reused instead of trapping the owner behind duplicate
+            // name/source errors or creating a duplicate profile. Its
+            // unverified rows are not deleted here; the verified
+            // re-import replaces that profile's content atomically.
+            val unverified = profileDao.sources().firstOrNull {
+                it.sourceRef == input.sourceRef && it.lastImportAt == null
+            }
+            if (unverified != null) {
+                validate(input, excludeId = unverified.id).getOrElse { return Result.failure(it) }
+                db.withTransaction {
+                    profileDao.rename(unverified.id, input.name.trim())
+                    profileDao.setEnabled(unverified.id, true)
+                }
+                return Result.success(profileDao.byId(unverified.id) ?: unverified)
+            }
             validate(input).getOrElse { return Result.failure(it) }
             val profile = ProfileEntity(
                 id = UUID.randomUUID().toString(), // fresh id, never reused
@@ -320,16 +337,17 @@ class ProfileManager(private val db: AppDatabase) {
     // Merged content — only ACTIVE profiles contribute (§13-ز)
     // ------------------------------------------------------------------
 
-    /** Ids of the enabled profiles, in creation order. */
+    /** Ids of the enabled, verified profiles, in creation order.
+     * Unverified rows from a failed import never contribute. */
     suspend fun activeProfileIds(): List<String> =
-        profileDao.sources().filter { it.enabled }.map { it.id }
+        profileDao.sources().filter { SplashRouting.isVerifiedActive(it) }.map { it.id }
 
     /** The nearest expiring subscription among the ACTIVE profiles —
      * shown in the sidebar (plan §13-ز). Read from the subscriber's
      * server response, never hardcoded (see [ExpiryParser]). */
     suspend fun nearestExpiryMs(): Long? =
         profileDao.sources()
-            .filter { it.enabled }
+            .filter { SplashRouting.isVerifiedActive(it) }
             .mapNotNull { it.expiresAtMs }
             .minOrNull()
 
@@ -358,14 +376,24 @@ class ProfileManager(private val db: AppDatabase) {
         return deleted
     }
 
-    /** Splash routing (profile-lifecycle §8): sweep orphans first, then
-     * count stored rows across all profiles — route to Live TV ONLY if
-     * `storedRows > 0`, otherwise to AddList. A profile row alone is
-     * not content. */
-    suspend fun hasStoredContent(): Boolean {
+    /** Splash routing: sweep true orphans first, then open Live TV
+     * only for content belonging to an enabled profile with a
+     * successful verified import (`lastImportAt != null`). Rows left
+     * by a failed/incomplete import route to AddList and are kept for
+     * re-import; they are never silently deleted or presented as a
+     * complete library. */
+    suspend fun hasVerifiedContent(): Boolean {
         sweepOrphans()
-        return catalog.countAllChannels() + catalog.countAllMovies() +
-            catalog.countAllSeries() > 0
+        val states = profileDao.sources().map { profile ->
+            SplashRouting.ProfileContentState(
+                enabled = profile.enabled,
+                lastImportAt = profile.lastImportAt,
+                rowCount = catalog.countChannelsByProfile(profile.id) +
+                    catalog.countMoviesByProfile(profile.id) +
+                    catalog.countSeriesByProfile(profile.id),
+            )
+        }
+        return SplashRouting.shouldOpenLiveTv(states)
     }
 
     /** Profiles older than ~10 minutes with 0 rows are flagged by the
