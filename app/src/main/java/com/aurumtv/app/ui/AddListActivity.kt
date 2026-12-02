@@ -13,6 +13,8 @@ import com.aurumtv.app.R
 import com.aurumtv.app.data.ProfileManager
 import com.aurumtv.app.data.SourceImport
 import com.aurumtv.app.data.SourceType
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -34,9 +36,21 @@ class AddListActivity : AurumActivity() {
 
     private lateinit var loadingOverlay: View
     private lateinit var loadLead: TextView
+    private lateinit var loadServerTxt: TextView
     private lateinit var loadProgress: ProgressBar
     private lateinit var loadPct: TextView
+    private lateinit var loadCountChannels: TextView
+    private lateinit var loadCountMovies: TextView
+    private lateinit var loadCountSeries: TextView
+    private lateinit var loadStatusChannels: TextView
+    private lateinit var loadStatusMovies: TextView
+    private lateinit var loadStatusSeries: TextView
+    private lateinit var loadBarChannels: ProgressBar
+    private lateinit var loadBarMovies: ProgressBar
+    private lateinit var loadBarSeries: ProgressBar
     private lateinit var loginError: TextView
+    private var lastProgressUiAt: Long = 0L
+    private var lastProgressStage: SourceImport.ImportStage? = null
 
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) addFromFile(uri)
@@ -52,8 +66,18 @@ class AddListActivity : AurumActivity() {
         loadingOverlay = findViewById(R.id.loadingOverlay)
         FirstScreenResponsive.bindLoading(findViewById(R.id.loginRoot), loadingOverlay)
         loadLead = loadingOverlay.findViewById(R.id.loadLead)
+        loadServerTxt = loadingOverlay.findViewById(R.id.loadServerTxt)
         loadProgress = loadingOverlay.findViewById(R.id.loadProgress)
         loadPct = loadingOverlay.findViewById(R.id.loadPct)
+        loadCountChannels = loadingOverlay.findViewById(R.id.loadCountChannels)
+        loadCountMovies = loadingOverlay.findViewById(R.id.loadCountMovies)
+        loadCountSeries = loadingOverlay.findViewById(R.id.loadCountSeries)
+        loadStatusChannels = loadingOverlay.findViewById(R.id.loadStatusChannels)
+        loadStatusMovies = loadingOverlay.findViewById(R.id.loadStatusMovies)
+        loadStatusSeries = loadingOverlay.findViewById(R.id.loadStatusSeries)
+        loadBarChannels = loadingOverlay.findViewById(R.id.loadBarChannels)
+        loadBarMovies = loadingOverlay.findViewById(R.id.loadBarMovies)
+        loadBarSeries = loadingOverlay.findViewById(R.id.loadBarSeries)
         loadingOverlay.findViewById<Button>(R.id.btnLoadCancel).setOnClickListener { cancelImport() }
 
         findViewById<Button>(R.id.btnAdd).setOnClickListener {
@@ -104,28 +128,216 @@ class AddListActivity : AurumActivity() {
         importingProfileId = profileId
         loadingOverlay.visibility = View.VISIBLE
         loadLead.text = getString(R.string.load_lead, profileName)
-        loadProgress.isIndeterminate = true
-        loadPct.text = ""
-        setStep(1, R.string.load_status_doing)
+        resetLoadingUi()
         importJob = lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                UiData.importer(this@AddListActivity).import(profileId)
-            }
-            when (result) {
-                is SourceImport.ImportResult.Done -> {
-                    setStep(4, R.string.load_status_done)
-                    openLiveTv()
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    UiData.importer(this@AddListActivity).import(profileId) { progress ->
+                        runOnUiThread { renderImportProgress(progress) }
+                    }
                 }
-                is SourceImport.ImportResult.Failed -> {
-                    loadingOverlay.visibility = View.GONE
-                    showError(result.message)
+                when (result) {
+                    is SourceImport.ImportResult.Done -> {
+                        renderImportProgress(
+                            SourceImport.ImportProgress(
+                                stage = SourceImport.ImportStage.DONE,
+                                channels = result.channels,
+                                films = result.films,
+                                series = result.series,
+                                totalChannels = result.channels,
+                                totalFilms = result.films,
+                                totalSeries = result.series,
+                                entriesProcessed = result.channels + result.films,
+                                totalEntries = result.channels + result.films,
+                            ),
+                            force = true,
+                        )
+                        openLiveTv()
+                    }
+                    is SourceImport.ImportResult.Failed -> {
+                        loadingOverlay.visibility = View.GONE
+                        showError(result.message)
+                    }
+                }
+            } catch (e: CancellationException) {
+                // User cancellation is silent: the overlay is already hidden
+                // by cancelImport(), and no error is shown for it.
+                throw e
+            }
+        }
+    }
+
+    private fun resetLoadingUi() {
+        lastProgressUiAt = 0L
+        lastProgressStage = null
+        loadServerTxt.setText(R.string.load_srv_conn)
+        loadProgress.isIndeterminate = true
+        loadProgress.progress = 0
+        loadPct.text = "0%"
+        listOf(loadCountChannels, loadCountMovies, loadCountSeries).forEach { it.text = "0" }
+        listOf(loadStatusChannels, loadStatusMovies, loadStatusSeries).forEach {
+            it.setText(R.string.load_status_wait)
+            it.setTextColor(ContextCompat.getColor(this, R.color.aurum_ink_faint))
+        }
+        listOf(loadBarChannels, loadBarMovies, loadBarSeries).forEach {
+            it.isIndeterminate = false
+            it.progress = 0
+        }
+        setSteps(activeStep = 1, completedThrough = 0)
+    }
+
+    /**
+     * Renders REAL pipeline progress into the existing prototype loading
+     * UI. Download bytes, discovery counts and loaded batch counts come
+     * from SourceImport; no counter is advanced by a timer. UI updates
+     * are throttled to at most one every 200 ms (playlist-download §7.2),
+     * except stage changes and the final state.
+     */
+    private fun renderImportProgress(
+        progress: SourceImport.ImportProgress,
+        force: Boolean = false,
+    ) {
+        val now = System.currentTimeMillis()
+        if (!force && progress.stage == lastProgressStage && now - lastProgressUiAt < 200L) return
+        lastProgressUiAt = now
+        lastProgressStage = progress.stage
+
+        loadCountChannels.text = progress.channels.toString()
+        loadCountMovies.text = progress.films.toString()
+        loadCountSeries.text = progress.series.toString()
+
+        when (progress.stage) {
+            SourceImport.ImportStage.CONNECTING -> {
+                loadServerTxt.setText(R.string.load_srv_conn)
+                loadProgress.isIndeterminate = true
+                loadPct.text = "0%"
+                setCategoryStates(waiting = true)
+                setSteps(activeStep = 1, completedThrough = 0)
+            }
+            SourceImport.ImportStage.DOWNLOADING -> {
+                loadServerTxt.setText(R.string.load_step_dl)
+                val total = progress.totalBytes
+                if (total != null && total > 0L) {
+                    val pct = ((progress.bytesDownloaded * 100L) / total).toInt().coerceIn(0, 100)
+                    loadProgress.isIndeterminate = false
+                    loadProgress.progress = pct
+                    loadPct.text = "$pct%"
+                } else {
+                    loadProgress.isIndeterminate = true
+                    loadPct.text = ""
+                }
+                setCategoryStates(waiting = true)
+                setSteps(activeStep = 2, completedThrough = 1)
+            }
+            SourceImport.ImportStage.DISCOVERING -> {
+                loadServerTxt.setText(R.string.load_step_ui)
+                loadProgress.isIndeterminate = true
+                loadPct.text = ""
+                setCategoryProgress(progress, discovering = true)
+                setSteps(activeStep = 3, completedThrough = 2)
+            }
+            SourceImport.ImportStage.LOADING -> {
+                loadServerTxt.setText(R.string.load_step_ui)
+                val total = progress.totalEntries
+                if (total != null && total > 0) {
+                    val pct = ((progress.entriesProcessed * 100L) / total).toInt().coerceIn(0, 100)
+                    loadProgress.isIndeterminate = false
+                    loadProgress.progress = pct
+                    loadPct.text = "$pct%"
+                } else {
+                    loadProgress.isIndeterminate = true
+                    loadPct.text = ""
+                }
+                setCategoryProgress(progress, discovering = false)
+                setSteps(activeStep = 3, completedThrough = 2)
+            }
+            SourceImport.ImportStage.FINALIZING -> {
+                loadServerTxt.setText(R.string.load_srv_final)
+                loadProgress.isIndeterminate = false
+                loadProgress.progress = 100
+                loadPct.text = "100%"
+                setCategoryProgress(progress, discovering = false)
+                setSteps(activeStep = 4, completedThrough = 3)
+            }
+            SourceImport.ImportStage.DONE -> {
+                loadServerTxt.setText(R.string.load_srv_done)
+                loadProgress.isIndeterminate = false
+                loadProgress.progress = 100
+                loadPct.text = "100%"
+                setCategoryProgress(progress, discovering = false)
+                setSteps(activeStep = 0, completedThrough = 4)
+            }
+        }
+    }
+
+    private fun setCategoryStates(waiting: Boolean) {
+        val status = if (waiting) R.string.load_status_wait else R.string.load_status_doing
+        listOf(loadStatusChannels, loadStatusMovies, loadStatusSeries).forEach {
+            it.setText(status)
+            it.setTextColor(
+                ContextCompat.getColor(
+                    this,
+                    if (waiting) R.color.aurum_ink_faint else R.color.aurum_gold2,
+                ),
+            )
+        }
+        listOf(loadBarChannels, loadBarMovies, loadBarSeries).forEach {
+            it.isIndeterminate = false
+            it.progress = 0
+        }
+    }
+
+    private fun setCategoryProgress(
+        progress: SourceImport.ImportProgress,
+        discovering: Boolean,
+    ) {
+        setOneCategory(
+            loadStatusChannels, loadBarChannels,
+            progress.channels, progress.totalChannels, discovering,
+        )
+        setOneCategory(
+            loadStatusMovies, loadBarMovies,
+            progress.films, progress.totalFilms, discovering,
+        )
+        setOneCategory(
+            loadStatusSeries, loadBarSeries,
+            progress.series, progress.totalSeries, discovering,
+        )
+    }
+
+    private fun setOneCategory(
+        statusView: TextView,
+        bar: ProgressBar,
+        count: Int,
+        total: Int?,
+        discovering: Boolean,
+    ) {
+        when {
+            discovering -> {
+                statusView.setText(R.string.load_status_doing)
+                statusView.setTextColor(ContextCompat.getColor(this, R.color.aurum_gold2))
+                bar.isIndeterminate = true
+            }
+            total != null && count >= total -> {
+                statusView.setText(R.string.load_status_done)
+                statusView.setTextColor(ContextCompat.getColor(this, R.color.aurum_gold2))
+                bar.isIndeterminate = false
+                bar.progress = 100
+            }
+            else -> {
+                statusView.setText(R.string.load_status_doing)
+                statusView.setTextColor(ContextCompat.getColor(this, R.color.aurum_gold2))
+                bar.isIndeterminate = false
+                bar.progress = if (total != null && total > 0) {
+                    ((count * 100L) / total).toInt().coerceIn(0, 100)
+                } else {
+                    0
                 }
             }
         }
     }
 
-    private fun setStep(step: Int, statusRes: Int) {
-        // Step icons 1..4 in the overlay; mark up to `step` as doing/done.
+    private fun setSteps(activeStep: Int, completedThrough: Int) {
         for (i in 1..4) {
             val icon = loadingOverlay.findViewById<TextView>(
                 resources.getIdentifier("loadStepIcon$i", "id", packageName),
@@ -133,12 +345,22 @@ class AddListActivity : AurumActivity() {
             val label = loadingOverlay.findViewById<TextView>(
                 resources.getIdentifier("loadStep$i", "id", packageName),
             ) ?: continue
-            if (i < step) {
-                icon.text = "✓"
-                label.setText(R.string.load_status_done)
-            } else if (i == step) {
-                icon.text = "◌"
-                label.setText(statusRes)
+            when {
+                i <= completedThrough -> {
+                    icon.text = "✔"
+                    icon.setTextColor(ContextCompat.getColor(this, R.color.aurum_gold2))
+                    label.setTextColor(ContextCompat.getColor(this, R.color.aurum_gold2))
+                }
+                i == activeStep -> {
+                    icon.text = "◐"
+                    icon.setTextColor(ContextCompat.getColor(this, R.color.aurum_gold2))
+                    label.setTextColor(ContextCompat.getColor(this, R.color.aurum_ink))
+                }
+                else -> {
+                    icon.text = "◌"
+                    icon.setTextColor(ContextCompat.getColor(this, R.color.aurum_ink_faint))
+                    label.setTextColor(ContextCompat.getColor(this, R.color.aurum_ink_faint))
+                }
             }
         }
     }

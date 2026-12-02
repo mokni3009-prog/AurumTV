@@ -14,8 +14,20 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -114,6 +126,29 @@ class SourceImport(
         data class Failed(val message: String) : ImportResult() // short French, ≤ 300 chars
     }
 
+    enum class ImportStage { CONNECTING, DOWNLOADING, DISCOVERING, LOADING, FINALIZING, DONE }
+
+    /**
+     * Real pipeline progress (playlist-download §7.2/§9.2). Counts are
+     * discovered counts during DISCOVERING and loaded counts during
+     * LOADING/FINALIZING; totals are the discovered totals once known.
+     * No synthetic percentage is invented here — the UI derives one only
+     * when a real denominator exists.
+     */
+    data class ImportProgress(
+        val stage: ImportStage,
+        val bytesDownloaded: Long = 0L,
+        val totalBytes: Long? = null,
+        val channels: Int = 0,
+        val films: Int = 0,
+        val series: Int = 0,
+        val totalChannels: Int? = null,
+        val totalFilms: Int? = null,
+        val totalSeries: Int? = null,
+        val entriesProcessed: Int = 0,
+        val totalEntries: Int? = null,
+    )
+
     sealed class ImportError(message: String) : Exception(message) {
         /** HTTP 884 / 885 — provider refusal. Zero retries, counts as a circuit-breaker failure. */
         class ProviderRefusal884 : ImportError("Refus du fournisseur (884) — réessayez plus tard")
@@ -123,6 +158,7 @@ class SourceImport(
         class NetworkError : ImportError("Connexion impossible — vérifiez votre connexion")
         class FileError : ImportError("Fichier introuvable ou illisible")
         class DnsError : ImportError("Fournisseur DNS injoignable — essayez l'autre fournisseur")
+        class Stalled(message: String) : ImportError(message)
     }
 
     // ------------------------------------------------------------------
@@ -140,7 +176,10 @@ class SourceImport(
      * (playlist-download §1.5; offline-first, local-first adaptation:
      * the DB stays the source of truth until the new fetch is verified).
      */
-    suspend fun import(profileId: String): ImportResult = withContext(Dispatchers.IO) {
+    suspend fun import(
+        profileId: String,
+        onProgress: (ImportProgress) -> Unit = {},
+    ): ImportResult = withContext(Dispatchers.IO) {
         val profileDao = db.profileDao()
         val profile = profileDao.byId(profileId)
             ?: return@withContext ImportResult.Failed("Profil introuvable: veuillez créer la liste à nouveau")
@@ -153,13 +192,72 @@ class SourceImport(
                 startedAt = System.currentTimeMillis(),
             ),
         )
+
+        val lastProgressAt = AtomicLong(System.currentTimeMillis())
+        val lastProgress = AtomicReference(
+            ImportProgress(
+                stage = if (profile.sourceType == SourceType.FILE) {
+                    ImportStage.DISCOVERING
+                } else {
+                    ImportStage.CONNECTING
+                },
+            ),
+        )
+        val activeCall = AtomicReference<Call?>(null)
+        val watchdogFired = AtomicBoolean(false)
+        val progressSink: (ImportProgress) -> Unit = { progress ->
+            lastProgress.set(progress)
+            lastProgressAt.set(System.currentTimeMillis())
+            onProgress(progress)
+        }
+        progressSink(lastProgress.get())
+
         try {
-            val result = when (profile.sourceType) {
-                SourceType.FILE -> importLocalFile(profile)
-                SourceType.LINK_M3U, SourceType.LINK_M3U8 -> importLink(profile)
+            val result = coroutineScope {
+                val work = async {
+                    when (profile.sourceType) {
+                        SourceType.FILE -> importLocalFile(profile, progressSink)
+                        SourceType.LINK_M3U, SourceType.LINK_M3U8 ->
+                            importLink(profile, progressSink, activeCall, watchdogFired)
+                    }
+                }
+                work.invokeOnCompletion { cause ->
+                    if (cause is CancellationException) activeCall.get()?.cancel()
+                }
+                val watchdog = launch {
+                    while (work.isActive) {
+                        delay(1_000L)
+                        if (work.isActive &&
+                            System.currentTimeMillis() - lastProgressAt.get() >= STALL_TIMEOUT_MS
+                        ) {
+                            watchdogFired.set(true)
+                            activeCall.get()?.cancel()
+                            work.cancel()
+                            break
+                        }
+                    }
+                }
+                try {
+                    work.await()
+                } finally {
+                    watchdog.cancel()
+                }
             }
             when (result) {
                 is ImportResult.Done -> {
+                    progressSink(
+                        ImportProgress(
+                            stage = ImportStage.DONE,
+                            channels = result.channels,
+                            films = result.films,
+                            series = result.series,
+                            totalChannels = result.channels,
+                            totalFilms = result.films,
+                            totalSeries = result.series,
+                            entriesProcessed = result.channels + result.films,
+                            totalEntries = result.channels + result.films,
+                        ),
+                    )
                     db.importStateDao().put(
                         ImportStateEntity(
                             profileId = profileId,
@@ -181,6 +279,15 @@ class SourceImport(
                 is ImportResult.Failed -> recordFailure(profileId, result.message)
             }
             result
+        } catch (e: CancellationException) {
+            if (!watchdogFired.get()) throw e
+            val last = lastProgress.get()
+            val message = stalledMessage(last)
+            recordFailure(profileId, message)
+            ImportResult.Failed(message)
+        } catch (e: ImportError.Stalled) {
+            recordFailure(profileId, e.message ?: "Importation bloquée. Réessayez.")
+            ImportResult.Failed(e.message ?: "Importation bloquée. Réessayez.")
         } catch (e: ImportError.ProviderRefusal884) {
             // 884 counts as a circuit-breaker failure for the source.
             profileDao.recordFailure(profileId, System.currentTimeMillis())
@@ -190,10 +297,30 @@ class SourceImport(
             recordFailure(profileId, e.message ?: "Échec de l'import")
             ImportResult.Failed(e.message ?: "Échec de l'import")
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             // Log only the error TYPE — never the URL, never the payload.
             recordFailure(profileId, "Échec de l'import: veuillez réessayer")
             ImportResult.Failed("Échec de l'import: veuillez réessayer")
         }
+    }
+
+    private fun stalledMessage(last: ImportProgress): String {
+        val stage = when (last.stage) {
+            ImportStage.CONNECTING -> "connexion"
+            ImportStage.DOWNLOADING -> "téléchargement"
+            ImportStage.DISCOVERING -> "analyse"
+            ImportStage.LOADING -> "importation"
+            ImportStage.FINALIZING -> "finalisation"
+            ImportStage.DONE -> "finalisation"
+        }
+        val counts = when {
+            last.totalEntries != null -> "${last.entriesProcessed}/${last.totalEntries}"
+            last.stage == ImportStage.DOWNLOADING && last.totalBytes != null ->
+                "${last.bytesDownloaded}/${last.totalBytes} octets"
+            last.stage == ImportStage.DOWNLOADING -> "${last.bytesDownloaded} octets"
+            else -> "${last.channels + last.films + last.series}"
+        }
+        return "Importation bloquée — $stage $counts. Réessayez."
     }
 
     private suspend fun recordFailure(profileId: String, message: String) {
@@ -214,32 +341,62 @@ class SourceImport(
     // Link import — one HTTP request, streamed to a temp file
     // ------------------------------------------------------------------
 
-    private suspend fun importLink(profile: ProfileEntity): ImportResult {
+    private suspend fun importLink(
+        profile: ProfileEntity,
+        onProgress: (ImportProgress) -> Unit,
+        activeCall: AtomicReference<Call?>,
+        watchdogFired: AtomicBoolean,
+    ): ImportResult {
         val tempFile = File.createTempFile("aurum-import-", ".m3u", context.cacheDir)
         try {
+            onProgress(ImportProgress(stage = ImportStage.CONNECTING))
             // ONE request only — no rapid retries (the server rate-limits).
             val request = Request.Builder().url(profile.sourceRef).get().build()
+            val call = client.newCall(request)
+            activeCall.set(call)
             val response = try {
-                client.newCall(request).execute()
-            } catch (e: java.net.UnknownHostException) {
-                throw ImportError.DnsError()
+                call.execute()
             } catch (e: java.io.IOException) {
-                throw ImportError.NetworkError()
+                throw classifyTransport(e, watchdogFired)
             }
             response.use { resp ->
                 // 884 / 885: provider refusal — never a success, never parsed.
                 if (resp.code == 884 || resp.code == 885) throw ImportError.ProviderRefusal884()
                 if (resp.code !in 200..299) throw ImportError.HttpError(resp.code)
                 val body = resp.body ?: throw ImportError.EmptyList()
-                // Stream 8 KiB chunks to the temp file — never hold the body in memory.
-                body.byteStream().use { input ->
-                    FileOutputStream(tempFile).use { output ->
-                        val buffer = ByteArray(COPY_BUFFER_BYTES)
-                        var read: Int
-                        while (input.read(buffer).also { read = it } != -1) {
-                            output.write(buffer, 0, read)
+                val totalBytes = body.contentLength().takeIf { it >= 0L }
+                var downloaded = 0L
+                onProgress(
+                    ImportProgress(
+                        stage = ImportStage.DOWNLOADING,
+                        bytesDownloaded = 0L,
+                        totalBytes = totalBytes,
+                    ),
+                )
+                try {
+                    // Stream 8 KiB chunks to the temp file — never hold the body in memory.
+                    body.byteStream().use { input ->
+                        FileOutputStream(tempFile).use { output ->
+                            val buffer = ByteArray(COPY_BUFFER_BYTES)
+                            var read: Int
+                            while (input.read(buffer).also { read = it } != -1) {
+                                currentCoroutineContext().ensureActive()
+                                output.write(buffer, 0, read)
+                                downloaded += read
+                                onProgress(
+                                    ImportProgress(
+                                        stage = ImportStage.DOWNLOADING,
+                                        bytesDownloaded = downloaded,
+                                        totalBytes = totalBytes,
+                                    ),
+                                )
+                            }
                         }
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: java.io.IOException) {
+                    throw classifyTransport(e, watchdogFired)
                 }
                 // Expiry: read from the subscriber's own server response
                 // (plan decision 5) — never hardcoded.
@@ -247,10 +404,27 @@ class SourceImport(
                     db.profileDao().setExpiresAt(profile.id, expiresAt)
                 }
             }
+            activeCall.set(null)
             if (tempFile.length() == 0L) throw ImportError.EmptyList()
-            return importTempFile(profile, tempFile)
+            return importTempFile(profile, tempFile, onProgress)
         } finally {
+            activeCall.set(null)
             runCatching { tempFile.delete() } // temp file deleted in `finally`, always
+        }
+    }
+
+    private suspend fun classifyTransport(
+        e: java.io.IOException,
+        watchdogFired: AtomicBoolean,
+    ): Exception {
+        if (watchdogFired.get()) {
+            return ImportError.Stalled("Importation bloquée — téléchargement. Réessayez.")
+        }
+        if (!currentCoroutineContext().isActive) return CancellationException()
+        return if (e is java.net.UnknownHostException) {
+            ImportError.DnsError()
+        } else {
+            ImportError.NetworkError()
         }
     }
 
@@ -258,31 +432,38 @@ class SourceImport(
     // Local file import — a fresh stream per pass
     // ------------------------------------------------------------------
 
-    private suspend fun importLocalFile(profile: ProfileEntity): ImportResult {
+    private suspend fun importLocalFile(
+        profile: ProfileEntity,
+        onProgress: (ImportProgress) -> Unit,
+    ): ImportResult {
         val uri = runCatching { Uri.parse(profile.sourceRef) }.getOrNull()
             ?: throw ImportError.FileError()
         // Pass 1 — discovery, fresh stream.
         val discovery = context.contentResolver.openInputStream(uri)
-            ?.use { stream -> M3uParser.discover(readerOf(stream)) }
+            ?.use { stream -> discoverWithProgress(readerOf(stream), onProgress) }
             ?: throw ImportError.FileError()
         if (discovery.mediaPlaylist) throw ImportError.NotAPlaylist()
         if (discovery.totalEntries == 0) throw ImportError.EmptyList()
         // Pass 2 — load, fresh stream (a revoked SAF permission between
         // passes is a clean Failed, never empty lists).
         val loaded = context.contentResolver.openInputStream(uri)
-            ?.use { stream -> loadIntoRoom(profile, discovery, readerOf(stream)) }
+            ?.use { stream -> loadIntoRoom(profile, discovery, readerOf(stream), onProgress) }
             ?: throw ImportError.FileError()
-        return finishImport(profile, discovery, loaded)
+        return finishImport(profile, discovery, loaded, onProgress)
     }
 
     // ------------------------------------------------------------------
     // Two-pass import over the temp file
     // ------------------------------------------------------------------
 
-    private suspend fun importTempFile(profile: ProfileEntity, tempFile: File): ImportResult {
+    private suspend fun importTempFile(
+        profile: ProfileEntity,
+        tempFile: File,
+        onProgress: (ImportProgress) -> Unit,
+    ): ImportResult {
         // Pass 1 — discovery: count, keep nothing.
         val discovery = FileInputStream(tempFile).use { stream ->
-            M3uParser.discover(readerOf(stream))
+            discoverWithProgress(readerOf(stream), onProgress)
         }
         // Sniffing gate (§8.1): a 2xx body that is not a playlist
         // (login page, error page, empty body) is a failure — the
@@ -292,9 +473,33 @@ class SourceImport(
         if (discovery.totalEntries == 0) throw ImportError.EmptyList()
         // Pass 2 — load, in batches of 1000.
         val loaded = FileInputStream(tempFile).use { stream ->
-            loadIntoRoom(profile, discovery, readerOf(stream))
+            loadIntoRoom(profile, discovery, readerOf(stream), onProgress)
         }
-        return finishImport(profile, discovery, loaded)
+        return finishImport(profile, discovery, loaded, onProgress)
+    }
+
+    private suspend fun discoverWithProgress(
+        reader: BufferedReader,
+        onProgress: (ImportProgress) -> Unit,
+    ): M3uParser.Discovery {
+        val scope = currentCoroutineContext()
+        onProgress(ImportProgress(stage = ImportStage.DISCOVERING))
+        return M3uParser.discover(
+            reader = reader,
+            onProgress = { scope.ensureActive() },
+            onDiscovery = { discovery ->
+                scope.ensureActive()
+                onProgress(
+                    ImportProgress(
+                        stage = ImportStage.DISCOVERING,
+                        channels = discovery.channels,
+                        films = discovery.films,
+                        series = discovery.series,
+                        entriesProcessed = discovery.totalEntries,
+                    ),
+                )
+            },
+        )
     }
 
     private data class LoadedCounts(
@@ -316,6 +521,7 @@ class SourceImport(
         profile: ProfileEntity,
         discovery: M3uParser.Discovery,
         reader: BufferedReader,
+        onProgress: (ImportProgress) -> Unit,
     ): LoadedCounts {
         val catalog = db.catalogDao()
         val profileId = profile.id
@@ -343,11 +549,27 @@ class SourceImport(
         // distinct series — the only unbounded state left in the import
         // besides the kept-id set (local-database §4.3).
         val seenSeries = HashSet<String>()
+        fun emitLoading() {
+            onProgress(
+                ImportProgress(
+                    stage = ImportStage.LOADING,
+                    channels = loadedChannels,
+                    films = loadedFilms,
+                    series = seenSeries.size,
+                    totalChannels = discovery.channels,
+                    totalFilms = discovery.films,
+                    totalSeries = discovery.series,
+                    entriesProcessed = loadedChannels + loadedFilms + loadedEpisodeLines,
+                    totalEntries = discovery.totalEntries,
+                ),
+            )
+        }
+        emitLoading()
 
         db.withTransaction {
             // Cleanup of the profile being refreshed ONLY, id-only page
             // scan then explicit delete by ids, chunked ≤ 500 (§3.4).
-            deleteProfileContent(profileId)
+            deleteProfileContent(profileId, onProgress, discovery)
 
             val channelBatch = ArrayList<ChannelEntity>(IMPORT_BATCH_SIZE)
             val movieBatch = ArrayList<MovieEntity>(IMPORT_BATCH_SIZE)
@@ -358,7 +580,8 @@ class SourceImport(
 
             // Streaming: one entry in, one row out — nothing accumulated
             // beyond the current batch of 1000 (flat-memory guarantee).
-            val stream = M3uParser.streamEntries(reader)
+            val loadScope = currentCoroutineContext()
+            val stream = M3uParser.streamEntries(reader) { loadScope.ensureActive() }
             reader.use {
                 for (entry in stream.sequence) {
                     val group = entry.group?.ifBlank { null } ?: M3uParser.DEFAULT_GROUP
@@ -443,8 +666,14 @@ class SourceImport(
                             }
                         }
                     }
+                    val processed = loadedChannels + loadedFilms + loadedEpisodeLines
+                    if (processed % IMPORT_BATCH_SIZE == 0) {
+                        loadScope.ensureActive()
+                        emitLoading()
+                    }
                 }
             }
+            loadScope.ensureActive()
             if (channelBatch.isNotEmpty()) catalog.insertChannels(channelBatch)
             if (movieBatch.isNotEmpty()) catalog.insertMovies(movieBatch)
             if (episodeBatch.isNotEmpty()) catalog.insertEpisodes(episodeBatch)
@@ -460,6 +689,7 @@ class SourceImport(
                 )
             }
             if (packageRows.isNotEmpty()) catalog.insertPackages(packageRows)
+            emitLoading()
         }
         return LoadedCounts(
             channels = loadedChannels,
@@ -477,15 +707,35 @@ class SourceImport(
      * user_order, history) are NOT deleted — they survive re-import,
      * keyed by stable ids (profile-lifecycle §7).
      */
-    private suspend fun deleteProfileContent(profileId: String) {
+    private suspend fun deleteProfileContent(
+        profileId: String,
+        onProgress: (ImportProgress) -> Unit,
+        discovery: M3uParser.Discovery,
+    ) {
+        fun emitCleanup() {
+            onProgress(
+                ImportProgress(
+                    stage = ImportStage.LOADING,
+                    totalChannels = discovery.channels,
+                    totalFilms = discovery.films,
+                    totalSeries = discovery.series,
+                    totalEntries = discovery.totalEntries,
+                ),
+            )
+        }
+        emitCleanup()
         val catalog = db.catalogDao()
         // Episodes first (children of series), then series, movies, channels, packages.
         var offset = 0
         while (true) {
+            currentCoroutineContext().ensureActive()
+            emitCleanup()
             val seriesIds = catalog.seriesIdsByProfile(profileId, DELETE_CHUNK_SIZE, offset)
             if (seriesIds.isEmpty()) break
             var epOffset = 0
             while (true) {
+                currentCoroutineContext().ensureActive()
+                emitCleanup()
                 val epIds = catalog.episodeIdsBySeries(seriesIds, DELETE_CHUNK_SIZE, epOffset)
                 if (epIds.isEmpty()) break
                 catalog.deleteEpisodesByIds(epIds)
@@ -517,6 +767,7 @@ class SourceImport(
     ) {
         var offset = 0
         while (true) {
+            currentCoroutineContext().ensureActive()
             val ids = fetch(DELETE_CHUNK_SIZE, offset)
             if (ids.isEmpty()) return
             // Delete in chunks of ≤ 500 from the fetched page.
@@ -537,7 +788,24 @@ class SourceImport(
         profile: ProfileEntity,
         discovery: M3uParser.Discovery,
         loaded: LoadedCounts,
+        onProgress: (ImportProgress) -> Unit,
     ): ImportResult {
+        fun emitFinalizing() {
+            onProgress(
+                ImportProgress(
+                    stage = ImportStage.FINALIZING,
+                    channels = loaded.channels,
+                    films = loaded.films,
+                    series = loaded.series,
+                    totalChannels = discovery.channels,
+                    totalFilms = discovery.films,
+                    totalSeries = discovery.series,
+                    entriesProcessed = discovery.totalEntries,
+                    totalEntries = discovery.totalEntries,
+                ),
+            )
+        }
+        emitFinalizing()
         val catalog = db.catalogDao()
         val profileDao = db.profileDao()
         val realChannels = catalog.countChannelsByProfile(profile.id)
@@ -576,10 +844,12 @@ class SourceImport(
             packages = realPackages,
             lastImportAt = System.currentTimeMillis(),
         )
+        emitFinalizing()
         // Rebuild the isFavorite mirrors from the favorites table (§2.4).
         rebuildFavoriteMirrors(profile.id)
         // ANALYZE after a bulk load so the planner's statistics are
         // honest (local-database §4.8).
+        emitFinalizing()
         runCatching {
             db.openHelper.writableDatabase.execSQL("ANALYZE")
         }

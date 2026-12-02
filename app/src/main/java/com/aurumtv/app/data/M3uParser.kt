@@ -131,13 +131,26 @@ object M3uParser {
      * The returned [Discovery.totalEntries] is the load phase's progress total.
      * Closes the reader.
      */
-    fun discover(reader: BufferedReader, onProgress: (Int) -> Unit = {}): Discovery {
+    fun discover(
+        reader: BufferedReader,
+        onProgress: (Int) -> Unit = {},
+        onDiscovery: (Discovery) -> Unit = {},
+    ): Discovery {
         val stream = streamEntries(reader, onProgress)
         var channels = 0
         var films = 0
         var episodeLines = 0
         val seriesKeys = HashSet<LongPair>()
         val packageKeys = HashSet<String>()
+        fun snapshot(): Discovery = Discovery(
+            channels = channels,
+            films = films,
+            series = seriesKeys.size,
+            packages = packageKeys.size,
+            totalEntries = channels + films + episodeLines,
+            malformed = stream.malformed,
+            mediaPlaylist = stream.mediaPlaylist,
+        )
         reader.use {
             for (entry in stream.sequence) {
                 val group = entry.group?.ifBlank { null } ?: DEFAULT_GROUP
@@ -151,17 +164,11 @@ object M3uParser {
                         seriesKeys += md5Pair(base + "\u0001" + group)
                     }
                 }
+                val total = channels + films + episodeLines
+                if (total % 1000 == 0) onDiscovery(snapshot())
             }
         }
-        return Discovery(
-            channels = channels,
-            films = films,
-            series = seriesKeys.size,
-            packages = packageKeys.size,
-            totalEntries = channels + films + episodeLines,
-            malformed = stream.malformed,
-            mediaPlaylist = stream.mediaPlaylist,
-        )
+        return snapshot().also(onDiscovery)
     }
 
     /**
