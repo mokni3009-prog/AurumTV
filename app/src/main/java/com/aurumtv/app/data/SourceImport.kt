@@ -180,6 +180,10 @@ class SourceImport(
         class EmptyList : ImportError("La liste est vide")
         class HttpError(val code: Int) : ImportError("Erreur du serveur ($code)")
         class NetworkError : ImportError("Connexion impossible — vérifiez votre connexion")
+        /** Generic transport kind only: dns/timeout/connect/tls/redirect/truncated/io. */
+        class TransportError(val kind: String) :
+            ImportError("Connexion impossible — vérifiez votre connexion")
+        class TruncatedBody : ImportError("Téléchargement incomplet — veuillez réessayer")
         class FileError : ImportError("Fichier introuvable ou illisible")
         class DnsError : ImportError("Fournisseur DNS injoignable — essayez l'autre fournisseur")
         class Stalled(message: String) : ImportError(message)
@@ -401,7 +405,14 @@ class SourceImport(
             "entriesProcessed" to progress.entriesProcessed.toString(),
             "totalEntries" to (progress.totalEntries?.toString() ?: "unknown"),
         )
-        if (httpStatus != null) extra["httpStatus"] = httpStatus.toString()
+        val effectiveHttpStatus = httpStatus ?: progress.httpStatus
+        if (effectiveHttpStatus != null) extra["httpStatus"] = effectiveHttpStatus.toString()
+        extra["redirectCount"] = progress.redirectCount.toString()
+        (throwable as? ImportError.TransportError)?.let { extra["transportKind"] = it.kind }
+        if (throwable is ImportError.DnsError) extra["transportKind"] = "dns"
+        if (throwable is ImportError.TruncatedBody) extra["transportKind"] = "truncated-body"
+        if (throwable is ImportError.EmptyList) extra["transportKind"] = "empty-body"
+        if (throwable is ImportError.NotAPlaylist) extra["transportKind"] = "not-a-playlist"
         if (throwable != null) {
             ErrorReporter.reportThrowable(
                 context, ErrorReporter.TYPE_IMPORT_ERROR,
@@ -413,10 +424,11 @@ class SourceImport(
                 "import", "import-failed", extra,
             )
         }
-        if (httpStatus != null || errorClass in setOf(
-                "Stalled", "NetworkError", "DnsError", "HttpError",
-                "ProviderRefusal884", "SocketTimeoutException",
-                "ConnectException", "UnknownHostException", "IOException",
+        if (effectiveHttpStatus != null || errorClass in setOf(
+                "Stalled", "NetworkError", "TransportError", "TruncatedBody",
+                "DnsError", "HttpError", "ProviderRefusal884",
+                "SocketTimeoutException", "ConnectException",
+                "UnknownHostException", "IOException",
             )
         ) {
             ErrorReporter.reportTechnical(
@@ -484,6 +496,19 @@ class SourceImport(
             }
             var discovery: M3uParser.Discovery? = null
             response.use { resp ->
+                var redirectCount = 0
+                var prior = resp.priorResponse
+                while (prior != null) {
+                    redirectCount++
+                    prior = prior.priorResponse
+                }
+                onProgress(
+                    ImportProgress(
+                        stage = ImportStage.DOWNLOADING,
+                        httpStatus = resp.code,
+                        redirectCount = redirectCount,
+                    ),
+                )
                 // 884 / 885: provider refusal — never a success, never
                 // parsed. The status gate runs BEFORE any body byte is
                 // accepted for discovery or written to the temp file.
@@ -538,6 +563,8 @@ class SourceImport(
                             films = snap.films,
                             series = snap.series,
                             entriesProcessed = snap.totalEntries,
+                            httpStatus = resp.code,
+                            redirectCount = redirectCount,
                         ),
                     )
                 }
@@ -594,6 +621,10 @@ class SourceImport(
                 } catch (e: java.io.IOException) {
                     throw classifyTransport(e, watchdogFired)
                 }
+                if (downloaded == 0L) throw ImportError.EmptyList()
+                if (totalBytes != null && downloaded < totalBytes) {
+                    throw ImportError.TruncatedBody()
+                }
                 discovery = counter.finish()
                 // Privacy-safe phase timing: durations/counts/booleans
                 // only — never URL, host, titles or group names.
@@ -633,10 +664,14 @@ class SourceImport(
             return ImportError.Stalled("Importation bloquée — téléchargement. Réessayez.")
         }
         if (!currentCoroutineContext().isActive) return CancellationException()
-        return if (e is java.net.UnknownHostException) {
-            ImportError.DnsError()
-        } else {
-            ImportError.NetworkError()
+        return when (e) {
+            is java.net.UnknownHostException -> ImportError.DnsError()
+            is java.net.SocketTimeoutException -> ImportError.TransportError("timeout")
+            is java.net.ConnectException -> ImportError.TransportError("connect")
+            is javax.net.ssl.SSLException -> ImportError.TransportError("tls")
+            is java.net.ProtocolException -> ImportError.TransportError("redirect-protocol")
+            is java.io.EOFException -> ImportError.TransportError("truncated-body")
+            else -> ImportError.TransportError("io")
         }
     }
 

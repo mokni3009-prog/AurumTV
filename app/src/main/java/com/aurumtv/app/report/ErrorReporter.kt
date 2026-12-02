@@ -1,6 +1,7 @@
 package com.aurumtv.app.report
 
 import android.app.ActivityManager
+import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
@@ -149,6 +150,7 @@ object ErrorReporter {
     // ------------------------------------------------------------------
     fun installCrashHandler(context: Context) {
         appContextRef = context.applicationContext
+        (context.applicationContext as? Application)?.let { DevErrorScreenshot.install(it) }
         if (!handlerInstalled.compareAndSet(false, true)) return
         val appContext = context.applicationContext
         val previous = Thread.getDefaultUncaughtExceptionHandler()
@@ -220,17 +222,29 @@ object ErrorReporter {
             val safeStack = clean(stack, 6000)
             if (stack != null && safeStack == null) return null
             val json = JSONObject()
+            val versionName = BuildConfigVersion.name(context)
+            val versionCode = BuildConfigVersion.code(context)
+            val model = clean(Build.MODEL ?: "unknown", 80) ?: "unknown"
+            val timestamp = System.currentTimeMillis()
             json.put("app", "aurum-tv")
             json.put("package", "com.aurumtv.app")
             json.put("type", safeType)
-            json.put("version", BuildConfigVersion.name(context))
-            json.put("version_code", BuildConfigVersion.code(context))
+            // Current names plus the worker's legacy column names, so
+            // stack/app/version/model/context are actually stored.
+            json.put("version", versionName)
+            json.put("app_version", versionName)
+            json.put("version_code", versionCode)
             json.put("android", Build.VERSION.SDK_INT)
-            json.put("model", clean(Build.MODEL ?: "unknown", 80) ?: "unknown")
+            json.put("sdk_int", Build.VERSION.SDK_INT)
+            json.put("model", model)
+            json.put("device_model", model)
             json.put("phase", currentPhase)
-            json.put("timestamp", System.currentTimeMillis())
-            if (safeMessage != null) json.put("message", safeMessage)
-            if (safeStack != null) json.put("stack", safeStack)
+            json.put("timestamp", timestamp)
+            json.put("message", safeMessage?.takeIf { it.isNotBlank() } ?: safeType)
+            if (safeStack != null) {
+                json.put("stack", safeStack)
+                json.put("stacktrace", safeStack)
+            }
             val extraJson = JSONObject()
             for ((k, v) in extra.entries.take(40)) {
                 if (!k.matches(Regex("[A-Za-z][A-Za-z0-9_]{0,40}"))) continue
@@ -238,7 +252,33 @@ object ErrorReporter {
                 extraJson.put(k, safeValue)
             }
             json.put("extra", extraJson)
-            json.put("memory", memorySnapshot(context))
+            val memory = memorySnapshot(context)
+            json.put("memory", memory)
+            val screenshot = DevErrorScreenshot.capture()
+            val contextJson = JSONObject()
+            contextJson.put("app", "aurum-tv")
+            contextJson.put("package", "com.aurumtv.app")
+            contextJson.put("phase", currentPhase)
+            contextJson.put("timestamp", timestamp)
+            contextJson.put("extra", extraJson)
+            contextJson.put("memory", memory)
+            if (screenshot != null) {
+                val shotJson = JSONObject()
+                shotJson.put("mime", "image/jpeg")
+                shotJson.put("width", screenshot.width)
+                shotJson.put("height", screenshot.height)
+                shotJson.put("bytes", screenshot.jpegBytes)
+                shotJson.put("redactedInputCount", screenshot.redactedInputCount)
+                shotJson.put("capturedAt", screenshot.capturedAtMs)
+                shotJson.put("ageMs", (timestamp - screenshot.capturedAtMs).coerceAtLeast(0L))
+                shotJson.put("fromCache", screenshot.fromCache)
+                shotJson.put("dataBase64", screenshot.base64Jpeg)
+                json.put("screenshot", shotJson)
+                val shotMeta = JSONObject(shotJson.toString())
+                shotMeta.remove("dataBase64")
+                contextJson.put("screenshot", shotMeta)
+            }
+            json.put("context", contextJson)
             json.toString()
         } catch (_: Throwable) {
             null
@@ -278,6 +318,10 @@ object ErrorReporter {
                 val lines = if (file.exists()) file.readLines().toMutableList() else mutableListOf()
                 lines.add(payload)
                 while (lines.size > MAX_QUEUED_REPORTS) lines.removeAt(0) // oldest dropped
+                // Screenshots make lines large: cap total queued bytes too.
+                while (lines.size > 1 && lines.sumOf { it.length } > 4 * 1024 * 1024) {
+                    lines.removeAt(0)
+                }
                 FileOutputStream(file, false).use { out ->
                     for (line in lines) {
                         out.write(line.toByteArray(Charsets.UTF_8))
@@ -317,11 +361,11 @@ object ErrorReporter {
                 LocalLog.write(appContext, "report-off", "$type: $message")
                 return
             }
+            if (isDuplicate(type, message, extra)) return
             val payload = buildPayload(type, message, null, extra, appContext) ?: run {
                 LocalLog.write(appContext, "report-dropped", "scrub refused type=$type")
                 return
             }
-            if (isDuplicate(type, message, extra)) return
             enqueue(appContext, payload)
             flushPendingReports(appContext)
         } catch (_: Throwable) { }
@@ -338,8 +382,8 @@ object ErrorReporter {
         val appContext = context.applicationContext
         try {
             if (!isReportingEnabled(appContext)) return
-            val payload = buildPayload(type, message, stack, extra, appContext) ?: return
             if (isDuplicate(type, message, extra)) return
+            val payload = buildPayload(type, message, stack, extra, appContext) ?: return
             enqueue(appContext, payload)
             flushPendingReports(appContext)
         } catch (_: Throwable) { }

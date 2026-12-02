@@ -20,6 +20,9 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
+        // TEMPORARY development-only automatic error screenshot.
+        // Set false to disable instantly; remove with DevErrorScreenshot.
+        buildConfigField("boolean", "DEV_ERROR_SCREENSHOT", "true")
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
@@ -65,6 +68,7 @@ android {
 
     buildFeatures {
         viewBinding = true
+        buildConfig = true
     }
 }
 

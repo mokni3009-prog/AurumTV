@@ -138,6 +138,54 @@ abstract class ListScreenBase : AurumActivity() {
         )
     }
 
+    /**
+     * Automatic content-display validation (owner order 2026-12-02):
+     * adapter/empty/detail/selection/package mismatches are reported
+     * with generic counts only; the screenshot is attached by
+     * ErrorReporter. Called after a page is bound.
+     */
+    protected fun validateContentDisplay(
+        screen: String,
+        kind: String,
+        packageCount: Int,
+        contentCount: Int,
+        adapterCount: Int,
+        emptyVisible: Boolean,
+        detailVisible: Boolean,
+        selectedPresent: Boolean,
+        page: Int,
+        wrongPackageCount: Int = 0,
+    ) {
+        val anomaly = adapterCount != contentCount ||
+            (contentCount == 0 && !emptyVisible) ||
+            (contentCount > 0 && emptyVisible) ||
+            (contentCount > 0 && !detailVisible) ||
+            (contentCount > 0 && !selectedPresent) ||
+            wrongPackageCount > 0
+        if (!anomaly) return
+        ErrorReporter.reportTechnical(
+            this, ErrorReporter.TYPE_UI_ERROR, screen, "content-display-anomaly",
+            mapOf(
+                "kind" to kind,
+                "packageCount" to packageCount.toString(),
+                "contentCount" to contentCount.toString(),
+                "adapterCount" to adapterCount.toString(),
+                "emptyVisible" to emptyVisible.toString(),
+                "detailVisible" to detailVisible.toString(),
+                "selectedPresent" to selectedPresent.toString(),
+                "page" to page.toString(),
+                "wrongPackageCount" to wrongPackageCount.toString(),
+            ),
+        )
+    }
+
+    protected fun reportPosterError(screen: String, kind: String, errorClass: String) {
+        ErrorReporter.reportTechnical(
+            this, ErrorReporter.TYPE_UI_ERROR, screen, "poster-load-error",
+            mapOf("kind" to kind, "errorClass" to errorClass),
+        )
+    }
+
     protected fun setupSidebar(view: AurumSidebar) {
         sidebar = view
         ErrorReporter.setPhase(

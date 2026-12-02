@@ -224,7 +224,15 @@ class PlayerActivity : AurumActivity() {
             }
 
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
-            override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                if (!isFinishing && url.isNotEmpty()) {
+                    ErrorReporter.reportTechnical(
+                        this@PlayerActivity, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                        "player", "surface-destroyed",
+                        mapOf("live" to isLive.toString(), "kind" to contentKind),
+                    )
+                }
+            }
         })
         lifecycleScope.launch {
             controller.state().collect { state -> onPlayerState(state) }
@@ -627,6 +635,11 @@ class PlayerActivity : AurumActivity() {
     // ------------------------------------------------------------------
 
     private fun openTrackMenu() {
+        ErrorReporter.reportTechnical(
+            this, ErrorReporter.TYPE_PLAYBACK_ERROR,
+            "player", "track-enumeration-unavailable",
+            mapOf("live" to isLive.toString(), "kind" to contentKind),
+        )
         trackMenuRoot.visibility = View.VISIBLE
         showControls()
         trackAdapter.setItems(

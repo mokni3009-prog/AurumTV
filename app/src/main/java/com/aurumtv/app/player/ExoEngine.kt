@@ -11,6 +11,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.min
 import kotlin.random.Random
+import com.aurumtv.app.report.ErrorReporter
 
 /**
  * Media3 ExoPlayer wrapper — the primary engine.
@@ -125,12 +127,43 @@ class ExoEngine(context: Context) : IPlayerEngine {
             }
         }
 
+        override fun onTracksChanged(tracks: Tracks) {
+            val p = player ?: return
+            if (p.playbackState != Player.STATE_READY) return
+            val videoGroups = tracks.groups.count { it.type == C.TRACK_TYPE_VIDEO }
+            val audioGroups = tracks.groups.count { it.type == C.TRACK_TYPE_AUDIO }
+            val selectedVideo = tracks.groups.any {
+                it.type == C.TRACK_TYPE_VIDEO && it.isSelected
+            }
+            val selectedAudio = tracks.groups.any {
+                it.type == C.TRACK_TYPE_AUDIO && it.isSelected
+            }
+            if ((videoGroups > 0 && !selectedVideo) || (audioGroups > 0 && !selectedAudio)) {
+                ErrorReporter.reportTechnical(
+                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                    "player", "track-selection-missing",
+                    mapOf(
+                        "engine" to "EXO",
+                        "videoGroups" to videoGroups.toString(),
+                        "audioGroups" to audioGroups.toString(),
+                        "selectedVideo" to selectedVideo.toString(),
+                        "selectedAudio" to selectedAudio.toString(),
+                        "live" to (currentItem?.isLive == true).toString(),
+                    ),
+                )
+            }
+        }
+
         override fun onPlayerError(error: PlaybackException) {
-            // Behind-live-window: one silent snap to the live edge.
             if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW &&
                 !liveWindowRecoveredOnce
             ) {
                 liveWindowRecoveredOnce = true
+                ErrorReporter.reportTechnical(
+                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                    "player", "behind-live-window-recovery",
+                    mapOf("engine" to "EXO", "live" to "true"),
+                )
                 player?.seekToDefaultPosition()
                 return
             }
@@ -259,7 +292,12 @@ class ExoEngine(context: Context) : IPlayerEngine {
                 .setUserAgent(VLC_USER_AGENT)
                 .setConnectionTimeoutMs(HTTP_TIMEOUT_MS)
                 .setReadTimeoutMs(HTTP_TIMEOUT_MS)
-        } catch (_: Exception) {
+        } catch (throwable: Exception) {
+            ErrorReporter.reportThrowable(
+                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                "player", "http-engine-fallback", throwable,
+                mapOf("engine" to "EXO"),
+            )
             null
         }
     }

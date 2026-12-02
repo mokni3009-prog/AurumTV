@@ -19,6 +19,7 @@ import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.interfaces.IVLCVout
+import com.aurumtv.app.report.ErrorReporter
 
 /**
  * libVLC wrapper — the second engine.
@@ -93,6 +94,14 @@ class VlcEngine(context: Context) : IPlayerEngine {
             // The surface died (rotation, background, HDMI switch). The
             // Controller re-attaches a fresh surface via attachSurface().
             if (_state.value is EngineState.Playing) {
+                ErrorReporter.reportTechnical(
+                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                    "player", "vlc-surface-destroyed",
+                    mapOf(
+                        "engine" to "VLC",
+                        "live" to (currentItem?.isLive == true).toString(),
+                    ),
+                )
                 _state.value = EngineState.Buffering
             }
         }
@@ -191,6 +200,16 @@ class VlcEngine(context: Context) : IPlayerEngine {
         val surface = pendingSurface
         val vout = mp.vlcVout
         if (surface == null) {
+            if (currentItem != null && !released) {
+                ErrorReporter.reportTechnical(
+                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
+                    "player", "vlc-surface-missing",
+                    mapOf(
+                        "engine" to "VLC",
+                        "live" to (currentItem?.isLive == true).toString(),
+                    ),
+                )
+            }
             runCatching { vout.detachViews() }
             runCatching { vout.removeCallback(voutCallback) }
             return

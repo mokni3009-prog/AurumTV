@@ -329,6 +329,22 @@ class LiveTvActivity : ListScreenBase() {
                     selectedChannel = null
                     showPreviewEmpty()
                 }
+                validateContentDisplay(
+                    screen = "live-tv", kind = "CHANNEL",
+                    packageCount = packages.size,
+                    contentCount = channels.size,
+                    adapterCount = chanAdapter.itemCount,
+                    emptyVisible = liveEmpty.visibility == View.VISIBLE,
+                    detailVisible = channels.isEmpty() ||
+                        previewPanel.visibility == View.VISIBLE,
+                    selectedPresent = channels.isEmpty() || selectedChannel != null,
+                    page = page,
+                    wrongPackageCount = if (pkgId == ContentStore.ALL_PACKAGES_ID) {
+                        channels.count { ch -> packages.none { it.id == ch.packageId } }
+                    } else {
+                        channels.count { it.packageId != pkgId }
+                    },
+                )
             } catch (throwable: Throwable) {
                 if (throwable is kotlinx.coroutines.CancellationException) throw throwable
                 if (seq != contentLoadSeq) return@launch
@@ -365,7 +381,10 @@ class LiveTvActivity : ListScreenBase() {
 
     private fun onChannelFocused(item: ListRowAdapter.RowItem) {
         FocusMemory.save("live_chans", item.stableId)
-        val channel = channels.firstOrNull { it.id == item.stableId } ?: return
+        val channel = channels.firstOrNull { it.id == item.stableId } ?: run {
+            reportUiAnomaly("channel-focus-missing-row")
+            return
+        }
         selectedChannel = channel
         showPreview(channel)
     }
@@ -381,7 +400,10 @@ class LiveTvActivity : ListScreenBase() {
     }
 
     private fun openSelectedChannel(item: ListRowAdapter.RowItem) {
-        val channel = channels.firstOrNull { it.id == item.stableId } ?: return
+        val channel = channels.firstOrNull { it.id == item.stableId } ?: run {
+            reportUiAnomaly("channel-open-missing-row")
+            return
+        }
         openChannel(channel)
     }
 

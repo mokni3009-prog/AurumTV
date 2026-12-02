@@ -275,6 +275,22 @@ class MoviesActivity : ListScreenBase() {
                     selectedItem = null
                     detailPanel.visibility = View.GONE
                 }
+                validateContentDisplay(
+                    screen = "movies", kind = "FILM",
+                    packageCount = packages.size,
+                    contentCount = items.size,
+                    adapterCount = itemAdapter.itemCount,
+                    emptyVisible = moviesEmpty.visibility == View.VISIBLE,
+                    detailVisible = items.isEmpty() ||
+                        detailPanel.visibility == View.VISIBLE,
+                    selectedPresent = items.isEmpty() || selectedItem != null,
+                    page = page,
+                    wrongPackageCount = if (pkgId == ContentStore.ALL_PACKAGES_ID) {
+                        items.count { movie -> packages.none { it.id == movie.packageId } }
+                    } else {
+                        items.count { it.packageId != pkgId }
+                    },
+                )
             } catch (throwable: Throwable) {
                 if (throwable is kotlinx.coroutines.CancellationException) throw throwable
                 if (seq != contentLoadSeq) return@launch
@@ -309,7 +325,10 @@ class MoviesActivity : ListScreenBase() {
 
     private fun onItemFocused(item: ListRowAdapter.RowItem) {
         FocusMemory.save("movies_items", item.stableId)
-        val movie = items.firstOrNull { it.id == item.stableId } ?: return
+        val movie = items.firstOrNull { it.id == item.stableId } ?: run {
+            reportUiAnomaly("movie-focus-missing-row")
+            return
+        }
         selectedItem = movie
         showDetail(movie)
     }
@@ -319,6 +338,9 @@ class MoviesActivity : ListScreenBase() {
         detailArt.load(movie.posterUrl ?: movie.logoUrl) {
             placeholder(R.drawable.bg_art)
             error(R.drawable.bg_art)
+            listener(onError = { _, result ->
+                reportPosterError("movies", "FILM", result.throwable.javaClass.simpleName)
+            })
         }
         detailTitle.text = movie.displayNameOverride ?: movie.name
         val meta = listOfNotNull(

@@ -302,6 +302,22 @@ class SeriesActivity : ListScreenBase() {
                     selectedItem = null
                     detailPanel.visibility = View.GONE
                 }
+                validateContentDisplay(
+                    screen = "series", kind = "SERIES",
+                    packageCount = packages.size,
+                    contentCount = items.size,
+                    adapterCount = itemAdapter.itemCount,
+                    emptyVisible = seriesEmpty.visibility == View.VISIBLE,
+                    detailVisible = items.isEmpty() ||
+                        detailPanel.visibility == View.VISIBLE,
+                    selectedPresent = items.isEmpty() || selectedItem != null,
+                    page = page,
+                    wrongPackageCount = if (pkgId == ContentStore.ALL_PACKAGES_ID) {
+                        items.count { series -> packages.none { it.id == series.packageId } }
+                    } else {
+                        items.count { it.packageId != pkgId }
+                    },
+                )
             } catch (throwable: Throwable) {
                 if (throwable is kotlinx.coroutines.CancellationException) throw throwable
                 if (seq != contentLoadSeq) return@launch
@@ -336,7 +352,10 @@ class SeriesActivity : ListScreenBase() {
 
     private fun onItemFocused(item: ListRowAdapter.RowItem) {
         FocusMemory.save("series_items", item.stableId)
-        val series = items.firstOrNull { it.id == item.stableId } ?: return
+        val series = items.firstOrNull { it.id == item.stableId } ?: run {
+            reportUiAnomaly("series-focus-missing-row")
+            return
+        }
         selectedItem = series
         showDetail(series)
     }
@@ -356,6 +375,9 @@ class SeriesActivity : ListScreenBase() {
         detailArt.load(series.posterUrl) {
             placeholder(R.drawable.bg_art)
             error(R.drawable.bg_art)
+            listener(onError = { _, result ->
+                reportPosterError("series", "SERIES", result.throwable.javaClass.simpleName)
+            })
         }
         detailTitle.text = series.displayNameOverride ?: series.title
         val meta = listOfNotNull(series.year?.toString(), series.rating).joinToString(" · ")

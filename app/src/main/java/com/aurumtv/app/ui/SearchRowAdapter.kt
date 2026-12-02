@@ -9,6 +9,7 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.aurumtv.app.R
+import com.aurumtv.app.report.ErrorReporter
 
 /**
  * Search result / continue-watching row (prototype .sr-row): thumb +
@@ -100,6 +101,16 @@ class SearchRowAdapter(
                 thumb.load(item.thumbUrl) {
                     placeholder(R.drawable.bg_art)
                     error(R.drawable.bg_art)
+                    listener(onError = { _, result ->
+                        ErrorReporter.reportTechnical(
+                            itemView.context, ErrorReporter.TYPE_UI_ERROR,
+                            "search", "poster-load-error",
+                            mapOf(
+                                "kind" to item.kind,
+                                "errorClass" to result.throwable.javaClass.simpleName,
+                            ),
+                        )
+                    })
                 }
             }
             name.text = item.name
