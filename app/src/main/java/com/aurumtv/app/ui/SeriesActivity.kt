@@ -124,9 +124,11 @@ class SeriesActivity : ListScreenBase() {
     }
 
     private fun loadPackages() {
-        load {
-            UiData.content(this).mergedPackages(M3uParser.ContentKind.SERIES)
-        } onResult@{ pkgs ->
+        load(
+            block = {
+                UiData.content(this).mergedPackages(M3uParser.ContentKind.SERIES)
+            },
+            onResult = { pkgs ->
             packages = pkgs
             pkgAdapter.setItems(
                 listOf(ListRowAdapter.RowItem(ContentStore.ALL_PACKAGES_ID, getString(R.string.all_series))) +
@@ -140,7 +142,8 @@ class SeriesActivity : ListScreenBase() {
                     if (pos >= 0) rvPackages.layoutManager?.findViewByPosition(pos) else null
                 }
             }
-        }
+        },
+        )
     }
 
     private fun onPackageFocused(item: ListRowAdapter.RowItem) {

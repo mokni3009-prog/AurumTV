@@ -1015,7 +1015,7 @@ object SelfTest {
                 if (testStore.verify("123") is KidsLock.VerifyResult.Ok) failures += "leading zero lost"
                 // Disable keeps the code; re-enable uses the same code.
                 testStore.isEnabled = false
-                if (!testStore.hasCode()) failures += "code lost on disable"
+                if (!testStore.hasCode) failures += "code lost on disable"
                 testStore.isEnabled = true
                 if (testStore.verify("0123") !is KidsLock.VerifyResult.Ok) failures += "same code fails after re-enable"
                 // Lockout: 3 wrong codes -> 30 s.
@@ -1153,7 +1153,7 @@ object SelfTest {
                     var steps = 0
                     var ended = false
                     while (steps < 12) {
-                        val verdict = Contracts.coordinatorReportError(c, url, mode, current, kind)
+                        val verdict = Contracts.coordinatorReportError(c, url, mode, current ?: break, kind)
                             ?: break
                         steps++
                         when (verdict.kind) {

@@ -87,18 +87,6 @@ class VlcEngine(context: Context) : IPlayerEngine {
     private var attachGeneration: Int = 0
 
     private val voutCallback = object : IVLCVout.Callback {
-        override fun onNewVideoLayout(
-            vout: IVLCVout,
-            width: Int,
-            height: Int,
-            visibleWidth: Int,
-            visibleHeight: Int,
-            sarNum: Int,
-            sarDen: Int,
-        ) {
-            // Aspect-ratio handling belongs to the shared layer, not the engine.
-        }
-
         override fun onSurfacesCreated(vout: IVLCVout) = Unit
 
         override fun onSurfacesDestroyed(vout: IVLCVout) {
@@ -107,13 +95,6 @@ class VlcEngine(context: Context) : IPlayerEngine {
             if (_state.value is EngineState.Playing) {
                 _state.value = EngineState.Buffering
             }
-        }
-
-        override fun onHardwareAccelerationError(vout: IVLCVout) {
-            // HW decode failed for this item; the next Media gets software
-            // decode (the current one cannot be fixed). Report as a decoder
-            // failure so the ladder can move on.
-            _state.value = EngineState.Error(PlaybackError.Decoder("vlc-hwaccel"))
         }
     }
 
@@ -211,9 +192,12 @@ class VlcEngine(context: Context) : IPlayerEngine {
         val vout = mp.vlcVout
         if (surface == null) {
             runCatching { vout.detachViews() }
+            runCatching { vout.removeCallback(voutCallback) }
             return
         }
-        vout.setVideoSurface(surface, voutCallback)
+        vout.removeCallback(voutCallback) // re-attach must not double-register
+        vout.setVideoSurface(surface, null)
+        vout.addCallback(voutCallback)
         vout.attachViews()
     }
 
@@ -224,6 +208,7 @@ class VlcEngine(context: Context) : IPlayerEngine {
         runOnMain {
             runCatching { mp.stop() }
             runCatching { mp.vlcVout.detachViews() }
+            runCatching { mp.vlcVout.removeCallback(voutCallback) }
             // release() may block on native teardown: off Main, on the
             // teardown scope (never cancelled mid-release).
             teardownScope.launch {

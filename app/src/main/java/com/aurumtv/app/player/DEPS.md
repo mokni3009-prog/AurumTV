@@ -70,3 +70,14 @@ for mpv.
 - `VlcEngine.setVolumeGain` assumes libVLC accepts 0–200; if the linked
   build clamps at 100, the >100% boost is fake on the VLC path and must
   be reported, not hidden (android-volume-boost §13 verify-at-use).
+- `IVLCVout.Callback` in libVLC 3.7.8 has ONLY `onSurfacesCreated` /
+  `onSurfacesDestroyed` (verified by javap on the 3.7.8 AAR, 2026-12-02):
+  the `onNewVideoLayout` override (belongs to the separate
+  `IVLCVout.OnNewVideoLayoutListener`, passed to `attachViews(listener)`)
+  and the `onHardwareAccelerationError` override (no such callback in
+  3.7.8 — HW failures surface as generic errors, the ladder handles them)
+  were DELETED from `VlcEngine.kt`. The surface is wired with
+  `setVideoSurface(surface, null)` + `addCallback(voutCallback)`
+  (`setVideoSurface` takes a `SurfaceHolder`, not a callback), and both
+  detach paths (`attachVout` with no surface, `stopPlayer`) call
+  `removeCallback(voutCallback)`.

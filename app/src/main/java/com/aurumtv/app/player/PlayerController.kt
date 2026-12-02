@@ -213,6 +213,7 @@ class PlayerController(
             is EngineState.Error -> AttemptOutcome.Failed(outcome.error)
             is EngineState.Ended -> AttemptOutcome.Ended
             null -> AttemptOutcome.Failed(PlaybackError.EngineCrash("prepare-timeout"))
+            else -> AttemptOutcome.Failed(PlaybackError.EngineCrash("unexpected-state"))
         }
     }
 

@@ -1,5 +1,6 @@
 package com.aurumtv.app.settings
 
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -91,7 +92,7 @@ class EqualizerFragment : Fragment() {
                     if (active) R.drawable.bg_seg_on else R.drawable.bg_seg
                 )
                 button.setTextColor(
-                    if (active) requireContext().getColor(R.color.aurum_gold2)
+                    if (active) ColorStateList.valueOf(requireContext().getColor(R.color.aurum_gold2))
                     else requireContext().getColorStateList(R.color.seg_button_text)
                 )
                 button.setOnFocusChangeListener { _, hasFocus ->

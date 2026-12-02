@@ -73,7 +73,7 @@ object KidsLock {
     /** True when the lock can gate anything: code set + enabled + Kids Lock (#24) on. */
     fun isLockActive(context: Context, settings: SettingsStore): Boolean {
         val code = store(context)
-        return settings.kidsLockEnabled && code.isEnabled && code.hasCode()
+        return settings.kidsLockEnabled && code.isEnabled && code.hasCode
     }
 
     /** The §29 enable/disable toggle state (independent of #24). */

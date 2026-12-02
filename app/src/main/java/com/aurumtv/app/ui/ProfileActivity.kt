@@ -67,9 +67,11 @@ class ProfileActivity : ListScreenBase() {
     }
 
     private fun loadCards() {
-        load {
-            UiData.content(this).loadProfileCards()
-        } onResult@{ cards ->
+        load(
+            block = {
+                UiData.content(this).loadProfileCards()
+            },
+            onResult = { cards ->
             adapter.setItems(cards)
             profEmpty.visibility = if (cards.isEmpty()) View.VISIBLE else View.GONE
             profLimit.visibility = if (cards.size >= UiConstants.MAX_PROFILES) View.VISIBLE else View.GONE
@@ -81,7 +83,8 @@ class ProfileActivity : ListScreenBase() {
             } else {
                 focusSoon(btnAddProfile)
             }
-        }
+        },
+        )
     }
 
     private fun addProfile() {

@@ -120,14 +120,16 @@ class LiveTvActivity : ListScreenBase() {
     // ------------------------------------------------------------------
 
     private fun loadPackages() {
-        load {
-            val store = UiData.content(this)
-            val pkgs = store.mergedPackages(M3uParser.ContentKind.CHANNEL)
-            val enabled = UiData.profiles(this).activeProfileIds()
-            val hidden = enabled.flatMap { pid -> store.hiddenItems(pid, "PACKAGE") }
-                .map { it.contentKey }.toSet()
-            Triple(pkgs, pkgs.associate { it.id to it.locked }, hidden)
-        } onResult@{ (pkgs, locked, hidden) ->
+        load(
+            block = {
+                val store = UiData.content(this)
+                val pkgs = store.mergedPackages(M3uParser.ContentKind.CHANNEL)
+                val enabled = UiData.profiles(this).activeProfileIds()
+                val hidden = enabled.flatMap { pid -> store.hiddenItems(pid, "PACKAGE") }
+                    .map { it.contentKey }.toSet()
+                Triple(pkgs, pkgs.associate { it.id to it.locked }, hidden)
+            },
+            onResult = { (pkgs, locked, hidden) ->
             packages = pkgs
             packageLocked = locked
             hiddenPackageIds = hidden
@@ -138,7 +140,8 @@ class LiveTvActivity : ListScreenBase() {
                     if (pos >= 0) rvPackages.layoutManager?.findViewByPosition(pos) else null
                 }
             }
-        }
+        },
+        )
     }
 
     private fun showPackageRows() {

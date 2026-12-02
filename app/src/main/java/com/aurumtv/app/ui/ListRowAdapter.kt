@@ -19,7 +19,7 @@ class ListRowAdapter(
     private val onClick: ((RowItem, Int) -> Unit)? = null,
     private val onDoubleClick: ((RowItem, Int) -> Unit)? = null,
     private val onLongPress: ((RowItem, Int) -> Unit)? = null,
-    private val onRegisterLongPress: ((View, () -> Unit) -> Unit)? = null,
+    private val onRegisterLongPress: ((View, () -> Boolean) -> Unit)? = null,
 ) : RecyclerView.Adapter<ListRowAdapter.Holder>() {
 
     data class RowItem(

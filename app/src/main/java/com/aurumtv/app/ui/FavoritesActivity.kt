@@ -2,9 +2,11 @@ package com.aurumtv.app.ui
 
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.aurumtv.app.R
@@ -140,7 +142,7 @@ class FavoritesActivity : ListScreenBase() {
                 data.first.third.isNotEmpty() -> rvFavSeries
                 else -> findViewById<Button>(R.id.favBrowseChannels)
             }
-            focusSoon(first.getChildAt(0) ?: first)
+            focusSoon((first as? ViewGroup)?.getChildAt(0) ?: first)
         }
     }
 

@@ -67,19 +67,22 @@ abstract class ListScreenBase : AurumActivity() {
         view.setCollapsed(sidebarCollapsed)
         view.onNavigate = { screen -> navigateTo(screen) }
         view.onItemFocused = { if (!view.isCollapsed()) view.setCollapsed(false) }
-        load {
-            val expiry = UiData.profiles(this).nearestExpiryMs()
-            val count = UiData.content(this).loadProfileCards().size
-            expiry to count
-        } onResult@{ (expiry, count) ->
-            view.setExpiry(
-                expiry?.let {
-                    getString(R.string.expiry_label) + " " +
-                        DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it))
-                },
-            )
-            view.setCount(AurumSidebar.Screen.PROFILE, count.takeIf { it > 0 })
-        }
+        load(
+            block = {
+                val expiry = UiData.profiles(this).nearestExpiryMs()
+                val count = UiData.content(this).loadProfileCards().size
+                expiry to count
+            },
+            onResult = { (expiry, count) ->
+                view.setExpiry(
+                    expiry?.let {
+                        getString(R.string.expiry_label) + " " +
+                            DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it))
+                    },
+                )
+                view.setCount(AurumSidebar.Screen.PROFILE, count.takeIf { it > 0 })
+            },
+        )
     }
 
     /** Instant navigation between content screens — no transition animation (§43). */
@@ -139,11 +142,6 @@ abstract class ListScreenBase : AurumActivity() {
                 if (lm.findLastVisibleItemPosition() >= total - 20) onNearEnd()
             }
         })
-    }
-
-    /** Request focus on a view as soon as it is laid out (initial focus per screen). */
-    protected fun focusSoon(view: View) {
-        view.post { view.requestFocus() }
     }
 
     /** Restore saved focus for this screen (decision 18) or fall back to [fallback]. */

@@ -121,6 +121,24 @@ class AudioFxManager private constructor(private val appContext: Context) {
         else applyToAttachedSession()
     }
 
+    /**
+     * (Re-)applies the stored gains to the attached session, if any.
+     * Called when the EQ is switched on after being off: the session
+     * may already be attached (no new attach() follows), so the stored
+     * curve must be pushed to the existing Equalizer. If no Equalizer
+     * exists yet but a session id is attached, attach to it.
+     */
+    private fun applyToAttachedSession() {
+        if (!isEnabled) return
+        val eq = equalizer
+        if (eq != null) {
+            try { eq.enabled = true } catch (_: Throwable) { }
+            applyAllToDevice()
+        } else if (attachedSessionId > 0) {
+            attach(attachedSessionId)
+        }
+    }
+
     var preset: String
         get() = try { prefs.getString(KEY_PRESET, "flat") ?: "flat" } catch (_: Throwable) { "flat" }
         private set(value) {

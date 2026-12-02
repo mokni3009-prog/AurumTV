@@ -30,6 +30,11 @@ abstract class AurumActivity : AppCompatActivity() {
     /** True on root content screens: BACK runs the double-BACK exit. */
     protected open val exitOnBack: Boolean = false
 
+    /** Request focus on a view as soon as it is laid out (initial focus per screen). */
+    protected fun focusSoon(view: View) {
+        view.post { view.requestFocus() }
+    }
+
     private val longPressHandlers = HashMap<Int, () -> Boolean>()
     private var centerDownAt = 0L
     private var centerLongFired = false

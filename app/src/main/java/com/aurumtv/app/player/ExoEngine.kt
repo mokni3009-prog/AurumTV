@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.view.Surface
+import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -16,14 +17,16 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.HttpEngineDataSource
-import androidx.media3.exoplayer.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.LoadErrorHandlingPolicy.LoadErrorInfo
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import android.net.http.HttpEngine
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -222,7 +225,11 @@ class ExoEngine(context: Context) : IPlayerEngine {
                 // through the gain stage (skill §3 H2).
                 exo.trackSelectionParameters = exo.trackSelectionParameters
                     .buildUpon()
-                    .setAudioOffloadMode(C.AUDIO_OFFLOAD_MODE_DISABLED)
+                    .setAudioOffloadPreferences(
+                        AudioOffloadPreferences.Builder()
+                            .setAudioOffloadMode(AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED)
+                            .build(),
+                    )
                     .build()
             }
     }
@@ -248,10 +255,9 @@ class ExoEngine(context: Context) : IPlayerEngine {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
         return try {
             val engine = HttpEngine.Builder(appContext).build()
-            HttpEngineDataSource.Factory(engine)
+            HttpEngineDataSource.Factory(engine, httpEngineExecutor)
                 .setUserAgent(VLC_USER_AGENT)
-                .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(HTTP_TIMEOUT_MS)
+                .setConnectionTimeoutMs(HTTP_TIMEOUT_MS)
                 .setReadTimeoutMs(HTTP_TIMEOUT_MS)
         } catch (_: Exception) {
             null
@@ -284,7 +290,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
             PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW ->
                 PlaybackError.BehindLiveWindow()
             PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-            PlaybackException.ERROR_CODE_DECODER_QUERIED,
+            PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
             PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED,
             PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
             PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED ->
@@ -309,6 +315,8 @@ class ExoEngine(context: Context) : IPlayerEngine {
     companion object {
         private const val HTTP_TIMEOUT_MS = 8_000
         internal const val HTTP_PROVIDER_REFUSAL_884 = 884
+        /** Single background thread for HttpEngine callbacks (Factory needs an Executor). */
+        private val httpEngineExecutor: Executor = Executors.newSingleThreadExecutor()
     }
 }
 
@@ -332,7 +340,7 @@ internal fun httpCodeOf(throwable: Throwable?): Int? {
  * of looping. L1 is invisible by design: the user sees a brief spinner.
  */
 private class AurumLoadErrorHandlingPolicy : DefaultLoadErrorHandlingPolicy() {
-    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorInfo): Long {
+    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
         val httpCode = httpCodeOf(loadErrorInfo.exception)
         if (httpCode == ExoEngine.HTTP_PROVIDER_REFUSAL_884) return C.TIME_UNSET
         if (httpCode == 429) return C.TIME_UNSET // L1 must not hammer a rate limit
