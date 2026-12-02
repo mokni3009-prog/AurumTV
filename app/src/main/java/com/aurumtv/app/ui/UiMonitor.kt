@@ -1,6 +1,7 @@
 package com.aurumtv.app.ui
 
 import android.app.Activity
+import android.content.Intent
 import android.content.res.Configuration
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -260,7 +261,8 @@ object UiMonitor {
             }
         } else {
             pendingBackFrom = null
-            if (!UiMovementMonitor.isTransitionAllowed(lastScreen, to)) {
+            val launcherEntry = activity.intent?.action == Intent.ACTION_MAIN
+            if (!UiMovementMonitor.isTransitionAllowed(lastScreen, to, launcherEntry)) {
                 report(
                     activity,
                     UiMovementMonitor.navigation(

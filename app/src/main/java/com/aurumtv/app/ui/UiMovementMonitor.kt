@@ -107,9 +107,21 @@ object UiMovementMonitor {
         "SeriesActivity", "FavoritesActivity",
     )
 
-    /** Prototype v49 + navigation plan allowed screen transitions. */
-    fun isTransitionAllowed(from: String?, to: String): Boolean {
+    /**
+     * Prototype v49 + navigation plan allowed screen transitions.
+     * [launcherEntry] is true when the resumed screen was entered
+     * through the launcher intent (ACTION_MAIN): relaunching the app
+     * while its process is still alive legitimately lands on Splash
+     * again, whatever screen was last shown. An internal navigation
+     * back to Splash (no launcher intent) stays an anomaly.
+     */
+    fun isTransitionAllowed(
+        from: String?,
+        to: String,
+        launcherEntry: Boolean = false,
+    ): Boolean {
         if (from == null || from == to) return true
+        if (launcherEntry && to == "SplashActivity") return true
         return when (to) {
             in sidebarScreens ->
                 from in sidebarScreens || from == "SplashActivity" ||

@@ -39,6 +39,18 @@ class UiMovementMonitorTest {
         assertTrue(UiMovementMonitor.isTransitionAllowed("LiveTvActivity", "MoviesActivity"))
         assertTrue(UiMovementMonitor.isTransitionAllowed("MoviesActivity", "DetailActivity"))
         assertTrue(!UiMovementMonitor.isTransitionAllowed("LiveTvActivity", "SplashActivity"))
+        // Relaunching the app (launcher intent, process still alive)
+        // legitimately lands on Splash again; internal return does not.
+        assertTrue(
+            UiMovementMonitor.isTransitionAllowed(
+                "AddListActivity", "SplashActivity", launcherEntry = true,
+            ),
+        )
+        assertTrue(
+            !UiMovementMonitor.isTransitionAllowed(
+                "AddListActivity", "SplashActivity", launcherEntry = false,
+            ),
+        )
         assertTrue(UiMovementMonitor.isBackReturnAllowed("DetailActivity", "MoviesActivity"))
         assertTrue(UiMovementMonitor.isBackReturnAllowed("PlayerActivity", "LiveTvActivity"))
         assertTrue(!UiMovementMonitor.isBackReturnAllowed("EqualizerActivity", "LiveTvActivity"))
