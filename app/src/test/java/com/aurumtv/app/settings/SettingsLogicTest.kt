@@ -47,6 +47,18 @@ class SettingsLogicTest {
         assertEquals(8, SettingsStore.ALL_SETTINGS.map { it.section }.toSet().size)
     }
 
+    @Test
+    fun `approved stability settings forced on rejected forced off`() {
+        assertEquals("auto", SettingsStore.FORCED_VALUES["engine"])
+        assertEquals("true", SettingsStore.FORCED_VALUES["auto_reconnect"])
+        assertEquals("true", SettingsStore.FORCED_VALUES["preload_neighbors"])
+        assertEquals("true", SettingsStore.FORCED_VALUES["error_reports"])
+        assertEquals("true", SettingsStore.FORCED_VALUES["stats_for_nerds"])
+        assertEquals("false", SettingsStore.FORCED_VALUES["low_latency_mode"])
+        assertEquals("false", SettingsStore.FORCED_VALUES["lower_quality_after_cuts"])
+        assertTrue(SettingsStore.isForced("timeshift"))
+    }
+
     // --- Version comparison (github-self-update §2) ---
     @Test
     fun `isNewer table`() {

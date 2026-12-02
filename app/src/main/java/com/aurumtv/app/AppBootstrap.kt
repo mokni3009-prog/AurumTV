@@ -9,6 +9,7 @@ import com.aurumtv.app.selftest.SelfTestRunner
 import com.aurumtv.app.settings.KidsLock
 import com.aurumtv.app.settings.SettingsStore
 import com.aurumtv.app.settings.SleepTimer
+import com.aurumtv.app.player.DecoderPrewarm
 import com.aurumtv.app.update.UpdateChecker
 
 /**
@@ -72,6 +73,7 @@ object AppBootstrap {
         step(context, "flush-reports") { ErrorReporter.flushPendingReports(context) }
         step(context, "background-flush") { CrashCatcher.registerBackgroundFlush(app) }
         step(context, "self-test") { SelfTestRunner.runAsync(context) }
+        step(context, "decoder-prewarm") { DecoderPrewarm.start() }
         step(context, "sleep-timer") { SleepTimer.rearmAfterRestart(context) }
         step(context, "update-check") {
             if (SettingsStore(context).checkUpdatesAtStartup) {

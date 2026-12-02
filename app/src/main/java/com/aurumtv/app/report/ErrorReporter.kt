@@ -125,20 +125,21 @@ object ErrorReporter {
     private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** Reporting ON by default; opt-out is Settings #26 («Rapports d'erreurs»). */
+    /**
+     * Stability monitoring is forced on (owner rule 2026-12-02):
+     * approved stability features and their failure reports cannot
+     * be disabled by the user. The Settings card remains visible
+     * for prototype fidelity, locked on.
+     */
     fun setReportingEnabled(context: Context, enabled: Boolean) {
-        reportingEnabled = enabled
+        reportingEnabled = true
         try {
-            prefs(context.applicationContext).edit().putBoolean("reporting_enabled", enabled).apply()
+            prefs(context.applicationContext).edit()
+                .putBoolean("reporting_enabled", true).apply()
         } catch (_: Throwable) { }
     }
 
-    fun isReportingEnabled(context: Context): Boolean {
-        if (!reportingEnabled) return false
-        return try {
-            prefs(context.applicationContext).getBoolean("reporting_enabled", true)
-        } catch (_: Throwable) { true }
-    }
+    fun isReportingEnabled(context: Context): Boolean = true
 
     /** Sets the phase at death. Rejects anything outside the 16 allow-listed values. */
     fun setPhase(phase: String) {
@@ -146,6 +147,9 @@ object ErrorReporter {
     }
 
     fun phase(): String = currentPhase
+
+    /** Application context registered at bootstrap, if available. */
+    fun appContext(): Context? = appContextRef
 
     // ------------------------------------------------------------------
     // Path 1 — uncaught Java exceptions. Install FIRST, once.
@@ -748,6 +752,8 @@ object ErrorReporter {
         action: String,
         expected: String,
         actual: String,
+        controlId: String = "none",
+        eventTimeMs: Long = System.currentTimeMillis(),
     ): UiMovementReportSpec {
         val type = when (area) {
             "sidebar" -> TYPE_UI_RAIL
@@ -758,6 +764,7 @@ object ErrorReporter {
         val featureId = when (area) {
             "sidebar" -> "sidebar"
             "navigation" -> "navigation"
+            "focus" -> "focus"
             "list" -> "highlight"
             "screen" -> "orientation-fullscreen"
             else -> "touch"
@@ -773,6 +780,8 @@ object ErrorReporter {
                 "expected" to expected,
                 "actual" to actual,
                 "featureId" to featureId,
+                "controlId" to controlId,
+                "eventTimeMs" to eventTimeMs.toString(),
             ),
         )
     }
@@ -790,9 +799,14 @@ object ErrorReporter {
         action: String,
         expected: String,
         actual: String,
+        controlId: String = "none",
+        eventTimeMs: Long = System.currentTimeMillis(),
     ) {
         if (expected == actual) return
-        val spec = uiMovementReportSpec(screen, area, operation, action, expected, actual)
+        val spec = uiMovementReportSpec(
+            screen, area, operation, action, expected, actual,
+            controlId, eventTimeMs,
+        )
         report(context, spec.type, spec.message, spec.extra)
     }
 

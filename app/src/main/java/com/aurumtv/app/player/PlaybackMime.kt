@@ -31,7 +31,7 @@ internal fun playbackMimeKind(url: String, isLive: Boolean): PlaybackMimeKind {
     val progressiveExtensions = setOf(
         "ts", "m2ts", "mts", "raw", "mp4", "m4v", "mkv", "avi", "mov",
         "webm", "flv", "vob", "ogv", "3gp", "wmv", "asf", "mpg", "mpeg",
-        "divx", "rm", "mp3", "aac", "ogg", "opus", "wav", "flac", "m4a",
+        "divx", "rm", "vvc", "h266", "cmfv", "cmfa", "mp3", "aac", "ogg", "opus", "wav", "flac", "m4a",
     )
     val extension = lastSegment.substringAfterLast('.', "")
     val isHttp = lower.startsWith("http://") || lower.startsWith("https://")

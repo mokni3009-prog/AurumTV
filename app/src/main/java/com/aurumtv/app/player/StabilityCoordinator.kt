@@ -14,8 +14,8 @@ import kotlin.math.min
  *
  * Rules enforced (do not weaken without a coach decision):
  * - Chain (Auto): ExoPlayer → VLC, one attempt per engine per item —
- *   except rtsp:// and mms:// sources, which start on VLC first
- *   (doc technique 32) with ExoPlayer as the fallback.
+ *   except RTSP/MMS/RTMP/SRT/WebRTC/MoQ/HESP sources, which start
+ *   on VLC first with ExoPlayer as the fallback.
  *   A tried engine is never tried again for the same item in the same
  *   session (session blacklist, per item key).
  * - Pinned mode (EXO / VLC): ONLY that engine. Failure shows
@@ -74,9 +74,9 @@ class StabilityCoordinator(
     }
 
     /**
-     * Item-aware chain. In AUTO, rtsp:// and mms:// sources route to VLC
-     * first (doc technique 32 — ExoPlayer has no RTSP/MMS support worth
-     * trying first), with ExoPlayer as fallback; everything else keeps
+     * Item-aware chain. In AUTO, non-HTTP contribution/interactive
+     * protocols route to VLC first, with ExoPlayer as fallback;
+     * everything else keeps
      * ExoPlayer → VLC. Pinned modes are never rerouted. The URL scheme is
      * inspected only — the URL itself is never stored or logged.
      */
@@ -91,10 +91,8 @@ class StabilityCoordinator(
     fun firstEngineFor(item: PlaybackItem, mode: EngineMode): EngineId =
         chainFor(item, mode).first()
 
-    private fun isVlcFirstScheme(url: String): Boolean {
-        val scheme = url.trimStart().lowercase()
-        return scheme.startsWith("rtsp://") || scheme.startsWith("mms://")
-    }
+    private fun isVlcFirstScheme(url: String): Boolean =
+        StabilityDecisionPolicy.isVlcFirst(url)
 
     /**
      * First engine to try for [item] in [mode], or null when the circuit
@@ -175,7 +173,7 @@ class StabilityCoordinator(
         }
 
         // Fallback order follows the routed first engine (VLC → EXO for
-        // rtsp:// / mms:// in AUTO, EXO → VLC otherwise).
+        // non-HTTP protocols in AUTO, EXO → VLC otherwise).
         val chain = chainFor(item, mode)
         val pinned = mode != EngineMode.AUTO
 

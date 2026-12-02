@@ -2,7 +2,10 @@ package com.aurumtv.app.ui
 
 import android.app.Activity
 import android.content.res.Configuration
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import com.aurumtv.app.R
 import com.aurumtv.app.report.ErrorReporter
 
@@ -15,6 +18,185 @@ import com.aurumtv.app.report.ErrorReporter
  * self-test SKIPs instead of fake-passing.
  */
 object UiMonitor {
+
+    private val dedup = UiAnomalyDedup()
+    @Volatile private var lastScreen: String? = null
+    @Volatile private var pendingBackFrom: String? = null
+    private val installed = java.util.Collections.newSetFromMap(
+        java.util.WeakHashMap<Activity, Boolean>(),
+    )
+
+    /** Generic control ID only: resource entry name or class name. */
+    private fun controlId(activity: Activity, view: View?): String {
+        if (view == null) return "none"
+        if (view.id != View.NO_ID) {
+            runCatching {
+                return activity.resources.getResourceEntryName(view.id)
+            }
+        }
+        return view.javaClass.simpleName
+    }
+
+    private fun report(
+        activity: Activity,
+        anomaly: UiMovementMonitor.Anomaly?,
+        control: View?,
+    ) {
+        if (anomaly == null) return
+        val screen = activity.javaClass.simpleName
+        val controlId = controlId(activity, control)
+        val now = System.currentTimeMillis()
+        val fingerprint = listOf(
+            screen, anomaly.area, anomaly.operation, anomaly.action,
+            anomaly.expected, anomaly.actual, controlId,
+        ).joinToString("|")
+        if (!dedup.shouldReport(fingerprint, now)) return
+        ErrorReporter.reportUiMovement(
+            activity, screen, anomaly.area, anomaly.operation,
+            anomaly.action, anomaly.expected, anomaly.actual,
+            controlId, now,
+        )
+    }
+
+    private fun focusActual(view: View?): String = when {
+        view == null -> "no-focus"
+        !view.isShown || view.visibility != View.VISIBLE -> "focus-hidden"
+        !view.isEnabled -> "focus-disabled"
+        !view.isFocusable -> "focus-not-focusable"
+        else -> "focus-valid"
+    }
+
+    /**
+     * Global focus monitor (owner rule 2026-12-02): any focus landing
+     * on a hidden/disabled/non-focusable control, or focus lost on a
+     * key screen, is reported immediately with time/screen/control.
+     */
+    fun install(activity: Activity) {
+        synchronized(installed) {
+            if (!installed.add(activity)) return
+        }
+        val decor = activity.window?.decorView ?: return
+        decor.viewTreeObserver.addOnGlobalFocusChangeListener { _, newFocus ->
+            if (activity.isFinishing || activity.isDestroyed) {
+                return@addOnGlobalFocusChangeListener
+            }
+            val actual = focusActual(newFocus)
+            if (actual != "focus-valid") {
+                report(
+                    activity,
+                    UiMovementMonitor.focus("focus-change", "focus-valid", actual),
+                    newFocus,
+                )
+            }
+        }
+    }
+
+    /** BACK pressed: next resume must be an allowed return. */
+    fun onBackPressed(activity: Activity) {
+        pendingBackFrom = activity.javaClass.simpleName
+    }
+
+    /**
+     * Transition/back-stack monitor (owner rule 2026-12-02):
+     * expected-vs-actual against prototype v49 + navigation plan.
+     * Generic screen IDs + time only.
+     */
+    fun onResumed(activity: Activity) {
+        val to = activity.javaClass.simpleName
+        val backFrom = pendingBackFrom
+        if (backFrom != null) {
+            pendingBackFrom = null
+            if (!UiMovementMonitor.isBackReturnAllowed(backFrom, to)) {
+                report(
+                    activity,
+                    UiMovementMonitor.navigation(
+                        "back-return", "allowed-return-from-$backFrom", to,
+                    ),
+                    null,
+                )
+            }
+        } else if (!UiMovementMonitor.isTransitionAllowed(lastScreen, to)) {
+            report(
+                activity,
+                UiMovementMonitor.navigation(
+                    "transition", "allowed-transition-from-${lastScreen ?: "none"}", to,
+                ),
+                null,
+            )
+        }
+        lastScreen = to
+    }
+
+    /** Remote/key navigation + click validity monitor. */
+    fun onKey(activity: Activity, event: KeyEvent) {
+        if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) return
+        val focused = activity.currentFocus
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                val actual = when {
+                    focused == null -> "click-no-focus"
+                    !focused.isEnabled -> "click-disabled"
+                    !focused.isShown -> "click-hidden"
+                    else -> "click-valid"
+                }
+                report(
+                    activity,
+                    UiMovementMonitor.click("remote-ok", "click-valid", actual),
+                    focused,
+                )
+            }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                val decor = activity.window?.decorView ?: return
+                decor.post {
+                    if (activity.isFinishing || activity.isDestroyed) return@post
+                    val actual = focusActual(activity.currentFocus)
+                    if (actual != "focus-valid") {
+                        report(
+                            activity,
+                            UiMovementMonitor.focus(
+                                "dpad-move", "focus-valid", actual,
+                            ),
+                            activity.currentFocus,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /** Touch click validity monitor; hit-tests clickable controls. */
+    fun onTouch(activity: Activity, event: MotionEvent) {
+        if (event.action != MotionEvent.ACTION_UP) return
+        val decor = activity.window?.decorView ?: return
+        val hit = hitClickable(decor, event.rawX.toInt(), event.rawY.toInt())
+            ?: return
+        val actual = when {
+            !hit.isEnabled -> "click-disabled"
+            !hit.isShown -> "click-hidden"
+            else -> "click-valid"
+        }
+        report(
+            activity,
+            UiMovementMonitor.click("touch", "click-valid", actual),
+            hit,
+        )
+    }
+
+    private fun hitClickable(view: View, x: Int, y: Int): View? {
+        if (!view.isShown) return null
+        val location = IntArray(2).also { view.getLocationOnScreen(it) }
+        if (x !in location[0] until location[0] + view.width ||
+            y !in location[1] until location[1] + view.height
+        ) return null
+        if (view is ViewGroup) {
+            for (index in view.childCount - 1 downTo 0) {
+                hitClickable(view.getChildAt(index), x, y)?.let { return it }
+            }
+        }
+        return if (view.isClickable) view else null
+    }
 
     @Volatile
     private var faults: List<String>? = null
@@ -41,6 +223,7 @@ object UiMonitor {
     )
 
     fun verify(activity: Activity) {
+        install(activity)
         val screen = activity.javaClass.simpleName
         val ids = keyViews[screen] ?: return
         // Post: views must be laid out before visibility is meaningful.
@@ -120,6 +303,21 @@ object UiMonitor {
                     }
                 }
             }, 750L)
+            // Focus must exist and be valid on key screens once laid out.
+            decor?.postDelayed({
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    val actual = focusActual(activity.currentFocus)
+                    if (actual != "focus-valid") {
+                        report(
+                            activity,
+                            UiMovementMonitor.focus(
+                                "screen-entry", "focus-valid", actual,
+                            ),
+                            activity.currentFocus,
+                        )
+                    }
+                }
+            }, 800L)
             verifiedScreens++
             faults = found
             if (found.isNotEmpty()) {
@@ -129,6 +327,7 @@ object UiMonitor {
                         "screen" to screen,
                         "faultCount" to found.size.toString(),
                         "featureId" to "touch",
+                        "eventTimeMs" to System.currentTimeMillis().toString(),
                     ),
                 )
             }

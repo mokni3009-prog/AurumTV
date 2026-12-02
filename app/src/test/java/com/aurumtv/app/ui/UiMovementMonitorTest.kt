@@ -30,6 +30,26 @@ class UiMovementMonitorTest {
     }
 
     @Test
+    fun `focus click navigation transition and back anomalies`() {
+        assertNotNull(UiMovementMonitor.focus("dpad-move", "focus-valid", "no-focus"))
+        assertNotNull(UiMovementMonitor.click("touch", "click-valid", "click-disabled"))
+        assertNotNull(
+            UiMovementMonitor.navigation("back-return", "allowed", "SplashActivity"),
+        )
+        assertTrue(UiMovementMonitor.isTransitionAllowed("LiveTvActivity", "MoviesActivity"))
+        assertTrue(UiMovementMonitor.isTransitionAllowed("MoviesActivity", "DetailActivity"))
+        assertTrue(!UiMovementMonitor.isTransitionAllowed("LiveTvActivity", "SplashActivity"))
+        assertTrue(UiMovementMonitor.isBackReturnAllowed("DetailActivity", "MoviesActivity"))
+        assertTrue(UiMovementMonitor.isBackReturnAllowed("PlayerActivity", "LiveTvActivity"))
+        assertTrue(!UiMovementMonitor.isBackReturnAllowed("EqualizerActivity", "LiveTvActivity"))
+        val dedup = UiAnomalyDedup(windowMs = 60_000)
+        assertTrue(dedup.shouldReport("a", 1000))
+        assertTrue(!dedup.shouldReport("a", 2000))
+        assertTrue(dedup.shouldReport("b", 2000))
+        assertTrue(dedup.shouldReport("a", 61_000))
+    }
+
+    @Test
     fun `report specs use dedicated types and generic fields only`() {
         val sidebar = ErrorReporter.uiMovementReportSpec(
             "LiveTvActivity", "sidebar", "sidebar-state-mismatch",
@@ -44,6 +64,8 @@ class UiMovementMonitorTest {
         assertEquals("expanded", sidebar.extra["expected"])
         assertEquals("collapsed", sidebar.extra["actual"])
         assertNotNull(sidebar.extra["featureId"])
+        assertNotNull(sidebar.extra["controlId"])
+        assertNotNull(sidebar.extra["eventTimeMs"])
         assertTrue(sidebar.extra.keys.none {
             it.contains("name", true) || it.contains("title", true) ||
                 it.contains("search", true) || it.contains("input", true) ||

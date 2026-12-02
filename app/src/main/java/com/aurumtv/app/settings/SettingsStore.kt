@@ -15,11 +15,9 @@ import java.util.Locale
  * gives the highest possible picture quality, there is no quality
  * setting — so the registry holds EXACTLY 41. (The self-test check
  * `settings-41` asserts this count; a missing or extra option is a FAIL.)
- * There is no setting whose purpose is choosing picture quality. Setting
- * #21 («Baisser la qualité après 3 coupures») is NOT a quality option:
- * it is a stability fallback, OFF by default, kept by an explicit coach
- * decision — when the user enables it explicitly it overrides the
- * max-quality promise for that stream.
+ * There is no setting whose purpose is choosing picture quality.
+ * Owner rule 2026-12-02 locks approved stability settings on and
+ * rejected stability settings off; their cards remain visible.
  *
  * Every setting is REAL and wired to real behavior (no dead toggles):
  * - Engine/buffer/DNS/latency/timeshift/audio-delay/subtitle/déinterlace/
@@ -128,11 +126,38 @@ class SettingsStore(context: Context) {
             // 8. Mises à jour & diagnostics (3)
             SettingDef("error_reports", SECTION_UPDATES, SettingType.TOGGLE, defaultValue = "true"),
             SettingDef("check_updates_startup", SECTION_UPDATES, SettingType.TOGGLE, defaultValue = "true"),
-            SettingDef("stats_for_nerds", SECTION_UPDATES, SettingType.TOGGLE, defaultValue = "false")
+            SettingDef("stats_for_nerds", SECTION_UPDATES, SettingType.TOGGLE, defaultValue = "true")
         )
 
         /** The registry must hold exactly 41 — asserted here and by the self-test. */
         const val EXPECTED_COUNT = 41
+
+        /**
+         * Owner rule 2026-12-02: every approved stability feature is
+         * automatically active and the user cannot disable it.
+         * These registry cards stay visible for prototype fidelity,
+         * locked to the forced value in [getString]/[setString].
+         * Rejected items stay off: low-latency mode and lower
+         * quality after cuts. Engine stays AUTO so the recovery
+         * ladder cannot be disabled by pinning one engine.
+         */
+        val FORCED_VALUES: Map<String, String> = mapOf(
+            "engine" to "auto",
+            "hw_decode" to "true",
+            "auto_reconnect" to "true",
+            "resume_after_network_cut" to "true",
+            "low_latency_mode" to "false",
+            "live_catchup" to "true",
+            "preload_neighbors" to "true",
+            "timeshift" to "true",
+            "lower_quality_after_cuts" to "false",
+            "error_reports" to "true",
+            "stats_for_nerds" to "true",
+            "adapt_refresh_rate" to "true",
+            "deinterlace" to "auto",
+        )
+
+        fun isForced(id: String): Boolean = id in FORCED_VALUES
     }
 
     init {
@@ -146,6 +171,7 @@ class SettingsStore(context: Context) {
 
     // --- Generic access ---
     fun getString(id: String): String {
+        FORCED_VALUES[id]?.let { return it }
         val def = ALL_SETTINGS.firstOrNull { it.id == id } ?: return ""
         return try {
             prefs.getString(id, def.defaultValue) ?: def.defaultValue
@@ -166,6 +192,8 @@ class SettingsStore(context: Context) {
      * when the value is not a legal option for the setting.
      */
     fun setString(id: String, value: String): Boolean {
+        // Locked stability/rejected values: no user disable path.
+        FORCED_VALUES[id]?.let { forced -> return value == forced }
         val def = ALL_SETTINGS.firstOrNull { it.id == id } ?: run {
             ErrorReporter.reportTechnical(
                 appContext, ErrorReporter.TYPE_SETTINGS_ERROR,

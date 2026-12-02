@@ -79,6 +79,8 @@ data class PlaybackItem @JvmOverloads constructor(
      * The returned URL stays on-device and is never reported.
      */
     val alternateUrlProvider: (suspend () -> String?)? = null,
+    /** Adjacent live URLs for forced-on preload; never reported. */
+    val adjacentUrls: List<String> = emptyList(),
 )
 
 sealed interface PlayerState {
@@ -117,6 +119,7 @@ class PlayerController(
     private var observerJob: Job? = null
     private var watchdogJob: Job? = null
     private var recoveryJob: Job? = null
+    private var preloadJob: Job? = null
 
     // Offline defer (coexist S3): bounded waits for the network to return.
     private var offlineDeferCount: Int = 0
@@ -162,6 +165,7 @@ class PlayerController(
         recoveryJob?.cancel()
         observerJob?.cancel()
         watchdogJob?.cancel()
+        preloadJob?.cancel()
         releaseActiveEngine()
         currentItem = item
         savedPositionMs = 0L
@@ -174,9 +178,6 @@ class PlayerController(
                     appContext, engineMode.name.lowercase(), item.isLive,
                 )
             }
-            LiveStabilityProbe.onPlaybackStart(
-                appContext, engineMode.name, item.isLive,
-            )
             val firstEngine = coordinator.beginPlayback(item, engineMode)
             if (firstEngine == null) {
                 ErrorReporter.reportTechnical(
@@ -250,6 +251,34 @@ class PlayerController(
 
     fun durationMs(): Long = activeEngine?.durationMs() ?: 0L
 
+    /** Measured stats (#148-151) from whichever engine is active. */
+    fun statsSnapshot(): StabilityMissingPolicy.StatsSnapshot =
+        when (val engine = activeEngine) {
+            is ExoEngine -> engine.statsSnapshot()
+            is VlcEngine -> engine.statsSnapshot()
+            else -> StabilityMissingPolicy.StatsSnapshot(
+                engine = engine?.id?.name ?: "none",
+                capturedAtMs = System.currentTimeMillis(),
+            )
+        }
+
+    /**
+     * Forced-on adjacent/fast-zap preload (#14/#15/#63/#147).
+     * Unmetered gate lives in StabilityNetworkSupport.
+     */
+    fun preloadAdjacent(urls: List<String>) {
+        if (previewMode || urls.isEmpty()) return
+        preloadJob?.cancel()
+        val engine = activeEngine?.id?.name ?: engineMode.name
+        preloadJob = scope.launch(Dispatchers.IO) {
+            runCatching {
+                StabilityNetworkSupport.prefetchAdjacent(
+                    appContext, urls, bufferedMs = 10_000L, engine = engine,
+                )
+            }
+        }
+    }
+
     // ---- audio / subtitle tracks (passthrough to the active engine) ----
 
     /** Real audio tracks of the current item; empty when none/not ready. */
@@ -288,6 +317,7 @@ class PlayerController(
         recoveryJob?.cancel()
         observerJob?.cancel()
         watchdogJob?.cancel()
+        preloadJob?.cancel()
         releaseActiveEngine()
         subtitleView = null
         currentItem = null
@@ -312,6 +342,8 @@ class PlayerController(
         item: PlaybackItem,
         startPositionMs: Long,
     ): AttemptOutcome {
+        // Per-engine monitor: report the actual engine, never AUTO.
+        LiveStabilityProbe.onPlaybackStart(appContext, engine.id.name, item.isLive)
         engine.prepare(item, startPositionMs)
         val timeoutMs = if (item.isLive) PREPARE_TIMEOUT_LIVE_MS else PREPARE_TIMEOUT_VOD_MS
         val outcome = withTimeoutOrNull(timeoutMs) {
@@ -377,6 +409,7 @@ class PlayerController(
                         .remove("dead_${StabilityCoordinator.sourceKey(activeItem.url)}")
                         .apply()
                     coordinator.reportPlaying(activeItem, currentEngineId)
+                    preloadAdjacent(activeItem.adjacentUrls)
                     startObserverAndWatchdog(currentEngine, activeItem, currentEngineId)
                     return
                 }
@@ -461,6 +494,44 @@ class PlayerController(
                                     StabilityCoordinator.USER_MESSAGE_GENERIC,
                                 )
                                 return
+                            }
+                            // CDN probe/fastest-edge + alternate-kind
+                            // monitoring; inconclusive probe still
+                            // falls through to the real attempt.
+                            runCatching {
+                                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                                    StabilityNetworkSupport.probeAlternates(
+                                        appContext, listOf(alternateUrl),
+                                        currentEngineId.name,
+                                    )
+                                }
+                            }
+                            when (
+                                StabilityMissingPolicy.alternateKind(
+                                    activeItem.url, alternateUrl,
+                                )
+                            ) {
+                                StabilityMissingPolicy.AlternateKind.HLS ->
+                                    LiveStabilityProbe.markActive(
+                                        appContext, 91, currentEngineId.name,
+                                    )
+                                StabilityMissingPolicy.AlternateKind.TS ->
+                                    LiveStabilityProbe.markActive(
+                                        appContext, 92, currentEngineId.name,
+                                    )
+                                StabilityMissingPolicy.AlternateKind.HOST,
+                                StabilityMissingPolicy.AlternateKind.ORIGIN -> {
+                                    LiveStabilityProbe.markActive(
+                                        appContext, 93, currentEngineId.name,
+                                    )
+                                    LiveStabilityProbe.markActive(
+                                        appContext, 177, currentEngineId.name,
+                                    )
+                                    LiveStabilityProbe.markActive(
+                                        appContext, 215, currentEngineId.name,
+                                    )
+                                }
+                                StabilityMissingPolicy.AlternateKind.OTHER -> Unit
                             }
                             if (!activeItem.isLive) {
                                 savedPositionMs = maxOf(

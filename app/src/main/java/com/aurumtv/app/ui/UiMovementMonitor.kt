@@ -72,6 +72,75 @@ object UiMovementMonitor {
         actual = actual,
     )
 
+    fun focus(action: String, expected: String, actual: String): Anomaly? = anomaly(
+        area = "focus",
+        operation = "focus-outcome-mismatch",
+        action = action,
+        expected = expected,
+        actual = actual,
+    )
+
+    fun click(action: String, expected: String, actual: String): Anomaly? = anomaly(
+        area = "button",
+        operation = "click-outcome-mismatch",
+        action = action,
+        expected = expected,
+        actual = actual,
+    )
+
+    fun navigation(action: String, expected: String, actual: String): Anomaly? =
+        anomaly(
+            area = "navigation",
+            operation = "navigation-outcome-mismatch",
+            action = action,
+            expected = expected,
+            actual = actual,
+        )
+
+    private val sidebarScreens = setOf(
+        "SearchActivity", "LiveTvActivity", "MoviesActivity",
+        "SeriesActivity", "FavoritesActivity", "SettingsActivity",
+        "ProfileActivity",
+    )
+    private val listScreens = setOf(
+        "SearchActivity", "LiveTvActivity", "MoviesActivity",
+        "SeriesActivity", "FavoritesActivity",
+    )
+
+    /** Prototype v49 + navigation plan allowed screen transitions. */
+    fun isTransitionAllowed(from: String?, to: String): Boolean {
+        if (from == null || from == to) return true
+        return when (to) {
+            in sidebarScreens ->
+                from in sidebarScreens || from == "SplashActivity" ||
+                    from == "AddListActivity" || from == "DetailActivity" ||
+                    from == "PlayerActivity" || from == "EqualizerActivity"
+            "DetailActivity" -> from in listScreens
+            "PlayerActivity" -> from in listScreens || from == "DetailActivity"
+            "EqualizerActivity" -> from == "SettingsActivity"
+            "AddListActivity" ->
+                from == "SplashActivity" || from == "SettingsActivity" ||
+                    from == "ProfileActivity"
+            "SplashActivity" -> false
+            else -> true
+        }
+    }
+
+    /** Expected return target after BACK from [from] (same = layer). */
+    fun isBackReturnAllowed(from: String, to: String): Boolean {
+        if (from == to) return true
+        return when (from) {
+            "DetailActivity" -> to in listScreens
+            "PlayerActivity" -> to in listScreens || to == "DetailActivity"
+            "EqualizerActivity" -> to == "SettingsActivity"
+            "AddListActivity" ->
+                to == "SettingsActivity" || to == "ProfileActivity" ||
+                    to == "LiveTvActivity"
+            in sidebarScreens -> to in sidebarScreens
+            else -> true
+        }
+    }
+
     fun screen(action: String, expected: String, actual: String): Anomaly? = anomaly(
         area = "screen",
         operation = "screen-state-mismatch",
@@ -79,4 +148,25 @@ object UiMovementMonitor {
         expected = expected,
         actual = actual,
     )
+}
+
+/**
+ * Distinct-defect deduplication for navigation/click/focus reports:
+ * same fingerprint inside the window is one report; any different
+ * screen/control/action/expected/actual is a distinct defect and is
+ * never hidden. Pure and unit-tested.
+ */
+class UiAnomalyDedup(private val windowMs: Long = 60_000L) {
+    private val lastReported = HashMap<String, Long>()
+
+    @Synchronized
+    fun shouldReport(fingerprint: String, nowMs: Long): Boolean {
+        val previous = lastReported[fingerprint]
+        if (previous != null && nowMs - previous < windowMs) return false
+        lastReported[fingerprint] = nowMs
+        if (lastReported.size > 256) {
+            lastReported.entries.removeAll { nowMs - it.value >= windowMs }
+        }
+        return true
+    }
 }

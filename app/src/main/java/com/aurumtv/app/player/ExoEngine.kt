@@ -2,6 +2,8 @@ package com.aurumtv.app.player
 
 import android.content.Context
 import android.app.ActivityManager
+import android.app.UiModeManager
+import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.media3.datasource.cache.CacheDataSource
@@ -52,6 +54,8 @@ import kotlin.math.min
 import kotlin.random.Random
 import com.aurumtv.app.data.DnsModule
 import com.aurumtv.app.report.ErrorReporter
+import com.aurumtv.app.report.LiveStabilityProbe
+import com.aurumtv.app.report.ImageQualityMonitor
 import com.aurumtv.app.settings.SettingsStore
 
 /**
@@ -105,6 +109,9 @@ class ExoEngine(context: Context) : IPlayerEngine {
 
     private val gainProcessor = GainAudioProcessor()
     private var player: ExoPlayer? = null
+    private var trackSelector: DefaultTrackSelector? = null
+    @Volatile private var gainPercent: Int = 100
+    @Volatile private var subtitlesSelected: Boolean = false
     private var pendingSurface: Surface? = null
     private var subtitleView: SubtitleView? = null
     private var currentItem: PlaybackItem? = null
@@ -119,7 +126,10 @@ class ExoEngine(context: Context) : IPlayerEngine {
     private var lastVideoCodec: String = "unknown"
     private var lastVideoWidth: Int = 0
     private var lastVideoHeight: Int = 0
+    private var lastFrameRate: Float = -1f
     private var decoderFallbackStep: Int = 0
+    private var bandwidthMeter: DefaultBandwidthMeter? = null
+    private var liveResyncArmed: Boolean = false
     @Volatile
     private var released: Boolean = false
 
@@ -138,6 +148,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
         ) {
             if (state == Player.STATE_BUFFERING && firstFrameRendered) {
                 rebufferCount++
+                liveResyncArmed = true
             }
         }
 
@@ -147,6 +158,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
             elapsedMs: Long,
         ) {
             this@ExoEngine.droppedFrames += droppedFrames
+            LiveStabilityProbe.markVerified(appContext, 150, "EXO")
         }
 
         override fun onVideoInputFormatChanged(
@@ -157,6 +169,14 @@ class ExoEngine(context: Context) : IPlayerEngine {
             lastVideoCodec = format.sampleMimeType ?: format.codecs ?: "unknown"
             lastVideoWidth = format.width
             lastVideoHeight = format.height
+            lastFrameRate = format.frameRate
+            if (format.width > 0 && format.height > 0) {
+                LiveStabilityProbe.markVerified(appContext, 151, "EXO")
+            }
+            ImageQualityMonitor.onVideoFormat(
+                appContext, "EXO", format.width, format.height,
+                format.frameRate, format.colorInfo?.colorTransfer ?: -1,
+            )
         }
 
         override fun onAudioUnderrun(
@@ -215,9 +235,13 @@ class ExoEngine(context: Context) : IPlayerEngine {
             refreshSnapshots()
             val p = player ?: return
             when (playbackState) {
-                Player.STATE_BUFFERING -> _state.value = EngineState.Buffering
+                Player.STATE_BUFFERING -> {
+                    _state.value = EngineState.Buffering
+                    maybeResyncLiveEdge(p)
+                }
                 Player.STATE_READY -> {
                     if (p.isPlaying && firstFrameRendered) {
+                        liveResyncArmed = false
                         _state.value = EngineState.Playing
                     } else if (p.isPlaying) {
                         _state.value = EngineState.Buffering
@@ -393,6 +417,48 @@ class ExoEngine(context: Context) : IPlayerEngine {
         }
     }
 
+    /** Measured stats snapshot (#148-151), forced-on collection. */
+    fun statsSnapshot(): StabilityMissingPolicy.StatsSnapshot {
+        val exo = player
+        val buffered = if (exo != null && isMainThread()) {
+            (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)
+        } else -1L
+        val bitrate = bandwidthMeter?.bitrateEstimate ?: -1L
+        if (bitrate > 0) LiveStabilityProbe.markVerified(appContext, 148, "EXO")
+        if (buffered >= 0) LiveStabilityProbe.markVerified(appContext, 149, "EXO")
+        return StabilityMissingPolicy.StatsSnapshot(
+            downloadBitsPerSecond = bitrate,
+            bufferedMs = buffered,
+            droppedFrames = droppedFrames,
+            width = lastVideoWidth,
+            height = lastVideoHeight,
+            frameRate = lastFrameRate,
+            engine = "EXO",
+            capturedAtMs = System.currentTimeMillis(),
+        )
+    }
+
+    /**
+     * #188/#189: after a rebuffer, snap back to the live edge when
+     * the measured live offset has drifted far past target. PDT/NTP
+     * drift policy is pure-tested; Media3 live offset is the
+     * observable signal here.
+     */
+    private fun maybeResyncLiveEdge(exo: ExoPlayer) {
+        if (!liveResyncArmed || currentItem?.isLive != true) return
+        val targetMs = SettingsStore(appContext).liveLatencySeconds * 1_000L
+        val offsetMs = exo.currentLiveOffset
+        if (offsetMs == C.TIME_UNSET) return
+        if (StabilityMissingPolicy.shouldResyncLiveEdge(
+                rebuffered = true, driftMs = offsetMs, targetOffsetMs = targetMs,
+            )
+        ) {
+            liveResyncArmed = false
+            LiveStabilityProbe.markVerified(appContext, 189, "EXO")
+            exo.seekToDefaultPosition()
+        }
+    }
+
     override fun attachSurface(surface: Surface?) {
         runOnMain {
             if (released) return@runOnMain
@@ -491,8 +557,14 @@ class ExoEngine(context: Context) : IPlayerEngine {
         val p = percent.coerceIn(0, 200)
         // Split range (android-volume-boost §2): 0–100% is player volume,
         // 100–200% is the internal gain stage. Never player.volume > 1.0f.
+        gainPercent = p
         gainProcessor.gain = maxOf(p, 100) / 100f
-        runOnMain { if (!released) player?.volume = min(p, 100) / 100f }
+        runOnMain {
+            if (!released) {
+                player?.volume = min(p, 100) / 100f
+                applyTunnellingPolicy()
+            }
+        }
     }
 
     override fun positionMs(): Long {
@@ -548,12 +620,14 @@ class ExoEngine(context: Context) : IPlayerEngine {
             return
         }
         val exo = player ?: return
+        subtitlesSelected = id != null
         if (id == null) {
             exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                 .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                 .build()
             subtitleView?.setCues(emptyList())
+            applyTunnellingPolicy()
             return
         }
         val (group, trackIndex) = resolveTrack(id, C.TRACK_TYPE_TEXT) ?: return
@@ -561,6 +635,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
             .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
             .build()
+        applyTunnellingPolicy()
     }
 
     override fun audioSessionId(): Int {
@@ -632,6 +707,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
         player?.removeListener(listener)
         player?.release()
         player = null
+        trackSelector = null
         cachedAudioSessionId = 0
         cachedAudioTracks = emptyList()
         cachedSubtitleTracks = emptyList()
@@ -689,15 +765,16 @@ class ExoEngine(context: Context) : IPlayerEngine {
         val bandwidthMeter = DefaultBandwidthMeter.Builder(appContext)
             .setResetOnNetworkTypeChange(true)
             .build()
+            .also { this.bandwidthMeter = it }
+        val selector = DefaultTrackSelector(
+            appContext,
+            AdaptiveTrackSelection.Factory(),
+        )
+        trackSelector = selector
         return ExoPlayer.Builder(appContext, renderersFactory)
             .setLoadControl(loadControl)
             .setBandwidthMeter(bandwidthMeter)
-            .setTrackSelector(
-                DefaultTrackSelector(
-                    appContext,
-                    AdaptiveTrackSelection.Factory(),
-                ),
-            )
+            .setTrackSelector(selector)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setMediaSourceFactory(AurumMediaSourceFactory(dataSourceFactory()))
             .build()
@@ -722,7 +799,31 @@ class ExoEngine(context: Context) : IPlayerEngine {
                             .build(),
                     )
                     .build()
+                applyTunnellingPolicy()
             }
+    }
+
+    private fun isTelevision(): Boolean {
+        val uiMode = appContext.getSystemService(UiModeManager::class.java)
+        return uiMode?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+    }
+
+    /**
+     * Decision 27: tunnelling on TV only, and never when it could
+     * bypass gain >100% or selected subtitles.
+     */
+    private fun applyTunnellingPolicy() {
+        val selector = trackSelector ?: return
+        val enabled = StabilityDecisionPolicy.tunnellingAllowed(
+            isTelevision = isTelevision(),
+            gainPercent = gainPercent,
+            subtitlesSelected = subtitlesSelected,
+        )
+        selector.setParameters(
+            selector.parameters.buildUpon()
+                .setTunnelingEnabled(enabled)
+                .build(),
+        )
     }
 
     /**
@@ -749,6 +850,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
                 }
             }
             .build()
+        applyTunnellingPolicy()
     }
 
     private fun dataSourceFactory(): DataSource.Factory {
@@ -942,13 +1044,27 @@ private class AurumMediaSourceFactory(
     dataSourceFactory: DataSource.Factory,
 ) : MediaSource.Factory {
     private val policy = AurumLoadErrorHandlingPolicy()
+    // #190-192 app-side DRM support: Widevine sessions through the
+    // same DoH data source + classified load policy. License/key
+    // rotation and renewal remain server/session dependent; no
+    // license URL or key material is ever reported.
+    private val drmProvider =
+        androidx.media3.exoplayer.drm.DefaultDrmSessionManagerProvider().apply {
+            setDrmHttpDataSourceFactory(dataSourceFactory)
+            setDrmLoadErrorHandlingPolicy(policy)
+        }
     private val defaultFactory = DefaultMediaSourceFactory(dataSourceFactory)
+        .setDrmSessionManagerProvider(drmProvider)
         .setLoadErrorHandlingPolicy(policy)
         .setCmcdConfigurationFactory(CmcdConfiguration.Factory.DEFAULT)
     private val hlsFactory = HlsMediaSource.Factory(dataSourceFactory)
+        .setDrmSessionManagerProvider(drmProvider)
         .setLoadErrorHandlingPolicy(policy)
         .setCmcdConfigurationFactory(CmcdConfiguration.Factory.DEFAULT)
         .setAllowChunklessPreparation(true)
+        // LL-HLS: blocking reload + delta updates on, partial
+        // segments off (owner decisions 3/4/5, 2026-12-02).
+        .setPlaylistParserFactory(LlHlsPlaylistParserFactory())
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource =
         if (mediaItem.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8) {

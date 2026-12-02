@@ -1,0 +1,45 @@
+package com.aurumtv.app.report
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EngineCoverageTest {
+    @Test
+    fun `both engines audited with honest partials`() {
+        assertTrue(EngineCoverage.ROWS.isNotEmpty())
+        assertEquals(
+            EngineCoverage.ROWS.size,
+            EngineCoverage.ROWS.map { it.key }.toSet().size,
+        )
+        for (engine in EngineCoverage.Engine.entries) {
+            val counts = EngineCoverage.counts(engine)
+            assertEquals(EngineCoverage.ROWS.size, counts.values.sum())
+            assertTrue((counts[EngineCoverage.Coverage.PARTIAL] ?: 0) > 0)
+            assertTrue((counts[EngineCoverage.Coverage.SHARED] ?: 0) > 0)
+        }
+        assertEquals(
+            EngineCoverage.Coverage.REJECTED,
+            EngineCoverage.coverage(
+                EngineCoverage.Engine.EXO, "ll-hls-partial-rejected",
+            ),
+        )
+        assertEquals(
+            EngineCoverage.Coverage.REJECTED,
+            EngineCoverage.coverage(
+                EngineCoverage.Engine.VLC, "ll-hls-partial-rejected",
+            ),
+        )
+        assertEquals(
+            EngineCoverage.Coverage.PARTIAL,
+            EngineCoverage.coverage(EngineCoverage.Engine.VLC, "quic-doh-only"),
+        )
+        assertEquals(
+            EngineCoverage.Coverage.ENGINE,
+            EngineCoverage.coverage(
+                EngineCoverage.Engine.VLC,
+                "stats-download-buffer-dropped-resolution",
+            ),
+        )
+    }
+}

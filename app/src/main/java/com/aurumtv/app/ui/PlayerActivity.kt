@@ -25,6 +25,7 @@ import androidx.media3.ui.SubtitleView
 import com.aurumtv.app.player.EngineMode
 import com.aurumtv.app.player.EngineTrack
 import com.aurumtv.app.player.PlaybackItem
+import com.aurumtv.app.player.StabilityMissingPolicy
 import com.aurumtv.app.player.PlaybackService
 import com.aurumtv.app.player.PlayerController
 import com.aurumtv.app.player.PlayerState
@@ -328,6 +329,15 @@ class PlayerActivity : AurumActivity() {
                 } else {
                     null
                 },
+                adjacentUrls = if (isLive && packageChannels.isNotEmpty() &&
+                    currentIndex >= 0
+                ) {
+                    StabilityMissingPolicy.adjacentIndices(
+                        currentIndex, packageChannels.size,
+                    ).map { packageChannels[it].url }
+                } else {
+                    emptyList()
+                },
             ),
         )
         syncPlaybackService()
@@ -418,7 +428,14 @@ class PlayerActivity : AurumActivity() {
         }
     }
 
+    private var lastMatchedFrameRate: Float = -1f
+
     private fun updateProgress() {
+        val frameRate = controller.statsSnapshot().frameRate
+        if (frameRate > 0f && frameRate != lastMatchedFrameRate) {
+            lastMatchedFrameRate = frameRate
+            requestFrameRateDisplayMode(frameRate)
+        }
         if (isLive) {
             timeCur.text = getString(R.string.live_time)
             timeTotal.text = ""
@@ -515,6 +532,13 @@ class PlayerActivity : AurumActivity() {
             currentPackageId = data.second
             packageName = data.third
             currentIndex = packageChannels.indexOfFirst { it.id == contentId }
+            if (currentIndex >= 0) {
+                controller.preloadAdjacent(
+                    StabilityMissingPolicy.adjacentIndices(
+                        currentIndex, packageChannels.size,
+                    ).map { packageChannels[it].url },
+                )
+            }
             findViewById<TextView>(R.id.playerSub)?.text = packageName
             findViewById<View>(R.id.playerLivePill)?.visibility =
                 if (isLive) View.VISIBLE else View.GONE

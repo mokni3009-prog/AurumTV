@@ -23,15 +23,17 @@ import com.aurumtv.app.BuildConfig
  * reaches (splash, add-list/login, detail, player, equalizer, …),
  * plus one automated read-only tour of the sidebar screens
  * (Recherche, Live TV, Movies, Séries, Favori, Settings, Profile)
- * the first time Live TV is reached after install/update. The tour
- * only navigates; it never edits, deletes, imports or plays content.
+ * every time the app is opened and Live TV is reached. Owner rule
+ * 2026-12-02 overrides the former once-per-install/update gate.
+ * The tour only navigates; it never edits, deletes, imports or
+ * plays content, and returns to Live TV for the popup tour.
  * Detail/player/popups are captured passively when reached, because
  * automating them would require selecting user content and starting
- * streams. Runs once per install/update (keyed by lastUpdateTime).
+ * streams. One tour per process prevents the return to Live TV
+ * from retriggering itself in a loop.
  */
 object UiCaptureTour {
 
-    private const val PREFS = "ui_capture_tour"
     private const val STEP_DELAY_MS = 1_400L
 
     private val handler = Handler(Looper.getMainLooper())
@@ -55,21 +57,6 @@ object UiCaptureTour {
         else -> "other"
     }
 
-    private fun tourKey(context: Context): Long = try {
-        context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
-    } catch (_: Throwable) {
-        0L
-    }
-
-    private fun alreadyDone(context: Context): Boolean {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return prefs.getLong("done_key", -1L) == tourKey(context)
-    }
-
-    private fun markDone(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putLong("done_key", tourKey(context)).apply()
-    }
 
     /** Called on every activity resume (dev screenshot install hook). */
     fun onResumed(activity: Activity) {
@@ -79,13 +66,18 @@ object UiCaptureTour {
         if (capturedThisRun.add(id)) {
             handler.postDelayed({ capture(activity, id) }, 600L)
         }
-        if (id == "live-tv" && !tourRunning && !tourDone &&
-            !alreadyDone(activity)
-        ) {
+        if (shouldStartTour(id, tourRunning, tourDone)) {
             tourRunning = true
             handler.postDelayed({ runTour(activity) }, STEP_DELAY_MS)
         }
     }
+
+    /** Pure gate, unit-tested: every cold open, never self-looping. */
+    internal fun shouldStartTour(
+        screenId: String,
+        running: Boolean,
+        doneThisProcess: Boolean,
+    ): Boolean = screenId == "live-tv" && !running && !doneThisProcess
 
     /** Capture a popup/dialog state under a generic ID. */
     fun capturePopup(activity: Activity, popupId: String) = capture(activity, popupId)
@@ -106,6 +98,7 @@ object UiCaptureTour {
                 "viewportHeightPx" to metrics.heightPixels.toString(),
                 "densityDpi" to metrics.densityDpi.toString(),
                 "orientation" to orientation,
+                "eventTimeMs" to System.currentTimeMillis().toString(),
             ),
         )
     }
@@ -142,7 +135,6 @@ object UiCaptureTour {
             }
             tourRunning = false
             tourDone = true
-            markDone(start)
         }, delay + STEP_DELAY_MS)
     }
 }

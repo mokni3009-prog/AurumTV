@@ -2,6 +2,7 @@ package com.aurumtv.app.player
 
 import com.aurumtv.app.settings.SettingsStore
 import android.content.Context
+import java.util.UUID
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -22,6 +23,8 @@ import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.interfaces.IVLCVout
 import com.aurumtv.app.report.ErrorReporter
+import com.aurumtv.app.report.ImageQualityMonitor
+import com.aurumtv.app.report.LiveStabilityProbe
 
 /**
  * libVLC wrapper — the second engine.
@@ -92,6 +95,12 @@ class VlcEngine(context: Context) : IPlayerEngine {
     private var pendingSeekMs: Long = 0L
     private var lastTimeMs: Long = 0L
     private var durationMs: Long = 0L
+    @Volatile private var layoutWidth: Int = -1
+    @Volatile private var layoutHeight: Int = -1
+    @Volatile private var bufferingPercent: Float = -1f
+    @Volatile private var cachingMs: Int = 1_500
+    private var lastStatsReadBytes: Int = -1
+    private var lastStatsAtMs: Long = 0L
     /** Guards async Main posts against a release/prepare that superseded them. */
     private var attachGeneration: Int = 0
 
@@ -168,6 +177,11 @@ class VlcEngine(context: Context) : IPlayerEngine {
         pendingSeekMs = if (item.isLive) 0L else startPositionMs
         lastTimeMs = 0L
         durationMs = 0L
+        layoutWidth = -1
+        layoutHeight = -1
+        bufferingPercent = -1f
+        lastStatsReadBytes = -1
+        lastStatsAtMs = 0L
         _state.value = EngineState.Preparing
 
         val vlc = LibVlcHolder.get(appContext)
@@ -195,14 +209,16 @@ class VlcEngine(context: Context) : IPlayerEngine {
         media.addOption(":http-user-agent=${com.aurumtv.app.VlcUserAgent.value}")
         media.addOption(":http-reconnect=true")
         // CMCD to the stream server only (owner decision). libVLC has
-        // no per-segment CMCD hook; this static session header is the
-        // available equivalent, ExoPlayer sends full per-segment CMCD.
+        // no per-segment CMCD hook; this opaque per-item session id
+        // is the available equivalent for CDN log correlation
+        // (decision 29). It carries no user/content identity.
+        val cmcdSid = UUID.randomUUID().toString().replace("-", "")
         media.addOption(
-            ":http-header=CMCD-Session: sid=\"aurum\",v=1," +
+            ":http-header=CMCD-Session: sid=\"$cmcdSid\",v=1," +
                 "st=" + if (item.isLive) "l" else "v",
         )
         val vlcSettings = SettingsStore(appContext)
-        val cachingMs = when (vlcSettings.bufferProfile) {
+        cachingMs = when (vlcSettings.bufferProfile) {
             "low" -> 500
             "high" -> 3_000
             "max" -> 6_000
@@ -262,6 +278,57 @@ class VlcEngine(context: Context) : IPlayerEngine {
     override fun positionMs(): Long = lastTimeMs
 
     override fun durationMs(): Long = durationMs
+
+    /**
+     * Measured VLC stats (#148-151). Download rate is estimated from
+     * libVLC read-bytes delta; buffered ms from buffering percent of
+     * the configured cache; dropped frames = lost pictures;
+     * resolution/fps from current video track or layout. Fields the
+     * engine does not expose stay -1 — never faked.
+     */
+    fun statsSnapshot(): StabilityMissingPolicy.StatsSnapshot {
+        val mp = player
+        val stats = runCatching { mp?.media?.stats }.getOrNull()
+        val track = runCatching { mp?.currentVideoTrack }.getOrNull()
+        val now = System.currentTimeMillis()
+        var downloadBps = -1L
+        val readBytes = stats?.readBytes ?: -1
+        if (readBytes >= 0 && lastStatsReadBytes >= 0 && now > lastStatsAtMs) {
+            val deltaBytes = (readBytes - lastStatsReadBytes).coerceAtLeast(0)
+            downloadBps = deltaBytes * 8_000L / (now - lastStatsAtMs)
+        }
+        if (readBytes >= 0) {
+            lastStatsReadBytes = readBytes
+            lastStatsAtMs = now
+        }
+        val bufferedMs = if (bufferingPercent >= 0f) {
+            (cachingMs * bufferingPercent / 100f).toLong()
+        } else -1L
+        val width = track?.width?.takeIf { it > 0 } ?: layoutWidth
+        val height = track?.height?.takeIf { it > 0 } ?: layoutHeight
+        val fps = if (track != null && track.frameRateDen > 0) {
+            track.frameRateNum.toFloat() / track.frameRateDen.toFloat()
+        } else -1f
+        if (downloadBps > 0) LiveStabilityProbe.markVerified(appContext, 148, "VLC")
+        if (bufferedMs >= 0) LiveStabilityProbe.markActive(appContext, 149, "VLC")
+        if (stats != null) LiveStabilityProbe.markVerified(appContext, 150, "VLC")
+        if (width > 0 && height > 0) {
+            LiveStabilityProbe.markVerified(appContext, 151, "VLC")
+            ImageQualityMonitor.onVideoFormat(
+                appContext, "VLC", width, height, fps, colorTransfer = -1,
+            )
+        }
+        return StabilityMissingPolicy.StatsSnapshot(
+            downloadBitsPerSecond = downloadBps,
+            bufferedMs = bufferedMs,
+            droppedFrames = stats?.lostPictures ?: -1,
+            width = width,
+            height = height,
+            frameRate = fps,
+            engine = "VLC",
+            capturedAtMs = now,
+        )
+    }
 
     override fun audioTracks(): List<EngineTrack> {
         val mp = player ?: return emptyList()
@@ -368,6 +435,14 @@ class VlcEngine(context: Context) : IPlayerEngine {
         vout.attachViews { _, width, height, visibleWidth, visibleHeight, _, _ ->
             videoLayoutReady = width > 0 && height > 0 &&
                 visibleWidth > 0 && visibleHeight > 0
+            if (width > 0 && height > 0) {
+                layoutWidth = width
+                layoutHeight = height
+                LiveStabilityProbe.markVerified(appContext, 151, "VLC")
+                ImageQualityMonitor.onVideoFormat(
+                    appContext, "VLC", width, height, -1f, colorTransfer = -1,
+                )
+            }
             maybeEmitPlaying()
         }
     }
@@ -404,6 +479,7 @@ class VlcEngine(context: Context) : IPlayerEngine {
                     _state.value = EngineState.Buffering
                 }
                 MediaPlayer.Event.Buffering -> {
+                    bufferingPercent = event.buffering
                     if (_state.value !is EngineState.Playing) {
                         _state.value = EngineState.Buffering
                     }
