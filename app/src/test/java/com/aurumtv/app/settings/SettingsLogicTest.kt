@@ -12,29 +12,17 @@ import org.junit.Test
  * Pure-logic unit tests (awesome-android-testing pyramid: many small
  * tests, no Android framework needed). These run on the JVM with no
  * emulator: settings registry, version comparison, scrubbing, lockout
- * math, EQ clamp/boost curve, sleep-timer deadline rule, self-test
+ * math, EQ clamp, sleep-timer deadline rule, self-test
  * catalogue size. Every assertion here mirrors an assertion the boot
  * self-test makes on-device.
  */
 class SettingsLogicTest {
 
-    // --- Settings registry: exactly 39, no Qualité (decision 38),
-    // no Traitement d'image (owner removal 2026-12-02) ---
+    // --- Settings registry: exactly 36 ---
     @Test
-    fun `registry holds exactly 39 settings`() {
-        assertEquals(39, SettingsStore.ALL_SETTINGS.size)
-        assertEquals(39, SettingsStore.ALL_SETTINGS.map { it.id }.toSet().size)
-        assertTrue(SettingsStore.ALL_SETTINGS.none {
-            it.id in setOf("adapt_refresh_rate", "deinterlace")
-        })
-    }
-
-    @Test
-    fun `registry has no quality option`() {
-        val banned = SettingsStore.ALL_SETTINGS.filter {
-            it.id in setOf("quality", "max_quality", "picture_quality", "video_quality")
-        }
-        assertTrue(banned.isEmpty())
+    fun `registry holds exactly 36 settings`() {
+        assertEquals(36, SettingsStore.ALL_SETTINGS.size)
+        assertEquals(36, SettingsStore.ALL_SETTINGS.map { it.id }.toSet().size)
     }
 
     @Test
@@ -47,49 +35,76 @@ class SettingsLogicTest {
     }
 
     @Test
-    fun `registry covers 7 sections`() {
-        assertEquals(7, SettingsStore.ALL_SETTINGS.map { it.section }.toSet().size)
+    fun `registry covers 6 sections`() {
+        assertEquals(6, SettingsStore.ALL_SETTINGS.map { it.section }.toSet().size)
     }
 
     @Test
     fun `approved stability settings forced on rejected forced off`() {
         assertFalse(SettingsStore.isForced("engine"))
-        assertEquals(listOf("exo", "vlc"), SettingsStore.ENGINE_OPTIONS)
+        assertEquals(listOf("mpv", "vlc", "exo"), SettingsStore.ENGINE_OPTIONS)
         assertEquals(
-            "exo",
+            "mpv",
             SettingsStore.ALL_SETTINGS.first { it.id == "engine" }.defaultValue,
         )
-        assertEquals("max", SettingsStore.FORCED_VALUES["buffer_size"])
-        assertEquals("true", SettingsStore.FORCED_VALUES["auto_reconnect"])
-        assertEquals("true", SettingsStore.FORCED_VALUES["preload_neighbors"])
-        assertEquals("true", SettingsStore.FORCED_VALUES["error_reports"])
-        assertEquals("true", SettingsStore.FORCED_VALUES["stats_for_nerds"])
-        assertEquals("false", SettingsStore.FORCED_VALUES["low_latency_mode"])
-        assertEquals("false", SettingsStore.FORCED_VALUES["lower_quality_after_cuts"])
-        assertTrue(SettingsStore.isForced("timeshift"))
+        // Owner 2026-12-02: no locked-automatic settings; each
+        // option has its own enable/disable toggle.
+        assertTrue(SettingsStore.FORCED_VALUES.isEmpty())
+        assertFalse(SettingsStore.isForced("timeshift"))
     }
 
     @Test
-    fun `stored vlc survives normalization and settings read-back`() {
-        assertEquals("vlc", SettingsStore.normalizeEngine("vlc"))
-        assertEquals("vlc", SettingsStore.readBackEngine("vlc"))
-        assertEquals(
-            com.aurumtv.app.player.EngineMode.VLC,
-            com.aurumtv.app.player.EngineMode.fromSetting(
-                SettingsStore.readBackEngine("vlc"),
-            ),
-        )
-        assertEquals("exo", SettingsStore.readBackEngine(null))
-        assertEquals("exo", SettingsStore.readBackEngine("auto"))
+    fun `stored engine choice survives normalization and read-back`() {
+        for ((stored, mode) in listOf(
+            "mpv" to com.aurumtv.app.player.EngineMode.MPV,
+            "vlc" to com.aurumtv.app.player.EngineMode.VLC,
+            "exo" to com.aurumtv.app.player.EngineMode.EXO,
+        )) {
+            assertEquals(stored, SettingsStore.normalizeEngine(stored))
+            assertEquals(stored, SettingsStore.readBackEngine(stored))
+            assertEquals(
+                mode,
+                com.aurumtv.app.player.EngineMode.fromSetting(
+                    SettingsStore.readBackEngine(stored),
+                ),
+            )
+        }
+        assertEquals("mpv", SettingsStore.readBackEngine(null))
+        assertEquals("mpv", SettingsStore.readBackEngine("auto"))
     }
 
     @Test
-    fun `engine normalization removes auto and preserves vlc`() {
+    fun `engine normalization defaults to mpv and preserves choices`() {
+        assertEquals("mpv", SettingsStore.normalizeEngine("mpv"))
         assertEquals("vlc", SettingsStore.normalizeEngine("vlc"))
         assertEquals("exo", SettingsStore.normalizeEngine("exo"))
-        assertEquals("exo", SettingsStore.normalizeEngine("auto"))
-        assertEquals("exo", SettingsStore.normalizeEngine(null))
-        assertEquals("exo", SettingsStore.normalizeEngine("invalid"))
+        assertEquals("mpv", SettingsStore.normalizeEngine("auto"))
+        assertEquals("mpv", SettingsStore.normalizeEngine(null))
+        assertEquals("mpv", SettingsStore.normalizeEngine("invalid"))
+        assertEquals(
+            com.aurumtv.app.player.EngineMode.MPV,
+            com.aurumtv.app.player.EngineMode.fromSetting(null),
+        )
+    }
+
+    @Test
+    fun `buffer size options petit moyen grand tres grand`() {
+        assertEquals(
+            listOf("petit", "moyen", "grand", "tres_grand"),
+            SettingsStore.BUFFER_OPTIONS,
+        )
+        assertEquals(
+            "moyen",
+            SettingsStore.ALL_SETTINGS.first { it.id == "buffer_size" }.defaultValue,
+        )
+        assertEquals("petit", SettingsStore.normalizeBuffer("petit"))
+        assertEquals("moyen", SettingsStore.normalizeBuffer("moyen"))
+        assertEquals("grand", SettingsStore.normalizeBuffer("grand"))
+        assertEquals("tres_grand", SettingsStore.normalizeBuffer("tres_grand"))
+        assertEquals("petit", SettingsStore.normalizeBuffer("low"))
+        assertEquals("moyen", SettingsStore.normalizeBuffer("balanced"))
+        assertEquals("grand", SettingsStore.normalizeBuffer("high"))
+        assertEquals("moyen", SettingsStore.normalizeBuffer(null))
     }
 
     // --- Version comparison (github-self-update §2) ---
@@ -159,7 +174,7 @@ class SettingsLogicTest {
         assertEquals(KidsLock.SearchDisplay.FULL, KidsLock.searchDisplay(false))
     }
 
-    // --- Equalizer: clamp, presets, boost curve (android-audio-effects) ---
+    // --- Equalizer: clamp, presets (android-audio-effects) ---
     @Test
     fun `EQ clamp is plus-minus 15 dB`() {
         assertEquals(15, AudioFxManager.clampGainDb(99))
@@ -176,20 +191,6 @@ class SettingsLogicTest {
         assertEquals(16000, AudioFxManager.BAND_FREQUENCIES_HZ.last())
     }
 
-    @Test
-    fun `boost curve is monotone with plus 6 dB at 200 percent`() {
-        assertEquals(0f, AudioFxManager.boostFactor(0), 0f)
-        assertEquals(1f, AudioFxManager.boostFactor(100), 0f)
-        assertEquals(2f, AudioFxManager.boostFactor(200), 0f)
-        var prev = -1f
-        for (p in 0..200 step 10) {
-            val f = AudioFxManager.boostFactor(p)
-            assertTrue("not monotone at $p", f >= prev)
-            prev = f
-        }
-        val db200 = AudioFxManager.boostGainDb(200)
-        assertTrue("200% is $db200 dB, expected ~6.02", kotlin.math.abs(db200 - 6.02) < 0.05)
-    }
 
     // --- Sleep timer: end-of-episode rule (decision 42) ---
     @Test
@@ -212,10 +213,10 @@ class SettingsLogicTest {
 
     // --- Self-test catalogue: exactly 39 checks, stable ids ---
     @Test
-    fun `self-test catalogue holds 40 checks with unique ids`() {
+    fun `self-test catalogue holds 39 checks with unique ids`() {
         assertEquals(39, SelfTest.checkCount)
         assertEquals(39, SelfTest.checkIds.toSet().size)
-        assertTrue(SelfTest.checkIds.contains("settings-39"))
+        assertTrue(SelfTest.checkIds.contains("settings-36"))
         assertTrue(SelfTest.checkIds.contains("sleep-timer"))
         assertTrue(SelfTest.checkIds.contains("scrub"))
     }

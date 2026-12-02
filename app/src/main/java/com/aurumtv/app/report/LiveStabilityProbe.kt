@@ -92,18 +92,18 @@ object LiveStabilityProbe {
     }
 
     /**
-     * Audit classification after all owner decisions (2026-12-02).
-     * PRESENT = wired app-side. PARTIAL includes app-partial,
-     * server-contract and conflicting techniques — never present.
-     * MISSING is now empty: every former missing item was decided;
-     * approved items are wired app-side where possible and remain
-     * PARTIAL where server/device proof is still required.
+     * Audit classification after all owner decisions (2026-12-02,
+     * including the feature-by-feature deletions). PRESENT = wired
+     * app-side (71). PARTIAL = app-partial / server-contract (58),
+     * never present. OWNER_REJECTED = owner-deleted/rejected (89).
+     * MISSING is empty. 71 + 58 + 89 = 218.
      */
-    val PRESENT: Set<Int> = setOf(1,2,3,9,10,11,12,13,16,18,20,21,22,23,24,26,27,28,32,36,41,42,43,44,46,52,53,54,56,57,58,59,61,62,63,65,67,68,70,81,82,83,85,86,87,96,97,98,100,101,102,105,111,112,122,124,125,128,129,130,131,139,142,143,152,153,154,155,156,157,158,159,160,161,162,163,165,167,168,170,171,173,174,175,181,182,194,196,197,200,201,210,211)
-    val PARTIAL: Set<Int> = setOf(4,5,6,7,14,15,30,31,33,34,35,37,38,39,40,45,47,48,49,50,51,55,60,64,66,69,71,72,73,74,75,76,77,79,80,84,88,89,90,91,92,93,94,95,103,104,106,107,108,109,110,113,114,115,116,117,118,119,120,121,123,126,127,132,133,134,135,136,137,138,141,144,145,146,147,148,149,150,151,164,166,169,172,176,177,178,179,180,183,184,185,186,187,188,189,190,191,192,193,195,198,199,202,203,204,205,206,207,208,209,213,214,215,216,217,218)
+    val PRESENT: Set<Int> = setOf(9,10,11,12,13,14,15,16,18,22,24,26,27,28,32,43,46,52,56,57,58,63,64,66,70,77,81,82,83,87,89,90,96,97,98,102,105,111,112,122,124,125,128,129,130,131,139,142,143,147,152,153,155,156,158,160,162,163,165,168,170,171,173,174,175,196,197,200,201,210,211)
+    val PARTIAL: Set<Int> = setOf(30,31,33,34,35,37,38,39,45,50,55,62,72,75,80,84,88,103,104,106,107,109,113,114,115,116,117,118,119,120,121,126,127,141,144,145,146,164,166,172,176,178,179,183,184,185,186,187,198,199,206,207,208,209,213,216,217,218)
     val MISSING: Set<Int> = emptySet()
     val OWNER_REJECTED: Set<Int> =
-        StabilityDecisionRegistry.techniques(StabilityDecisionRegistry.Mode.REJECTED)
+        StabilityDecisionRegistry.techniques(StabilityDecisionRegistry.Mode.REJECTED) +
+            setOf(1,2,3,4,5,6,7,36,40,41,42,44,47,48,49,51,53,54,59,60,61,65,67,68,69,71,73,74,76,79,85,86,108,123,132,133,134,135,136,137,138,154,157,159,161,167,169,180,182,202,203,204,205)
 
     /** Backwards-compatible name for older tests/callers. */
     val NOT_APPLICABLE_OR_CONFLICT: Set<Int> get() = OWNER_REJECTED
@@ -159,13 +159,18 @@ object LiveStabilityProbe {
             }
         }
         val coverageEngine = when (engine) {
-            "EXO" -> EngineCoverage.Engine.EXO
+            "MPV" -> EngineCoverage.Engine.MPV
             "VLC" -> EngineCoverage.Engine.VLC
+            "EXO" -> EngineCoverage.Engine.EXO
             else -> null
         }
         val coveragePartial = if (coverageEngine == null) emptyList() else {
             EngineCoverage.ROWS.filter {
-                (if (coverageEngine == EngineCoverage.Engine.EXO) it.exo else it.vlc) ==
+                (when (coverageEngine) {
+                    EngineCoverage.Engine.MPV -> it.mpv
+                    EngineCoverage.Engine.VLC -> it.vlc
+                    EngineCoverage.Engine.EXO -> it.exo
+                }) ==
                     EngineCoverage.Coverage.PARTIAL
             }.map { it.key }
         }
@@ -217,49 +222,11 @@ object LiveStabilityProbe {
         if (shouldReport) reportFailure(context, technique, "failed", engine, detail, now)
     }
 
-    /** Generic HLS tag-shape signals; no playlist content leaves. */
-    fun onHlsFeatures(
-        context: Context,
-        features: StabilityMissingPolicy.HlsFeatures,
-        engine: String,
-    ) {
-        if (features.contentSteering) markActive(context, 94, engine)
-        if (features.contentSteering) markActive(context, 95, engine)
-        if (features.interstitials) markActive(context, 180, engine)
-        if (features.programDateTime) markActive(context, 188, engine)
-        if (features.aes128) markActive(context, 193, engine)
-        if (features.keyRotation) markVerified(context, 193, engine)
-        if (features.keyPreloadHint) markVerified(context, 194, engine)
-        if (features.partialSegments) {
-            // Rejected partials are stripped by the parser; seeing
-            // them here means detection worked, not a failure.
-            markActive(context, 20, engine)
-        }
-    }
+
+
 
     /**
-     * Healthy live sample proves only the grouped live path is
-     * running. It does not verify any single technique.
-     */
-    @Synchronized
-    fun onHealthyLiveSample() {
-        val now = nowMs()
-        for (n in PRESENT) {
-            val state = core.state(n) ?: continue
-            if (state.status == Status.ARMED) {
-                core.record(n, Status.ACTIVE, state.engine, "active", now)
-            }
-        }
-    }
-
-    /** Stall watchdog firing verifies the detector techniques. */
-    @Synchronized
-    fun onStall(context: Context, engine: String) {
-        for (n in listOf(44, 182)) markVerified(context, n, engine)
-    }
-
-    /**
-     * Ladder exhausted because the source/network failed: recovery
+     * Recovery exhausted because the source/network failed: recovery
      * (59) ran as designed and engine switching (61) is not
      * applicable in selected-engine-only mode. Neither is a broken
      * feature, so no feature-error report is sent; the engine-failure
@@ -267,7 +234,7 @@ object LiveStabilityProbe {
      */
     fun onGiveUp(context: Context, engine: String) {
         val now = nowMs()
-        core.record(59, Status.ACTIVE, engine, "ladder-exhausted-source-failure", now)
+        core.record(59, Status.ACTIVE, engine, "recovery-exhausted-source-failure", now)
         core.record(61, Status.NOT_APPLICABLE, engine, "selected-engine-only", now)
     }
 

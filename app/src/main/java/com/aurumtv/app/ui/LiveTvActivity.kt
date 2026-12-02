@@ -310,7 +310,7 @@ class LiveTvActivity : ListScreenBase() {
         })
     }
 
-    private var previewEngineMode: EngineMode = EngineMode.EXO
+    private var previewEngineMode: EngineMode = EngineMode.MPV
 
     private fun ensurePreviewController() {
         val mode = EngineMode.fromSetting(UiData.settings(this).engineMode)
@@ -328,7 +328,7 @@ class LiveTvActivity : ListScreenBase() {
         val controller = PlayerController(this, previewMode = true)
         controller.setEngine(mode)
         // Preview is picture-only; full player owns audible playback.
-        controller.setVolumeGain(0)
+        controller.setVolumePercent(0)
         previewController = controller
         previewSurfaceView?.holder?.surface
             ?.takeIf { it.isValid }
@@ -364,14 +364,6 @@ class LiveTvActivity : ListScreenBase() {
                 url = channel.url,
                 title = channel.displayNameOverride ?: channel.name,
                 isLive = true,
-                alternateUrlProvider = {
-                    withContext(Dispatchers.IO) {
-                        UiData.content(this@LiveTvActivity).alternateChannelUrl(
-                            channel.id,
-                            com.aurumtv.app.settings.KidsLock.isSessionUnlocked(),
-                        )
-                    }
-                },
             ),
         )
     }

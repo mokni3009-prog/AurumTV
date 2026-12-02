@@ -35,7 +35,6 @@ class FixBatchPolicyTest {
         })
         // Informational type, never playback-error.
         assertEquals("stability-status", ErrorReporter.TYPE_STABILITY_STATUS)
-        assertEquals("image-quality", ErrorReporter.TYPE_IMAGE_QUALITY)
     }
 
     @Test

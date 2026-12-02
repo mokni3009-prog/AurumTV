@@ -21,7 +21,7 @@ import java.util.regex.Pattern
  * not the first.
  *
  * Allow-list: the app's own package (`com.aurumtv.app`) and its own hosts
- * (GitHub API, DoH providers, `example.com`, the crash-reporter worker
+ * (GitHub API, `example.com`, the crash-reporter worker
  * host once configured) stay readable — redacting them would only hide
  * which of our servers failed.
  */

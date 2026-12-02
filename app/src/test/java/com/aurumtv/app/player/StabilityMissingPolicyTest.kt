@@ -35,74 +35,30 @@ class StabilityMissingPolicyTest {
     }
 
     @Test
-    fun `alternate classification and authority rewrite`() {
-        assertEquals(
-            StabilityMissingPolicy.AlternateKind.HLS,
-            StabilityMissingPolicy.alternateKind(
-                "https://a.example/live.ts", "https://b.example/live.m3u8",
-            ),
-        )
-        assertEquals(
-            StabilityMissingPolicy.AlternateKind.TS,
-            StabilityMissingPolicy.alternateKind(
-                "https://a.example/live.m3u8", "https://a.example/live.ts",
-            ),
-        )
-        assertEquals(
-            "https://b.example/live.m3u8?x=1",
-            StabilityMissingPolicy.rewriteAuthority(
-                "https://a.example/live.m3u8?x=1", "https://b.example/other",
-            ),
-        )
-        assertNull(
-            StabilityMissingPolicy.rewriteAuthority("file:///x", "https://b.example/y"),
-        )
-    }
-
-    @Test
-    fun `hls feature detection steering interstitial pdt keys`() {
-        val playlist = """
+    fun `hls prefetch picks first variant and first segments`() {
+        val master = """
             #EXTM3U
-            #EXT-X-CONTENT-STEERING:SERVER-URI="steer.json",PATHWAY-ID="a"
-            #EXT-X-MEDIA-SEQUENCE:42
-            #EXT-X-KEY:METHOD=AES-128,URI="k1.bin"
-            #EXT-X-PROGRAM-DATE-TIME:2026-12-02T15:00:00.000Z
-            #EXTINF:2.0,
-            seg1.ts
-            #EXT-X-KEY:METHOD=AES-128,URI="k2.bin"
-            #EXT-X-DATERANGE:ID="ad1",CLASS="com.apple.hls.interstitial",START-DATE="2026-12-02T15:01:00.000Z"
-            #EXT-X-PRELOAD-HINT:TYPE=KEY,URI="k3.bin"
-            #EXTINF:2.0,
-            seg2.ts
+            #EXT-X-STREAM-INF:BANDWIDTH=800000
+            low/index.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=5000000
+            high/index.m3u8
         """.trimIndent()
-        val features = StabilityMissingPolicy.detectHlsFeatures(playlist)
-        assertTrue(features.contentSteering)
-        assertTrue(features.interstitials)
-        assertTrue(features.programDateTime)
-        assertTrue(features.aes128)
-        assertTrue(features.keyRotation)
-        assertTrue(features.keyPreloadHint)
-        assertEquals(42L, features.mediaSequence)
-        assertEquals(2, features.segmentCount)
+        assertEquals("low/index.m3u8", StabilityMissingPolicy.hlsVariantUri(master))
+        val media = """
+            #EXTM3U
+            #EXTINF:4.0,
+            seg1.ts
+            #EXTINF:4.0,
+            seg2.ts
+            #EXTINF:4.0,
+            seg3.ts
+        """.trimIndent()
+        assertEquals(
+            listOf("seg1.ts", "seg2.ts"),
+            StabilityMissingPolicy.hlsSegmentUris(media, 2),
+        )
+        assertEquals(emptyList<String>(), StabilityMissingPolicy.hlsSegmentUris(media, 0))
     }
 
-    @Test
-    fun `live edge drift resync drm and aligned origins`() {
-        assertEquals(
-            8_000L,
-            StabilityMissingPolicy.liveEdgeDriftMs(10_000, 2_000, 20_000, 0),
-        )
-        assertTrue(StabilityMissingPolicy.shouldResyncLiveEdge(true, 30_000, 10_000))
-        assertFalse(StabilityMissingPolicy.shouldResyncLiveEdge(false, 30_000, 10_000))
-        assertTrue(StabilityMissingPolicy.shouldPreRenewLicense(30_000, 600_000))
-        assertFalse(StabilityMissingPolicy.shouldPreRenewLicense(300_000, 600_000))
-        assertTrue(StabilityMissingPolicy.drmRecoveryAllowed(1, permanent = false))
-        assertFalse(StabilityMissingPolicy.drmRecoveryAllowed(2, permanent = false))
-        assertTrue(
-            StabilityMissingPolicy.originsAligned(42, 43, 10_000, 11_000),
-        )
-        assertFalse(
-            StabilityMissingPolicy.originsAligned(42, 50, 10_000, 20_000),
-        )
-    }
+
 }

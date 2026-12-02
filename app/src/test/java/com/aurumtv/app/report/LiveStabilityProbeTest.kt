@@ -12,25 +12,27 @@ class LiveStabilityProbeTest {
             LiveStabilityProbe.OWNER_REJECTED
         assertEquals(218, all.size)
         assertEquals((1..218).toSet(), all)
-        assertEquals(93, LiveStabilityProbe.PRESENT.size)
-        assertEquals(116, LiveStabilityProbe.PARTIAL.size)
+        assertEquals(71, LiveStabilityProbe.PRESENT.size)
+        assertEquals(58, LiveStabilityProbe.PARTIAL.size)
         assertEquals(0, LiveStabilityProbe.MISSING.size)
-        assertEquals(9, LiveStabilityProbe.OWNER_REJECTED.size)
+        assertEquals(89, LiveStabilityProbe.OWNER_REJECTED.size)
         assertTrue(17 in LiveStabilityProbe.OWNER_REJECTED)
         assertTrue(111 in LiveStabilityProbe.PRESENT)
         assertTrue(139 in LiveStabilityProbe.PRESENT)
-        assertTrue(20 in LiveStabilityProbe.PRESENT)
-        assertTrue(21 in LiveStabilityProbe.PRESENT)
+        assertTrue(20 in LiveStabilityProbe.OWNER_REJECTED)
+        assertTrue(21 in LiveStabilityProbe.OWNER_REJECTED)
         assertTrue(19 in LiveStabilityProbe.OWNER_REJECTED)
         assertTrue(25 in LiveStabilityProbe.OWNER_REJECTED)
         assertTrue(63 in LiveStabilityProbe.PRESENT)
-        assertTrue(194 in LiveStabilityProbe.PRESENT)
-        assertTrue(14 in LiveStabilityProbe.PARTIAL)
-        // Privacy suspension is partial, never cancelled/rejected:
-        // CMCD (141), WebRTC (33), probes/prefetch/key checks stay.
-        for (n in listOf(14, 15, 33, 64, 66, 77, 89, 90, 141, 147, 195, 214)) {
+        assertTrue(194 in LiveStabilityProbe.OWNER_REJECTED)
+        assertTrue(14 in LiveStabilityProbe.PRESENT)
+        // CDN probing + prefetch active (owner 2026-12-02).
+        for (n in listOf(14, 15, 64, 66, 77, 89, 90, 147)) {
+            assertTrue(n.toString(), n in LiveStabilityProbe.PRESENT)
+        }
+        // CMCD (141) / WebRTC (33) stay partial pending intermediary.
+        for (n in listOf(33, 141)) {
             assertTrue(n.toString(), n in LiveStabilityProbe.PARTIAL)
-            assertTrue(n.toString(), n !in LiveStabilityProbe.OWNER_REJECTED)
         }
     }
 

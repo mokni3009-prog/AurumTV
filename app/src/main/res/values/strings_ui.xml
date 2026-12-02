@@ -316,4 +316,10 @@
     <string name="list_load_error">Impossible de charger la liste. Vérifiez le lien puis réessayez.</string>
     <string name="preview_playing">EN LECTURE</string>
     <string name="preview_hint">Lecture automatique dans l\'aperçu dès qu\'une chaîne est choisie. Cliquez l\'aperçu (ou double-clic sur la chaîne) pour passer en plein écran.</string>
+    <string name="lbl_pl_user_agent">User-Agent de la liste</string>
+    <string name="pl_user_agent_hint">Vide = VLC par défaut</string>
+    <string name="lbl_pl_stream_format">Format du flux</string>
+    <string name="format_asis">Tel quel</string>
+    <string name="format_m3u8">m3u8</string>
+    <string name="format_ts">ts</string>
 </resources>

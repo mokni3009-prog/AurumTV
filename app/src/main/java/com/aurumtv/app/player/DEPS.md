@@ -38,25 +38,23 @@ scaffold's base set**. Versions verified 2026-12-01. Family rule: latest
 | `androidx.media3:media3-datasource-okhttp` / Cronet | Not needed: the stack order is HttpEngine (API 34+) → `DefaultHttpDataSource`. OkHttp/Cronet only if the app standardises on them (it does not). |
 | `com.google.android.exoplayer` (old ExoPlayer 2.x) | Dead: Media3 is the only ExoPlayer. |
 
-## mpv — REMOVED (owner decision 2026-12-02, doc §18 decision 49)
+## mpv — default engine (owner decision 2026-12-02)
 
-Two engines only now: ExoPlayer → VLC. `MpvEngine.kt` (a real `MPVLib`
-implementation on the midasvo AAR `io.github.midasvo:libmpv:1.4.0`,
-owner-approved 2026-12-01) was deleted, the dependency removed from
-`app/build.gradle.kts`, and the GPL-3.0 / GPL-2.0 texts removed from
-`res/raw` (only `lgpl_2_1.txt` for libVLC remains).
+Three user-selectable engines: **mpv (default) / VLC / ExoPlayer**.
+There is NO automatic switching between engines — the switching
+executor code was deleted by owner order 2026-12-02; the selected
+engine alone plays and failure shows a clear error.
 
-Why: every midasvo libmpv version (1.1.0–1.4.0, verified from each
-AAR's `aar-metadata.properties`) requires `minCompileSdk=37`, while
-this app compiles against android-36. The owner chose removal over
-raising compileSdk to 37. The 200% volume boost, ASS subtitles and
-all other playback features now ride the ExoPlayer → VLC chain only.
-
-History (do not re-derive if mpv ever returns): the midasvo AAR was
-the recommended route (`libmpv-android` skill §1) — one dependency,
-no NDK work. Upstream `mpv-android/mpv-android` publishes APKs only,
-no AAR. `app/src/main/jniLibs/` does not exist and must not be created
-for mpv.
+`MpvEngine.kt` implements `IPlayerEngine` on the midasvo AAR
+`io.github.midasvo:libmpv:1.4.0` (mpv 0.42.0 + FFmpeg 9.1 +
+libplacebo, GPL-3.0-or-later; licence text in `res/raw/gpl_3_0.txt`).
+The AAR requires `minCompileSdk=37`, so the app compiles on
+compileSdk 37 (targetSdk stays 36, minSdk stays 23; libmpv itself
+needs API 26+, guarded in `MpvEngine` — on API 23-25 it reports
+unavailable and VLC/ExoPlayer remain usable). Native libraries of
+mpv and VLC ship under distinct names; the only shared file is the
+NDK `libc++_shared.so`, resolved with `pickFirsts` in
+`app/build.gradle.kts`.
 
 ## Verification notes for the build agent
 
@@ -75,7 +73,7 @@ for mpv.
   the `onNewVideoLayout` override (belongs to the separate
   `IVLCVout.OnNewVideoLayoutListener`, passed to `attachViews(listener)`)
   and the `onHardwareAccelerationError` override (no such callback in
-  3.7.8 — HW failures surface as generic errors, the ladder handles them)
+  3.7.8 — HW failures surface as generic errors, same-engine recovery handles them)
   were DELETED from `VlcEngine.kt`. The surface is wired with
   `setVideoSurface(surface, null)` + `addCallback(voutCallback)`
   (`setVideoSurface` takes a `SurfaceHolder`, not a callback), and both

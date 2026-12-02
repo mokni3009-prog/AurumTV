@@ -7,15 +7,14 @@ import kotlinx.coroutines.delay
 import kotlin.math.pow
 
 /**
- * AudioFxManager — the 10-band equalizer + volume boost + sleep fade.
+ * AudioFxManager — the 10-band equalizer + sleep fade.
  *
  * Authority: `android-audio-effects` (effects attach to the
  * `audioSessionId`, not the player; store millibels, not slider index;
  * persist one comma-separated string, not a stringSet; wrap every
  * effect call; "not probed yet" ≠ "not supported") + `aurum-self-test`
  * §2C `audiofx` (10-band EQ clamped at ±15 dB, 10 bands, presets have
- * 10 bands each; boost curve: linear, +6 dB real at 200%, monotone
- * 0 → 200%) + `sleep-timer` §4 (the fade gets its own gain line).
+ * 10 bands each) + `sleep-timer` §4 (the fade gets its own gain line).
  *
  * The player owns ONE instance (a singleton injected into the playback
  * service, never the UI — playback runs in the service when the app is
@@ -28,11 +27,6 @@ import kotlin.math.pow
  * bands by nearest frequency. Levels are stored in MILLIBELS (the unit
  * is the same on every device; the device's own range differs per OEM,
  * often -1500..1500 mB).
- *
- * Volume boost (setting #15, up to 200%): [boostFactor] returns the
- * amplitude factor — linear 0 → 1.0 over 0–100%, then linear 1.0 → 2.0
- * over 100–200% (+6.02 dB at 200%, monotone). The boost never writes
- * the user's volume level; it is a separate multiplier at the audio path.
  *
  * Sleep fade: [sleepFadeFactor] is the fade's OWN gain line, multiplied
  * with the user's volume at the audio path ([fadeOutForSleep] ramps it
@@ -58,7 +52,6 @@ class AudioFxManager private constructor(private val appContext: Context) {
         private const val KEY_ENABLED = "eq_enabled"
         private const val KEY_PRESET = "eq_preset"
         private const val KEY_GAINS_MB = "eq_gains_millibels"
-        private const val KEY_BOOST = "volume_boost_200"
 
         @Volatile private var instance: AudioFxManager? = null
 
@@ -79,19 +72,6 @@ class AudioFxManager private constructor(private val appContext: Context) {
         /** Clamps an EQ gain to ±15 dB (pure logic — unit-testable). */
         fun clampGainDb(gainDb: Int): Int = gainDb.coerceIn(MIN_GAIN_DB, MAX_GAIN_DB)
 
-        /** dB → millibels is `clampGainDb(db) * 100` at the call site. */        /**
-         * Volume-boost amplitude factor for a 0–200% level (pure logic).
-         * 0–100% → 0.0–1.0 linear; 100–200% → 1.0–2.0 linear.
-         * 200% = 2.0× amplitude = +6.02 dB. Monotone over 0 → 200%.
-         */
-        fun boostFactor(percent: Int): Float {
-            val p = percent.coerceIn(0, 200)
-            return if (p <= 100) p / 100f else 1f + (p - 100) / 100f
-        }
-
-        /** dB gain of [boostFactor] (20·log10). 200% → +6.02 dB. */
-        fun boostGainDb(percent: Int): Double =
-            20 * kotlin.math.log10(boostFactor(percent).toDouble().coerceAtLeast(1e-6))
     }
 
     private val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

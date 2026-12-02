@@ -6,23 +6,21 @@ import com.aurumtv.app.settings.SettingsStore
 
 /**
  * Contracts — the reflection bridge between the self-test and the sibling
- * modules (engines, router, coordinator, parser, watchdogs, focus map,
+ * modules (engines, router, coordinator, parser, focus map,
  * remote, search, favorites, database).
  *
  * Why reflection: this file must compile and run standalone while the
  * sibling agents land their modules in parallel. Every lookup below
  * targets the EXACT API shape the sibling skills specify:
- * - `aurum-self-test` §2A: `EngineRouter.firstEngine(PlaySource, Mode, Engine)`,
- *   `EngineRouter.nextEngine(Engine)`, `PlaySource(id, title, uri, isLive, subtitleUri?)`,
- *   modes EXO / VLC, engines EXO / VLC.
+ * - `aurum-self-test` §2A: modes MPV / VLC / EXO, engines MPV / VLC / EXO.
+ *   No engine router exists (switching code deleted 2026-12-02).
  * - `three-layer-recovery` §2: `RecoveryMachine.onError(PlaybackError)` /
  *   `onRecovered()`, `RecoveryState` (Idle / Loading / Playing /
  *   Recovering(layer, attempt, error) / Failed), error taxonomy
- *   (TRANSIENT_NETWORK, …, PROVIDER_REFUSAL_884), budgets L1=3 / L3=1
- *   per engine / L3=1 failover / 884=0 retries.
+ *   (TRANSIENT_NETWORK, …, PROVIDER_REFUSAL_884); every error ends in
+ *   Fail — no automatic retry, no second source, 884=0 retries.
  * - `m3u-parser` §1: `parse(text): ParseResult` (entries + malformedLines),
  *   `M3uEntry(kind)` with ContentKind CHANNEL / FILM / SERIES.
- * - `runtime-watchdogs` §2: W1–W6, supervisor + counters.
  *
  * When a contract is not met (class, method or constant missing), the
  * lookup returns null and the calling check FAILS with a precise detail
@@ -113,8 +111,9 @@ internal object Contracts {
                 "com.aurumtv.app.player.VlcEngine",
                 "com.aurumtv.app.engines.VlcEngine"
             )
-            // No third engine: mpv was removed by owner decision 2026-12-02
-            // (2 engines only: ExoPlayer + VLC).
+            "mpv" -> listOf(
+                "com.aurumtv.app.player.MpvEngine"
+            )
             else -> return null
         }
         return candidates.firstOrNull { name ->
@@ -125,37 +124,9 @@ internal object Contracts {
         }
     }
 
-    // ------------------------------------------------------------------
-    // EngineRouter + PlaySource + Mode/Engine enums.
-    // ------------------------------------------------------------------
-    fun loadRouter(): Class<*>? = firstClass(
-        "com.aurumtv.app.player.EngineRouter",
-        "com.aurumtv.app.engine.EngineRouter",
-        "com.aurumtv.app.coordination.EngineRouter"
-    )
-
-    fun modeEnum(router: Class<*>): Class<*>? {
-        // Nested EngineRouter$Mode first, then top-level Mode candidates.
-        return firstClass(
-            "${router.name}\$Mode",
-            "com.aurumtv.app.player.Mode",
-            "com.aurumtv.app.engine.Mode",
-            "com.aurumtv.app.player.EngineMode",
-            "com.aurumtv.app.engine.EngineMode"
-        )
-    }
-
-    fun engineEnum(router: Class<*>): Class<*>? {
-        return firstClass(
-            "${router.name}\$Engine",
-            "com.aurumtv.app.player.Engine",
-            "com.aurumtv.app.engine.Engine",
-            "com.aurumtv.app.player.PlaybackEngine",
-            "com.aurumtv.app.engine.PlaybackEngine"
-        )
-    }
-
-    /** Builds a PlaySource(id, title, uri, isLive, subtitleUri?) reflectively. */
+    // No engine router exists: automatic switching code was
+    // deleted by owner order 2026-12-02. Mode/Engine enums are
+    // looked up directly below.
     fun playSource(id: String, uri: String, isLive: Boolean, subtitleUri: String?): Any? {
         val clazz = firstClass(
             "com.aurumtv.app.player.PlaySource",
@@ -186,7 +157,6 @@ internal object Contracts {
     // RecoveryMachine class in this build. beginPlayback(item, mode)
     // returns the user-selected engine only, reportError(item, mode,
     // currentEngine, error) is the single decision point
-    // (RetrySameEngine / TryAlternate / Fail), reportFreeze is a watchdog freeze (an
     // EngineCrash), reportPlaying resets the budgets.
     // PlaybackItem(url, title, isLive) is the data class;
     // PlaybackError is the sealed taxonomy in
@@ -255,9 +225,8 @@ internal object Contracts {
 
     /** One coordinator verdict, classified. */
     data class CoordinatorDecision(
-        val kind: String, // RetrySameEngine | TryAlternate | Fail
+        val kind: String, // Fail
         val engine: String?, // legacy field, always null
-        val delayMs: Long?, // RetrySameEngine delay
         val message: String? // Fail message
     )
 
@@ -265,17 +234,6 @@ internal object Contracts {
         if (decision == null) return null
         val name = decision.javaClass.simpleName
         return when (name) {
-            "RetrySameEngine" -> {
-                val delay = try {
-                    decision.javaClass.getMethod("getDelayMs").invoke(decision) as? Number
-                } catch (_: Throwable) {
-                    try {
-                        decision.javaClass.getDeclaredField("delayMs").apply { isAccessible = true }
-                            .get(decision) as? Number
-                    } catch (_: Throwable) { null }
-                }?.toLong()
-                CoordinatorDecision(name, null, delay, null)
-            }
             "Fail" -> {
                 val message = try {
                     decision.javaClass.getMethod("getMessage").invoke(decision) as? String
@@ -285,9 +243,9 @@ internal object Contracts {
                             .get(decision) as? String
                     } catch (_: Throwable) { null }
                 }
-                CoordinatorDecision(name, null, null, message)
+                CoordinatorDecision(name, null, message)
             }
-            else -> CoordinatorDecision(name, null, null, null)
+            else -> CoordinatorDecision(name, null, null)
         }
     }
 
@@ -319,18 +277,6 @@ internal object Contracts {
         } catch (_: Throwable) { null }
     }
 
-    /** reportFreeze(item, mode, currentEngine) — a watchdog freeze verdict. */
-    fun coordinatorReportFreeze(
-        coordinator: Any, url: String, mode: String, currentEngine: String, isLive: Boolean = true
-    ): CoordinatorDecision? {
-        val modeValue = engineMode(mode) ?: return null
-        val engineValue = engineId(currentEngine) ?: return null
-        val item = makePlaybackItem(url, "T", isLive) ?: return null
-        return try {
-            val method = coordinatorMethod(coordinator, "reportFreeze", 3) ?: return null
-            classifyDecision(method.invoke(coordinator, item, modeValue, engineValue))
-        } catch (_: Throwable) { null }
-    }
 
     /** Companion constants (const val in companion → static fields). */
     fun coordinatorConstInt(name: String): Int? {
@@ -345,113 +291,11 @@ internal object Contracts {
         return try { clazz.getField(name).get(null) as? String } catch (_: Throwable) { null }
     }
 
-    /** Does PlaybackItem carry a backup/alternate URL field (L3)? */
-    fun playbackItemHasAlternateUrl(): Boolean? {
-        val clazz = firstClass("com.aurumtv.app.player.PlaybackItem") ?: return null
-        return clazz.declaredFields.any {
-            it.name.contains("backup", ignoreCase = true) ||
-                it.name.contains("alternate", ignoreCase = true) ||
-                it.name.contains("failover", ignoreCase = true)
-        }
-    }
-    // ------------------------------------------------------------------
-    // Watchdogs (runtime-watchdogs).
-    // ------------------------------------------------------------------
-    fun loadWatchdogSupervisor(): Class<*>? = firstClass(
-        "com.aurumtv.app.watchdog.WatchdogSupervisor",
-        "com.aurumtv.app.player.WatchdogSupervisor",
-        "com.aurumtv.app.engine.WatchdogSupervisor"
-    )
 
-    fun registeredWatchdogs(supervisor: Class<*>): Set<String>? {
-        return try {
-            val method = supervisor.methods.firstOrNull {
-                it.name in setOf("registeredWatchdogs", "watchdogs", "registeredIds", "activeWatchdogs")
-            } ?: return null
-            val instance = try {
-                supervisor.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
-            } catch (_: Throwable) {
-                supervisor.getDeclaredField("INSTANCE").get(null)
-            }
-            @Suppress("UNCHECKED_CAST")
-            val result = method.invoke(instance) as? Collection<*>
-            result?.map { it.toString() }?.toSet()
-        } catch (_: Throwable) { null }
-    }
-
-    fun watchdogCounters(supervisor: Class<*>): Any? {
-        return try {
-            val field = supervisor.declaredFields.firstOrNull {
-                it.name.contains("counter", ignoreCase = true)
-            } ?: return null
-            field.isAccessible = true
-            field.get(null)
-        } catch (_: Throwable) { null }
-    }
 
     // ------------------------------------------------------------------
     // Network helpers.
     // ------------------------------------------------------------------
-    /**
-     * Resolves [host] through the selected DoH provider (DnsConfig —
-     * the skill's shape). Returns null when DnsConfig is absent; use
-     * [resolveDoHViaModule] for the diagnostic on the implemented
-     * shape (DnsModule).
-     */
-    fun resolveDoH(context: Context, host: String): String? {
-        val clazz = firstClass(
-            "com.aurumtv.app.network.DnsConfig",
-            "com.aurumtv.app.player.DnsConfig"
-        ) ?: return null
-        return try {
-            val method = clazz.methods.firstOrNull {
-                it.name in setOf("resolve", "resolveDoH", "resolveHost") && it.parameterTypes.size == 1
-            } ?: return null
-            val target = if (method.modifiers and java.lang.reflect.Modifier.STATIC != 0) {
-                null
-            } else {
-                newInstance(clazz, context)
-            }
-            method.invoke(target, host) as? String
-        } catch (_: Throwable) { null }
-    }
-
-    /**
-     * Diagnostic resolve through the implemented shape:
-     * DnsModule (com.aurumtv.app.data) — buildDoh(context, provider)
-     * returns a DnsOverHttps, whose lookup(host) does the real DoH
-     * query. Returns (address, DoH url) so the caller can prove the
-     * SELECTED provider answered. Never the system DNS.
-     */
-    fun resolveDoHViaModule(context: Context, host: String): Pair<String, String>? {
-        val module = firstClass("com.aurumtv.app.data.DnsModule") ?: return null
-        val instance = objectInstance(module) ?: return null
-        val providerClass = firstClass("com.aurumtv.app.data.DnsProvider") ?: return null
-        val providerName = try {
-            SettingsStore(context).dnsProvider // "google" / "cloudflare"
-        } catch (_: Throwable) { "google" }
-        val provider = enumValue(providerClass, providerName.uppercase()) ?: return null
-        return try {
-            val buildDoh = module.methods.firstOrNull {
-                it.name == "buildDoh" && it.parameterTypes.size == 2
-            } ?: return null
-            val doh = buildDoh.invoke(instance, context, provider) ?: return null
-            val url = try {
-                doh.javaClass.getField("url").get(doh)?.toString()
-            } catch (_: Throwable) {
-                try {
-                    doh.javaClass.getDeclaredField("url").apply { isAccessible = true }.get(doh)?.toString()
-                } catch (_: Throwable) { null }
-            } ?: ""
-            val lookup = doh.javaClass.methods.firstOrNull {
-                it.name == "lookup" && it.parameterTypes.size == 1
-            } ?: return null
-            @Suppress("UNCHECKED_CAST")
-            val addresses = lookup.invoke(doh, host) as? List<*> ?: return null
-            val first = addresses.firstOrNull()?.toString() ?: return null
-            first to url
-        } catch (_: Throwable) { null }
-    }
 
     // ------------------------------------------------------------------
     // Other components.

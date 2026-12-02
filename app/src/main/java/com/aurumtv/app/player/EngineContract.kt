@@ -4,7 +4,7 @@ import android.view.Surface
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Shared contract for the two playback engines (ExoPlayer / VLC).
+ * Shared contract for the three playback engines (mpv / VLC / ExoPlayer).
  *
  * Skills applied:
  * - `multi-engine-coordination` §3 — the unified [IPlayerEngine] contract, the
@@ -21,23 +21,25 @@ import kotlinx.coroutines.flow.StateFlow
  * SHA-256 hash of the URL, computed in [StabilityCoordinator].
  */
 
-/** The two user-selectable engines. No AUTO, no fallback. */
-enum class EngineId { EXO, VLC }
+/** The three user-selectable engines. mpv is the default. No AUTO,
+ *  no automatic switching: the selected engine alone plays. */
+enum class EngineId { MPV, VLC, EXO }
 
 /**
  * Unified playback error, classified at the engine boundary.
- * [isPermanent] decides whether any retry is allowed at all.
+ * [isPermanent] marks a refusal that also counts for the breaker.
+ * No error is retried automatically (owner 2026-12-02).
  */
 sealed class PlaybackError(val debugDetail: String) {
-    /** Transient network trouble: retry inside the same engine first (layer 1). */
+    /** Transient network trouble. */
     class TransientNetwork(detail: String = "") : PlaybackError(detail)
-    /** HLS/DASH live edge moved past the position: seek to live edge, once. */
+    /** HLS/DASH live edge moved past the position. */
     class BehindLiveWindow(detail: String = "") : PlaybackError(detail)
     /** Selected engine cannot decode the stream. */
     class Decoder(detail: String = "") : PlaybackError(detail)
     /** Selected engine crashed or froze. */
     class EngineCrash(detail: String = "") : PlaybackError(detail)
-    /** Playlist/file not found, host unreachable after the L1 budget, TLS failure. */
+    /** Playlist/file not found, host unreachable, TLS failure. */
     class SourceDead(detail: String = "") : PlaybackError(detail)
     /**
      * HTTP 884 provider refusal. Permanent by policy, not by HTTP semantics:
@@ -45,9 +47,9 @@ sealed class PlaybackError(val debugDetail: String) {
      * circuit breaker (coach decision 2026-12-01).
      */
     class ProviderRefusal884(detail: String = "") : PlaybackError(detail)
-    /** Permanent 4xx (400/401/403 — not rate limit): no retry. */
+    /** Permanent 4xx (400/401/403 — not rate limit). */
     class Permanent4xx(val httpCode: Int, detail: String = "") : PlaybackError(detail)
-    /** HTTP 429: back off long, then one L1 retry; never hammer. */
+    /** HTTP 429 rate limit. */
     class RateLimit429(detail: String = "") : PlaybackError(detail)
     /** DRM-protected content no external engine can read: stop and explain. */
     class Drm(detail: String = "") : PlaybackError(detail)
@@ -109,7 +111,7 @@ data class EngineTrack(
  * The one contract every engine implements. Engines never know about each
  * other, never touch audio focus / MediaSession / notification (those live
  * at the Controller / host layer), and never hold state the Controller needs
- * to survive a new item (position, volume, speed live at the Controller).
+ * to survive a new item (position, volume live at the Controller).
  */
 interface IPlayerEngine {
     val id: EngineId
@@ -131,8 +133,8 @@ interface IPlayerEngine {
     fun pause()
     fun seekTo(positionMs: Long)
 
-    /** 0–200. 0–100 maps to player volume, 100–200 to the internal gain stage. */
-    fun setVolumeGain(percent: Int)
+    /** 0–100, within the device volume range. */
+    fun setVolumePercent(percent: Int)
 
     fun positionMs(): Long
     fun durationMs(): Long

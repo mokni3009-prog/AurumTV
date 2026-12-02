@@ -10,7 +10,6 @@ import com.aurumtv.app.selftest.SelfTestRunner
 import com.aurumtv.app.settings.KidsLock
 import com.aurumtv.app.settings.SettingsStore
 import com.aurumtv.app.settings.SleepTimer
-import com.aurumtv.app.player.DecoderPrewarm
 import com.aurumtv.app.update.UpdateChecker
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -47,7 +46,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Field ANR/init-failure fix (2026-12-02): only the crash handler,
  * ANR watchdog, background-flush lifecycle registration and KidsLock
  * reset run on the main thread. Settings/disk/report/self-test/
- * prewarm/sleep/update/session-marker work runs sequentially on one
+ * sleep/update/session-marker work runs sequentially on one
  * daemon thread, preserving the order above without blocking
  * Application.onCreate or first-frame startup.
  *
@@ -96,7 +95,6 @@ object AppBootstrap {
             }
             step(context, "flush-reports") { ErrorReporter.flushPendingReports(context) }
             step(context, "self-test") { SelfTestRunner.runAsync(context) }
-            step(context, "decoder-prewarm") { DecoderPrewarm.start() }
             step(context, "sleep-timer") { SleepTimer.rearmAfterRestart(context) }
             step(context, "update-check") {
                 if (SettingsStore(context).checkUpdatesAtStartup) {

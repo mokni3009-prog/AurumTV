@@ -1,15 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  AURUM TV — strings for the Settings / Equalizer / PIN / self-test / update
-  screens (default language: French). Full translations in values-en and
-  values-ar. There is NO "Qualité" setting anywhere (decision 38): the
-  player always gives the highest possible picture quality.
--->
+<!-- Settings strings (FR default). -->
 <resources>
     <!-- Sections (8) -->
     <string name="section_playback">Moteur de lecture</string>
     <string name="section_live">Tampon &amp; stabilité du direct</string>
-    <string name="section_network">Réseau</string>
     <string name="section_audio_subs">Audio &amp; sous-titres</string>
     <string name="section_lists_parental">Listes &amp; contrôle parental</string>
     <string name="section_interface">Interface</string>
@@ -19,53 +13,37 @@
     <string name="setting_engine">Moteur de lecture</string>
     <string name="setting_hw_decode">Décodage matériel (HW)</string>
     <string name="setting_buffer">Tampon</string>
-    <string name="setting_auto_reconnect">Reconnexion automatique</string>
-    <string name="setting_resume_network">Reprise après coupure réseau</string>
     <string name="setting_skip_intro">Saut automatique de l’intro</string>
     <string name="setting_skip_credits">Saut automatique du générique</string>
     <string name="setting_autoplay_next">Lecture automatique de l’épisode suivant</string>
     <string name="setting_background">Lecture en arrière-plan</string>
     <string name="setting_pip">Picture-in-Picture automatique</string>
     <string name="setting_sleep_timer">Minuteur d’arrêt</string>
-    <string name="setting_volume_boost">Amplification du volume (jusqu’à 200 %)</string>
     <string name="setting_equalizer">Égaliseur (10 bandes)</string>
     <string name="setting_chromecast">Chromecast</string>
     <!-- 1. Lecture — summaries -->
-    <string name="summary_engine">ExoPlayer ou VLC, choisi par vous seul. Le changement s’applique à la prochaine lecture.</string>
+    <string name="summary_engine">mpv (par défaut), VLC ou ExoPlayer, choisi par vous seul. Le changement s’applique à la prochaine lecture.</string>
     <string name="summary_hw_decode">Utilise le décodeur matériel de l’appareil quand il est disponible.</string>
     <string name="summary_buffer">Taille du tampon de lecture : plus grand = plus stable, plus lent à démarrer.</string>
-    <string name="summary_auto_reconnect">Reprend la lecture tout seul quand le flux coupe brièvement.</string>
-    <string name="summary_resume_network">Reprend la lecture là où elle s’était arrêtée après une coupure réseau.</string>
     <string name="summary_skip_intro">Saute automatiquement le générique d’ouverture des séries.</string>
     <string name="summary_skip_credits">Saute automatiquement le générique de fin.</string>
     <string name="summary_autoplay_next">Lance l’épisode suivant tout seul à la fin de l’épisode.</string>
     <string name="summary_background">Continue la lecture quand vous quittez l’application.</string>
     <string name="summary_pip">Passe en petite fenêtre quand vous appuyez sur Accueil pendant une vidéo.</string>
     <string name="summary_sleep_timer">Arrête la lecture après la durée choisie — à la fin de l’épisode en cours pour les films et séries, jamais au milieu.</string>
-    <string name="summary_volume_boost">Augmente le volume au-delà du maximum du système (jusqu’à 200 %).</string>
     <string name="summary_equalizer">Ouvre l’égaliseur 10 bandes pour régler le son.</string>
     <string name="summary_chromecast">Envoie la lecture vers un appareil Chromecast.</string>
 
     <!-- 2. Direct & stabilité — titles -->
     <string name="setting_live_latency">Latence du direct (délai cible)</string>
-    <string name="setting_low_latency">Mode faible latence (sport)</string>
-    <string name="setting_live_catchup">Rattrapage automatique du direct</string>
     <string name="setting_preload">Préchargement des chaînes voisines (zapping rapide)</string>
     <string name="setting_timeshift">Timeshift (retour en arrière sur le direct)</string>
-    <string name="setting_reconnect_attempts">Tentatives de reconnexion</string>
-    <string name="setting_lower_quality">Baisser la qualité après 3 coupures</string>
     <!-- 2. Direct & stabilité — summaries -->
     <string name="summary_live_latency">Délai entre le direct réel et ce que vous voyez : plus court = plus proche du live, plus long = plus stable.</string>
-    <string name="summary_low_latency">Réduit le délai au minimum pour le sport en direct ; un peu moins stable si le réseau faiblit.</string>
-    <string name="summary_live_catchup">Accélère légèrement la lecture (1,02–1,04×) pour revenir au bord du direct quand vous êtes en retard.</string>
     <string name="summary_preload">Prépare la chaîne suivante et précédente pendant que vous naviguez pour zapper plus vite.</string>
     <string name="summary_timeshift">Permet de revenir en arrière pendant le direct (pause et −10 s) grâce à une mémoire tampon de 30 minutes.</string>
-    <string name="summary_reconnect_attempts">Nombre d’essais silencieux avant d’afficher une erreur quand le flux coupe.</string>
-    <string name="summary_lower_quality">Si le flux coupe 3 fois de suite, descend d’un cran de qualité pour stabiliser, puis remonte seul. Désactivé par défaut : la qualité maximale reste la règle.</string>
 
     <!-- 3. Réseau -->
-    <string name="setting_dns">DNS</string>
-    <string name="summary_dns">Serveur DNS utilisé pour résoudre les adresses des flux.</string>
 
     <!-- 4. Audio & sous-titres — titles -->
     <string name="setting_audio_delay">Délai audio</string>
@@ -101,29 +79,25 @@
     <!-- 7. Interface — titles -->
     <string name="setting_language">Langue</string>
     <string name="setting_gold_theme">Thème Or complet</string>
-    <string name="setting_tmdb">Métadonnées TMDB (affiches et infos)</string>
     <!-- 7. Interface — summaries -->
     <string name="summary_language">Français / English / العربية. Toute l’interface change d’un coup.</string>
     <string name="summary_gold_theme">L’identité dorée complète d’AURUM TV sur toute l’interface.</string>
-    <string name="summary_tmdb">Récupère affiches et infos des films/séries depuis TMDB (nécessite votre clé). Optionnel, désactivé par défaut.</string>
 
     <!-- 8. Mises à jour & diagnostics — titles -->
     <string name="setting_error_reports">Rapports d’erreurs</string>
     <string name="setting_check_updates">Vérifier les mises à jour au démarrage</string>
-    <string name="setting_stats">Statistiques de lecture (Stats for Nerds)</string>
     <!-- 8. Mises à jour & diagnostics — summaries -->
     <string name="summary_error_reports">Envoie un rapport anonyme en cas de plantage (aucune donnée personnelle, aucun lien).</string>
     <string name="summary_check_updates">Vérifie s’il y a une nouvelle version au démarrage (téléchargement depuis GitHub).</string>
-    <string name="summary_stats">Affiche pendant la lecture : vitesse, tampon, images perdues, résolution.</string>
 
     <string name="setting_unknown">Réglage</string>
     <string name="summary_unknown"></string>
 
     <!-- Segmented value labels -->
-    <string name="buffer_low">Faible</string>
-    <string name="buffer_balanced">Équilibré</string>
-    <string name="buffer_high">Élevé</string>
-    <string name="buffer_max">Maximum</string>
+    <string name="buffer_petit">Petit</string>
+    <string name="buffer_moyen">Moyen</string>
+    <string name="buffer_grand">Grand</string>
+    <string name="buffer_tres_grand">Très grand</string>
     <string name="value_seconds">%1$s s</string>
     <string name="value_minutes">%1$s min</string>
     <string name="value_off">Désactivé</string>
@@ -193,11 +167,11 @@
     <string name="update_error">Impossible de vérifier la mise à jour.</string>
     <string name="update_installed">Mise à jour installée.</string>
     <string name="update_install_failed">Échec de l’installation de la mise à jour</string>
-    <string name="section_playback_desc">Deux moteurs natifs — ExoPlayer et VLC. Le moteur choisi par vous est utilisé seul, sans bascule automatique.</string>
+    <string name="section_playback_desc">Trois moteurs natifs — mpv, VLC et ExoPlayer. Le moteur choisi par vous est utilisé seul, sans bascule automatique.</string>
     <string name="section_live_desc">Pré-chargement du flux pour une lecture fluide sans coupures.</string>
     <string name="section_interface_desc">Langue et apparence — thème Or appliqué à toutes les interfaces.</string>
     <string name="section_lists_parental_desc">Listes, actualisation et code parental.</string>
-    <string name="section_network_desc">Connexion utilisée pour les flux — DNS et reconnexion.</string>
     <string name="section_audio_subs_desc">Audio, sous-titres et égaliseur — appliqués à chaque lecture.</string>
     <string name="section_updates_desc">Entretien de l\'application et contrôle automatique du lecteur.</string>
+    <string name="setting_enable">Activer</string>
 </resources>

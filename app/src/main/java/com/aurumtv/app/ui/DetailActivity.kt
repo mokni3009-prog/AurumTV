@@ -11,7 +11,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import coil.load
 import com.aurumtv.app.R
 import com.aurumtv.app.data.ContentStore
 import com.aurumtv.app.data.EpisodeEntity
@@ -140,10 +139,8 @@ class DetailActivity : AurumActivity() {
     }
 
     private fun showMovie(m: MovieEntity, pkgName: String) {
-        fdArt.load(m.posterUrl ?: m.logoUrl) {
-            placeholder(R.drawable.bg_art)
-            error(R.drawable.bg_art)
-        }
+        fdArt.setImageDrawable(null)
+        fdArt.setBackgroundResource(R.drawable.bg_art)
         fdRating.text = m.rating ?: ""
         fdRating.visibility = if (m.rating.isNullOrBlank()) View.GONE else View.VISIBLE
         fdTitle.text = m.displayNameOverride ?: m.name
@@ -166,10 +163,8 @@ class DetailActivity : AurumActivity() {
     }
 
     private fun showSeries(s: SeriesEntity, pkgName: String) {
-        fdArt.load(s.posterUrl) {
-            placeholder(R.drawable.bg_art)
-            error(R.drawable.bg_art)
-        }
+        fdArt.setImageDrawable(null)
+        fdArt.setBackgroundResource(R.drawable.bg_art)
         fdRating.text = s.rating ?: ""
         fdRating.visibility = if (s.rating.isNullOrBlank()) View.GONE else View.VISIBLE
         fdTitle.text = s.displayNameOverride ?: s.title

@@ -9,7 +9,6 @@ import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import coil.load
 import com.aurumtv.app.R
 import com.aurumtv.app.data.ContentStore
 import com.aurumtv.app.data.M3uParser
@@ -336,13 +335,8 @@ class MoviesActivity : ListScreenBase() {
 
     private fun showDetail(movie: MovieEntity) {
         detailPanel.visibility = View.VISIBLE
-        detailArt.load(movie.posterUrl ?: movie.logoUrl) {
-            placeholder(R.drawable.bg_art)
-            error(R.drawable.bg_art)
-            listener(onError = { _, result ->
-                reportPosterError("movies", "FILM", result.throwable.javaClass.simpleName)
-            })
-        }
+        detailArt.setImageDrawable(null)
+        detailArt.setBackgroundResource(R.drawable.bg_art)
         detailTitle.text = movie.displayNameOverride ?: movie.name
         val meta = listOfNotNull(
             movie.year?.toString(),

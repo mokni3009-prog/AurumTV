@@ -108,42 +108,6 @@ abstract class AurumActivity : AppCompatActivity() {
         // reverse landscape (owner defect 2026-12-02: interface spins).
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         AurumFullScreen.apply(window)
-        requestFullHdDisplayMode()
-    }
-
-    /**
-     * Full HD rendering resolution (owner order 2026-12-02): request
-     * the display mode closest to 1920x1080 that the panel actually
-     * supports. This is resolution only — layout stays responsive
-     * with no fixed dimensions. A panel below Full HD (e.g. 720p
-     * phone) physically cannot exceed its native mode; the highest
-     * supported mode at or below Full HD is requested instead.
-     */
-    private fun requestFullHdDisplayMode() {
-        try {
-            @Suppress("DEPRECATION")
-            val display = windowManager.defaultDisplay ?: return
-            val modes = display.supportedModes ?: return
-            if (modes.isEmpty()) return
-            // Landscape modes only: a portrait mode (720x1600) has
-            // the same area as its landscape twin and must never win.
-            val choices = modes.map {
-                com.aurumtv.app.report.ImageQualityMonitor.DisplayModeChoice(
-                    it.physicalWidth, it.physicalHeight, it.refreshRate,
-                )
-            }
-            val index = com.aurumtv.app.report.ImageQualityMonitor
-                .chooseFullHdModeIndex(choices)
-            if (index < 0) return
-            val chosen = modes[index]
-            val attrs = window.attributes
-            if (attrs.preferredDisplayModeId != chosen.modeId) {
-                attrs.preferredDisplayModeId = chosen.modeId
-                window.attributes = attrs
-            }
-        } catch (_: Throwable) {
-            // Display mode request is best-effort; never block UI.
-        }
     }
 
     /**

@@ -1,17 +1,20 @@
 AURUM TV — Open-source licences / Licences open source
 
-This app uses the following open-source component. Its full licence
-text is included in this app (res/raw: lgpl_2_1.txt). A screen to display
-it inside the app is a decision for the owner (no such screen exists in
-the interactive prototype yet).
+This app uses the following open-source components. Their full licence
+texts are included in this app (res/raw: lgpl_2_1.txt, gpl_3_0.txt).
 
 1. libVLC 3.7.8 (VideoLAN, LibVLC-Android) — GNU Lesser General Public
    License v2.1 (LGPL-2.1)
    Source: https://code.videolan.org/videolan/libvlcjni
 
-(Decision 45, implementation doc §18: VLC components are under LGPL
+2. libmpv (mpv 0.42.0 + FFmpeg 9.1 + libplacebo, via the midasvo
+   libmpv-android AAR 1.4.0) — GNU General Public License v3.0 or
+   later (GPL-3.0-or-later)
+   Source: https://github.com/mpv-player/mpv
+           https://github.com/midasvo/libmpv-android
+
+(Implementation doc §18: VLC/mpv/FFmpeg components are under GPL/LGPL
 and the build must respect their terms — correct versions, separate
-native libraries, and the licence text included in the app.
-mpv was removed by owner decision 2026-12-02 (decision 49): the
-libmpv / mpv-core / FFmpeg sections and the GPL-3.0 / GPL-2.0 texts
-were removed with it.)
+native libraries, and the licence texts included in the app. mpv was
+restored as the default engine by owner decision 2026-12-02, with
+compileSdk raised to 37.)

@@ -25,7 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * SettingsFragment — the Settings screen (39 real settings, 7 sections).
+ * SettingsFragment — the Settings screen (29 real settings, 7 sections).
  *
  * Hosted by the UI agent's SettingsActivity in its FragmentContainerView
  * (`id=settingsContainer`). The fragment never touches lists, profiles
@@ -36,11 +36,11 @@ import kotlinx.coroutines.launch
  * cycles a segmented setting; the switch on a toggle row is the row
  * itself (no second focusable control inside a row).
  *
- * The 39 settings come from [SettingsStore.ALL_SETTINGS]; the section
+ * The 29 settings come from [SettingsStore.ALL_SETTINGS]; the section
  * order and the defaults are the registry's. A 40th UI row — the
  * self-test status (last auto-run result + "run again") — is shown at
  * the end of the last section. It is NOT a setting and is NOT in the
- * registry (the self-test `settings-39` check counts the registry only).
+ * registry (the self-test `settings-32` check counts the registry only).
  *
  * Parental code (#29) flow, all through [PinPadDialog] + [KidsLock]:
  * no code → set (enter twice, must match); code set → change (old code
@@ -357,36 +357,33 @@ class SettingsFragment : Fragment() {
         )
         override var onHighlighted: (() -> Unit)? = null
 
-        // Prototype v49 card order. Registry sections are regrouped only
-        // where the prototype places the same setting in another card
-        // (buffer/reconnect in Live, reconnect attempts in Network,
-        // equalizer in Audio). All 39 registry settings remain present.
+        // Card order. Registry sections are regrouped only where the
+        // same setting sits in another card (buffer in Live,
+        // equalizer in Audio). All 29 registry settings remain present.
         private val cards: List<Pair<Int, List<String>>> = listOf(
             SettingsStore.SECTION_PLAYBACK to listOf(
                 "engine", "hw_decode", "sleep_timer", "skip_intro",
                 "skip_credits", "autoplay_next_episode", "background_playback",
-                "pip_auto", "volume_boost_200", "chromecast",
+                "pip_auto", "chromecast",
             ),
             SettingsStore.SECTION_LIVE to listOf(
-                "buffer_size", "auto_reconnect", "resume_after_network_cut",
+                "buffer_size",
                 "live_latency", "preload_neighbors", "timeshift",
-                "low_latency_mode", "live_catchup", "lower_quality_after_cuts",
             ),
             SettingsStore.SECTION_INTERFACE to listOf(
-                "language", "gold_theme", "tmdb_metadata",
+                "language", "gold_theme",
             ),
             SettingsStore.SECTION_LISTS_PARENTAL to listOf(
                 "manage_lists", "parental_code", "parental_adult_categories",
                 "kids_lock", "auto_update_lists_startup", "new_packages_visible",
                 "reset_lists",
             ),
-            SettingsStore.SECTION_NETWORK to listOf("dns", "reconnect_attempts"),
             SettingsStore.SECTION_AUDIO_SUBS to listOf(
                 "audio_delay", "dual_subtitles", "subtitle_offset",
                 "online_subtitles", "equalizer_enabled",
             ),
             SettingsStore.SECTION_UPDATES to listOf(
-                "error_reports", "check_updates_startup", "stats_for_nerds",
+                "error_reports", "check_updates_startup",
             ),
         )
 
@@ -640,7 +637,6 @@ class SettingsFragment : Fragment() {
 private fun sectionTitleRes(section: Int): Int = when (section) {
     SettingsStore.SECTION_PLAYBACK -> R.string.section_playback
     SettingsStore.SECTION_LIVE -> R.string.section_live
-    SettingsStore.SECTION_NETWORK -> R.string.section_network
     SettingsStore.SECTION_AUDIO_SUBS -> R.string.section_audio_subs
     SettingsStore.SECTION_LISTS_PARENTAL -> R.string.section_lists_parental
     SettingsStore.SECTION_INTERFACE -> R.string.section_interface
@@ -651,7 +647,6 @@ private fun sectionTitleRes(section: Int): Int = when (section) {
 private fun sectionDescRes(section: Int): Int = when (section) {
     SettingsStore.SECTION_PLAYBACK -> R.string.section_playback_desc
     SettingsStore.SECTION_LIVE -> R.string.section_live_desc
-    SettingsStore.SECTION_NETWORK -> R.string.section_network_desc
     SettingsStore.SECTION_AUDIO_SUBS -> R.string.section_audio_subs_desc
     SettingsStore.SECTION_LISTS_PARENTAL -> R.string.section_lists_parental_desc
     SettingsStore.SECTION_INTERFACE -> R.string.section_interface_desc
@@ -663,25 +658,17 @@ private fun settingTitleRes(id: String): Int = when (id) {
     "engine" -> R.string.setting_engine
     "hw_decode" -> R.string.setting_hw_decode
     "buffer_size" -> R.string.setting_buffer
-    "auto_reconnect" -> R.string.setting_auto_reconnect
-    "resume_after_network_cut" -> R.string.setting_resume_network
     "skip_intro" -> R.string.setting_skip_intro
     "skip_credits" -> R.string.setting_skip_credits
     "autoplay_next_episode" -> R.string.setting_autoplay_next
     "background_playback" -> R.string.setting_background
     "pip_auto" -> R.string.setting_pip
     "sleep_timer" -> R.string.setting_sleep_timer
-    "volume_boost_200" -> R.string.setting_volume_boost
     "equalizer_enabled" -> R.string.setting_equalizer
     "chromecast" -> R.string.setting_chromecast
     "live_latency" -> R.string.setting_live_latency
-    "low_latency_mode" -> R.string.setting_low_latency
-    "live_catchup" -> R.string.setting_live_catchup
     "preload_neighbors" -> R.string.setting_preload
     "timeshift" -> R.string.setting_timeshift
-    "reconnect_attempts" -> R.string.setting_reconnect_attempts
-    "lower_quality_after_cuts" -> R.string.setting_lower_quality
-    "dns" -> R.string.setting_dns
     "audio_delay" -> R.string.setting_audio_delay
     "dual_subtitles" -> R.string.setting_dual_subtitles
     "subtitle_offset" -> R.string.setting_subtitle_offset
@@ -695,10 +682,8 @@ private fun settingTitleRes(id: String): Int = when (id) {
     "reset_lists" -> R.string.setting_reset_lists
     "language" -> R.string.setting_language
     "gold_theme" -> R.string.setting_gold_theme
-    "tmdb_metadata" -> R.string.setting_tmdb
     "error_reports" -> R.string.setting_error_reports
     "check_updates_startup" -> R.string.setting_check_updates
-    "stats_for_nerds" -> R.string.setting_stats
     else -> R.string.setting_unknown
 }
 
@@ -707,25 +692,17 @@ private fun settingSummaryRes(id: String): Int = when (id) {
     "engine" -> R.string.summary_engine
     "hw_decode" -> R.string.summary_hw_decode
     "buffer_size" -> R.string.summary_buffer
-    "auto_reconnect" -> R.string.summary_auto_reconnect
-    "resume_after_network_cut" -> R.string.summary_resume_network
     "skip_intro" -> R.string.summary_skip_intro
     "skip_credits" -> R.string.summary_skip_credits
     "autoplay_next_episode" -> R.string.summary_autoplay_next
     "background_playback" -> R.string.summary_background
     "pip_auto" -> R.string.summary_pip
     "sleep_timer" -> R.string.summary_sleep_timer
-    "volume_boost_200" -> R.string.summary_volume_boost
     "equalizer_enabled" -> R.string.summary_equalizer
     "chromecast" -> R.string.summary_chromecast
     "live_latency" -> R.string.summary_live_latency
-    "low_latency_mode" -> R.string.summary_low_latency
-    "live_catchup" -> R.string.summary_live_catchup
     "preload_neighbors" -> R.string.summary_preload
     "timeshift" -> R.string.summary_timeshift
-    "reconnect_attempts" -> R.string.summary_reconnect_attempts
-    "lower_quality_after_cuts" -> R.string.summary_lower_quality
-    "dns" -> R.string.summary_dns
     "audio_delay" -> R.string.summary_audio_delay
     "dual_subtitles" -> R.string.summary_dual_subtitles
     "subtitle_offset" -> R.string.summary_subtitle_offset
@@ -739,27 +716,22 @@ private fun settingSummaryRes(id: String): Int = when (id) {
     "reset_lists" -> R.string.summary_reset_lists
     "language" -> R.string.summary_language
     "gold_theme" -> R.string.summary_gold_theme
-    "tmdb_metadata" -> R.string.summary_tmdb
     "error_reports" -> R.string.summary_error_reports
     "check_updates_startup" -> R.string.summary_check_updates
-    "stats_for_nerds" -> R.string.summary_stats
     else -> R.string.summary_unknown
 }
 
 /** Display label for a segmented value. */
 private fun segmentedValueLabel(context: Context, id: String, value: String): String = when (id) {
-    "engine" -> if (value == "vlc") "VLC" else "ExoPlayer"
+    "engine" -> when (value) { "vlc" -> "VLC"; "exo" -> "ExoPlayer"; else -> "mpv" }
     "buffer_size" -> when (value) {
         "low" -> context.getString(R.string.buffer_low)
         "high" -> context.getString(R.string.buffer_high)
-        "max" -> context.getString(R.string.buffer_max)
         else -> context.getString(R.string.buffer_balanced)
     }
     "live_latency" -> context.getString(R.string.value_seconds, value)
-    "reconnect_attempts" -> value
     "sleep_timer" -> if (value == "off") context.getString(R.string.value_off)
         else context.getString(R.string.value_minutes, value)
-    "dns" -> if (value == "cloudflare") "Cloudflare (1.1.1.1)" else "Google (8.8.8.8)"
     "audio_delay", "subtitle_offset" -> when (value) {
         "0" -> "0 ms"
         else -> "$value ms"

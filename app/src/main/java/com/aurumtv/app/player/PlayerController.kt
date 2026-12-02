@@ -17,14 +17,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
 import com.aurumtv.app.report.ErrorReporter
 import com.aurumtv.app.report.LiveStabilityProbe
-import com.aurumtv.app.settings.SettingsStore
-import kotlin.coroutines.resume
 
 /**
  * The API the UI layer (`PlayerActivity`) consumes. This is the exact
@@ -38,14 +33,12 @@ import kotlin.coroutines.resume
  *   pinned mode never switches); snapshot (position/volume) re-applied to
  *   the next engine; live resumes from the live edge, VOD from the saved
  *   position.
- * - `three-layer-recovery` — the recovery loop only moves down the layers
- *   (L1 → L2 → FAILED); budgets reset on sustained healthy playback.
- * - `runtime-watchdogs` — [StallDetector] sampled on its own 2 s coroutine
- *   loop (never on player events), gated on "user wants playback" (a pause
- *   is never a stall); prepare/first-frame timeout 15 s VOD / 10 s live
- *   (W4); the watchdog only REPORTS — [StabilityCoordinator] decides.
- * - `media3-live-only-streaming` — live has no DVR window: seek is a
- *   no-op on live items, resume always snaps to the live edge.
+ * - Failure verdict — [StabilityCoordinator] ends every error in Fail
+ *   in the selected engine: no automatic retry, no second source,
+ *   no engine switching (owner 2026-12-02).
+ * - Timeshift is ACTIVE (owner 2026-12-02, 200 MB internal cap):
+ *   live seek goes to the selected engine's timeshift window;
+ *   resume still starts from the live edge.
  * - `kotlin-concurrency-and-flow` / `android-coroutines` — one owned
  *   scope (an explicit lifecycle: this controller), no GlobalScope,
  *   `MutableStateFlow` exposed read-only via `asStateFlow()`,
@@ -54,23 +47,28 @@ import kotlin.coroutines.resume
  * - `media3-lifecycle-state` — acquire/release exactly once per host
  *   lifecycle: after [release] this controller is dead.
  *
- * Threading: everything, including the watchdog sampler, runs on the Main
- * dispatcher (engine callbacks arrive on Main; ExoPlayer and libVLC are
- * both driven from Main). The sampler only delays between samples; it
- * never blocks Main, and sampling ExoPlayer off its application thread
- * crashes with IllegalStateException (field reports 2026-12-02). Audio
+ * Threading: everything runs on the Main dispatcher (engine callbacks
+ * arrive on Main; ExoPlayer and libVLC are both driven from Main).
+ * Audio
  * focus, MediaSession and notification are
  * owned by the host (Activity/service), not here — that is what lets a
  * second lightweight PlayerController instance be the preview player
  * without ever stealing focus from the main player.
  */
 enum class EngineMode {
-    EXO, VLC;
+    MPV, VLC, EXO;
 
     companion object {
-        /** AUTO removed: only explicit VLC survives; auto/missing/invalid -> EXO. */
-        fun fromSetting(value: String?): EngineMode =
-            if (value == "vlc") VLC else EXO
+        /**
+         * mpv is the default (owner 2026-12-02). Only an explicit
+         * vlc/exo choice overrides it; auto/missing/invalid -> MPV.
+         * There is no automatic switching between engines.
+         */
+        fun fromSetting(value: String?): EngineMode = when (value) {
+            "vlc" -> VLC
+            "exo" -> EXO
+            else -> MPV
+        }
     }
 }
 
@@ -78,15 +76,6 @@ data class PlaybackItem @JvmOverloads constructor(
     val url: String,
     val title: String,
     val isLive: Boolean,
-    /** Optional L3 failover source; null keeps every existing caller unchanged. */
-    val alternateUrl: String? = null,
-    /**
-     * Lazy L3 source resolver (same channel, another enabled
-     * profile). Invoked at most once, only after a non-permanent
-     * failure, so primary playback is never delayed by the lookup.
-     * The returned URL stays on-device and is never reported.
-     */
-    val alternateUrlProvider: (suspend () -> String?)? = null,
     /** Adjacent live URLs for forced-on preload; never reported. */
     val adjacentUrls: List<String> = emptyList(),
 )
@@ -113,8 +102,8 @@ class PlayerController(
     private val _state = MutableStateFlow<PlayerState>(PlayerState.Buffering)
     fun state(): StateFlow<PlayerState> = _state.asStateFlow()
 
-    private var engineMode: EngineMode = EngineMode.EXO
-    private var volumeGainPercent: Int = 100
+    private var engineMode: EngineMode = EngineMode.MPV
+    private var volumePercent: Int = 100
     private var surface: Surface? = null
     private var subtitleView: SubtitleView? = null
 
@@ -125,19 +114,11 @@ class PlayerController(
 
     private var playbackJob: Job? = null
     private var observerJob: Job? = null
-    private var watchdogJob: Job? = null
     private var recoveryJob: Job? = null
     private var preloadJob: Job? = null
 
-    // Offline defer (coexist S3): bounded waits for the network to return.
-    private var offlineDeferCount: Int = 0
-    private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var playbackNetworkCallback: ConnectivityManager.NetworkCallback? = null
     private var networkLostDuringPlayback: Boolean = false
-
-    init {
-        WatchdogSupervisor.init(appContext)
-    }
 
     fun attachSurface(surface: Surface) {
         if (!surface.isValid) {
@@ -165,14 +146,11 @@ class PlayerController(
 
     fun play(item: PlaybackItem) {
         // A new play() cancels everything of the previous item — including
-        // a recovery in flight — and releases the old engine first.
-        unregisterNetworkCallbackForDefer()
+        // a verdict in flight — and releases the old engine first.
         registerPlaybackNetworkCallback()
-        offlineDeferCount = 0
         playbackJob?.cancel()
         recoveryJob?.cancel()
         observerJob?.cancel()
-        watchdogJob?.cancel()
         preloadJob?.cancel()
         releaseActiveEngine()
         currentItem = item
@@ -235,14 +213,30 @@ class PlayerController(
     }
 
     fun seekBy(seconds: Long) {
-        if (currentItem?.isLive == true) return // live-only: no DVR window
+        // Live seek = Timeshift (active); VOD seek as usual.
         val engine = activeEngine ?: return
         engine.seekTo((engine.positionMs() + seconds * 1000).coerceAtLeast(0))
     }
 
     fun seekTo(positionMs: Long) {
-        if (currentItem?.isLive == true) return // live-only: no DVR window
         activeEngine?.seekTo(positionMs.coerceAtLeast(0))
+    }
+
+    /**
+     * CDN probing + adjacent prefetch (owner 2026-12-02: keep and
+     * activate). Bounded background fetch of neighbouring live
+     * channels; metered/low-memory gate inside the support object.
+     * URLs are never reported.
+     */
+    fun preloadAdjacent(urls: List<String>) {
+        if (urls.isEmpty() || previewMode) return
+        preloadJob?.cancel()
+        val engine = engineMode.name.lowercase()
+        preloadJob = scope.launch(Dispatchers.IO) {
+            StabilityNetworkSupport.prefetchAdjacent(
+                appContext, urls, bufferedMs = 10_000L, engine = engine,
+            )
+        }
     }
 
     /** Applies from the NEXT playback, never mid-playback (plan §4). */
@@ -250,9 +244,9 @@ class PlayerController(
         engineMode = mode
     }
 
-    fun setVolumeGain(percent: Int) {
-        volumeGainPercent = percent.coerceIn(0, 200)
-        activeEngine?.setVolumeGain(volumeGainPercent)
+    fun setVolumePercent(percent: Int) {
+        volumePercent = percent.coerceIn(0, 100)
+        activeEngine?.setVolumePercent(volumePercent)
     }
 
     fun positionMs(): Long = activeEngine?.positionMs() ?: 0L
@@ -260,34 +254,6 @@ class PlayerController(
     fun durationMs(): Long = activeEngine?.durationMs() ?: 0L
 
     /** Measured stats (#148-151) from whichever engine is active. */
-    fun statsSnapshot(): StabilityMissingPolicy.StatsSnapshot =
-        when (val engine = activeEngine) {
-            is ExoEngine -> engine.statsSnapshot()
-            is VlcEngine -> engine.statsSnapshot()
-            else -> StabilityMissingPolicy.StatsSnapshot(
-                engine = engine?.id?.name ?: "none",
-                capturedAtMs = System.currentTimeMillis(),
-            )
-        }
-
-    /**
-     * Adjacent/fast-zap preload (#14/#15/#63/#147) is retained but
-     * its optional direct network egress is suspended until the
-     * owner chooses an intermediary/VPN/proxy. StabilityNetworkSupport
-     * therefore performs no request in this build.
-     */
-    fun preloadAdjacent(urls: List<String>) {
-        if (previewMode || urls.isEmpty()) return
-        preloadJob?.cancel()
-        val engine = activeEngine?.id?.name ?: engineMode.name
-        preloadJob = scope.launch(Dispatchers.IO) {
-            runCatching {
-                StabilityNetworkSupport.prefetchAdjacent(
-                    appContext, urls, bufferedMs = 10_000L, engine = engine,
-                )
-            }
-        }
-    }
 
     // ---- audio / subtitle tracks (passthrough to the active engine) ----
 
@@ -320,13 +286,10 @@ class PlayerController(
     }
 
     fun release() {
-        unregisterNetworkCallbackForDefer()
         unregisterPlaybackNetworkCallback()
-        offlineDeferCount = 0
         playbackJob?.cancel()
         recoveryJob?.cancel()
         observerJob?.cancel()
-        watchdogJob?.cancel()
         preloadJob?.cancel()
         releaseActiveEngine()
         subtitleView = null
@@ -345,7 +308,7 @@ class PlayerController(
     /**
      * One attempt on one engine: prepare, then wait for Playing (video
      * actually rendering), Error, or Ended — or the prepare/first-frame
-     * timeout (W4: 15 s VOD / 10 s live), which counts as an engine crash.
+     * timeout (15 s VOD / 10 s live), which counts as an engine crash.
      */
     private suspend fun attemptOn(
         engine: IPlayerEngine,
@@ -362,7 +325,6 @@ class PlayerController(
             is EngineState.Error -> AttemptOutcome.Failed(outcome.error)
             is EngineState.Ended -> AttemptOutcome.Ended
             null -> {
-                WatchdogSupervisor.record(WatchdogSupervisor.W4)
                 val diagnostic = runCatching { engine.prepareDiagnostic() }
                     .getOrDefault(emptyMap())
                 // Audio-only technique failure only on evidence of
@@ -397,10 +359,10 @@ class PlayerController(
     }
 
     /**
-     * A recovery retry must not prepare without a video surface
-     * (field 2026-12-02: mid-playback TransientNetwork, retry
-     * prepared with surfaceAttached=false, first-frame deadline then
-     * gave up although the stream itself was fine). The surface can
+     * A prepare must not run without a video surface
+     * (field 2026-12-02: prepared with surfaceAttached=false, the
+     * first-frame deadline then gave up although the stream itself
+     * was fine). The surface can
      * be temporarily destroyed (background return / recreation);
      * attachSurface() forwards the recreated surface to the active
      * engine, so wait bounded for it instead of burning the attempt.
@@ -460,26 +422,16 @@ class PlayerController(
         }
     }
 
-    private fun progressFingerprint(engine: IPlayerEngine): String {
-        val stats = when (engine) {
-            is ExoEngine -> runCatching { engine.statsSnapshot() }.getOrNull()
-            is VlcEngine -> runCatching { engine.statsSnapshot() }.getOrNull()
-            else -> null
-        }
-        return listOf(
-            engine.positionMs(), engine.durationMs(),
-            stats?.bufferedMs ?: -1L,
-            stats?.width ?: -1, stats?.height ?: -1,
-        ).joinToString("|")
-    }
+    private fun progressFingerprint(engine: IPlayerEngine): String =
+        "${engine.positionMs()}|${engine.durationMs()}"
 
     /**
-     * The recovery loop. Starts with an attempt on [engine]; on failure it
-     * asks the coordinator and either retries the same engine (L1), hands
-     * over to the next engine (L2), or fails with a clear message. When
-     * [firstError] is given (mid-playback failure reported by the observer
-     * or the watchdog), the loop starts from the coordinator's verdict for
-     * that error instead of a fresh attempt.
+     * One attempt on the selected [engine]. On failure the coordinator
+     * verdict is Fail with the clear message — no automatic retry,
+     * no second source, no engine switching. When [firstError] is
+     * given (mid-playback failure reported by the observer), the
+     * verdict is taken for that error instead of a
+     * fresh attempt.
      */
     private suspend fun driveAttempts(
         item: PlaybackItem,
@@ -487,260 +439,56 @@ class PlayerController(
         engineId: EngineId,
         firstError: PlaybackError? = null,
     ) {
-        var currentEngine = engine
-        var currentEngineId = engineId
-        // activeItem changes only on L3 failover (alternateUrl consumed).
-        var activeItem = item
-        var alternateResolutionAttempts = 0
-        var alternateResolutionOutcome = "not-attempted"
-        // Attempt ledger: every engine failure in order, for the
-        // giveup chain (never only the final engine).
-        val attemptLedger = mutableListOf<Pair<String, String>>()
-        var outcome: AttemptOutcome = if (firstError != null) {
+        val outcome: AttemptOutcome = if (firstError != null) {
             AttemptOutcome.Failed(firstError)
         } else {
-            attemptOn(currentEngine, activeItem, resumePositionFor(activeItem))
+            attemptOn(engine, item, resumePositionFor(item))
         }
-        while (true) {
-            when (outcome) {
-                is AttemptOutcome.Playing -> {
-                    clearOfflineDefer()
-                    appContext.recoveryPrefs().edit()
-                        .remove("dead_${StabilityCoordinator.sourceKey(activeItem.url)}")
-                        .apply()
-                    coordinator.reportPlaying(activeItem, currentEngineId)
-                    preloadAdjacent(activeItem.adjacentUrls)
-                    startObserverAndWatchdog(currentEngine, activeItem, currentEngineId)
-                    return
+        when (outcome) {
+            is AttemptOutcome.Playing -> {
+                appContext.recoveryPrefs().edit()
+                    .remove("dead_${StabilityCoordinator.sourceKey(item.url)}")
+                    .apply()
+                coordinator.reportPlaying(item, engineId)
+                preloadAdjacent(item.adjacentUrls)
+                startObserver(engine, item, engineId)
+            }
+            is AttemptOutcome.Ended -> {
+                if (!previewMode) ErrorReporter.clearPlaybackMarker(appContext)
+                _state.value = PlayerState.Ended
+            }
+            is AttemptOutcome.Failed -> {
+                reportPlaybackFailure(engine, engineId, item, outcome.error)
+                val decision = coordinator.reportError(
+                    item, engineMode, engineId, outcome.error,
+                )
+                if (outcome.error is PlaybackError.SourceDead) {
+                    maybeDeleteDeadSource(item)
                 }
-                is AttemptOutcome.Ended -> {
-                    clearOfflineDefer()
-                    if (!previewMode) ErrorReporter.clearPlaybackMarker(appContext)
-                    _state.value = PlayerState.Ended
-                    return
-                }
-                is AttemptOutcome.Failed -> {
-                    attemptLedger += currentEngineId.name to
-                        outcome.error.javaClass.simpleName
-                    reportPlaybackFailure(currentEngine, currentEngineId, activeItem, outcome.error)
-                    // Coexist S3: offline + resume-after-cut on → defer
-                    // instead of burning the recovery ladder (see
-                    // deferUntilNetworkReturns). Checked before the
-                    // coordinator so budgets stay intact while offline.
-                    if (shouldDeferOffline(outcome.error)) {
-                        outcome = deferUntilNetworkReturns(
-                            activeItem, currentEngine, currentEngineId, outcome.error,
-                        )
-                        continue
-                    }
-                    if (activeItem.alternateUrl.isNullOrBlank() &&
-                        activeItem.alternateUrlProvider != null &&
-                        alternateResolutionAttempts < 2 &&
-                        alternateResolutionOutcome != "no-match" &&
-                        outcome.error !is PlaybackError.ProviderRefusal884 &&
-                        outcome.error !is PlaybackError.Drm
-                    ) {
-                        // Resolve before the coordinator verdict (L3
-                        // needs the URL present); a timeout/error may
-                        // re-resolve once on the next failure instead
-                        // of silently losing L3 for the whole item.
-                        alternateResolutionAttempts++
-                        val provider = activeItem.alternateUrlProvider
-                        var timedOut = false
-                        val resolved = try {
-                            withTimeoutOrNull(3_000L) {
-                                listOf(provider?.invoke())
-                            }.also { if (it == null) timedOut = true }
-                                ?.firstOrNull()
-                        } catch (t: Throwable) {
-                            if (t is kotlinx.coroutines.CancellationException) throw t
-                            alternateResolutionOutcome = "error"
-                            null
-                        }
-                        when {
-                            !resolved.isNullOrBlank() &&
-                                resolved != activeItem.url -> {
-                                alternateResolutionOutcome = "found"
-                                activeItem = activeItem.copy(alternateUrl = resolved)
-                                currentItem = activeItem
-                            }
-                            alternateResolutionOutcome != "error" ->
-                                alternateResolutionOutcome =
-                                    if (timedOut) "timeout"
-                                    else "no-match"
-                        }
-                    }
-                    when (val decision = coordinator.reportError(
-                        activeItem, engineMode, currentEngineId, outcome.error,
-                    )) {
-                        is StabilityCoordinator.LadderDecision.RetrySameEngine -> {
-                            // Informational aggregate, not an error:
-                            // retrying the selected engine is the
-                            // recovery working as designed. The
-                            // engine-failure report already carries
-                            // the incident and screenshot.
-                            ErrorReporter.reportTechnical(
-                                appContext, ErrorReporter.TYPE_STABILITY_STATUS,
-                                "playback", "retry-same-engine",
-                                mapOf(
-                                    "engine" to currentEngineId.name,
-                                    "delayMs" to decision.delayMs.toString(),
-                                    "isLive" to activeItem.isLive.toString(),
-                                    "classification" to "informational",
-                                ),
-                                attachScreenshot = false,
-                            )
-                            delay(decision.delayMs)
-                            outcome = attemptOn(
-                                currentEngine, activeItem, resumePositionFor(activeItem),
-                            )
-                        }
-                        is StabilityCoordinator.LadderDecision.TryAlternate -> {
-                            // L3 failover: play the alternate source once.
-                            // alternateUrl is consumed (null on the retry
-                            // item) so it can never loop; VOD position is
-                            // preserved, live resumes at the live edge.
-                            WatchdogSupervisor.record(WatchdogSupervisor.W5)
-                            val alternateUrl = activeItem.alternateUrl
-                            if (alternateUrl.isNullOrBlank()) {
-                                if (!previewMode) ErrorReporter.clearPlaybackMarker(appContext)
-                                releaseActiveEngine()
-                                _state.value = PlayerState.Error(
-                                    StabilityCoordinator.USER_MESSAGE_GENERIC,
-                                )
-                                return
-                            }
-                            // Privacy rule: no optional direct CDN
-                            // probe before L3. The approved alternate
-                            // feature itself is retained; probing is
-                            // suspended until an intermediary is chosen.
-                            when (
-                                StabilityMissingPolicy.alternateKind(
-                                    activeItem.url, alternateUrl,
-                                )
-                            ) {
-                                StabilityMissingPolicy.AlternateKind.HLS ->
-                                    LiveStabilityProbe.markActive(
-                                        appContext, 91, currentEngineId.name,
-                                    )
-                                StabilityMissingPolicy.AlternateKind.TS ->
-                                    LiveStabilityProbe.markActive(
-                                        appContext, 92, currentEngineId.name,
-                                    )
-                                StabilityMissingPolicy.AlternateKind.HOST,
-                                StabilityMissingPolicy.AlternateKind.ORIGIN -> {
-                                    LiveStabilityProbe.markActive(
-                                        appContext, 93, currentEngineId.name,
-                                    )
-                                    LiveStabilityProbe.markActive(
-                                        appContext, 177, currentEngineId.name,
-                                    )
-                                    LiveStabilityProbe.markActive(
-                                        appContext, 215, currentEngineId.name,
-                                    )
-                                }
-                                StabilityMissingPolicy.AlternateKind.OTHER -> Unit
-                            }
-                            if (!activeItem.isLive) {
-                                savedPositionMs = maxOf(
-                                    savedPositionMs, currentEngine.positionMs(),
-                                )
-                            }
-                            val alternateItem = activeItem.copy(
-                                url = alternateUrl, alternateUrl = null,
-                                alternateUrlProvider = null,
-                            )
-                            ErrorReporter.reportTechnical(
-                                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                                "playback", "l3-failover",
-                                mapOf(
-                                    "engine" to currentEngineId.name,
-                                    "isLive" to activeItem.isLive.toString(),
-                                    "errorClass" to outcome.error.javaClass.simpleName,
-                                ),
-                            )
-                            val firstEngine = coordinator.beginPlayback(
-                                alternateItem, engineMode,
-                            )
-                            if (firstEngine == null) {
-                                ErrorReporter.reportTechnical(
-                                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                                    "playback", "circuit-breaker-open",
-                                    mapOf(
-                                        "engineMode" to engineMode.name,
-                                        "isLive" to alternateItem.isLive.toString(),
-                                    ),
-                                )
-                                if (!previewMode) ErrorReporter.clearPlaybackMarker(appContext)
-                                releaseActiveEngine()
-                                _state.value = PlayerState.Error(
-                                    coordinator.breakerMessage(alternateItem),
-                                )
-                                return
-                            }
-                            activeItem = alternateItem
-                            currentItem = alternateItem
-                            currentEngineId = firstEngine
-                            currentEngine = createEngine(currentEngineId)
-                            outcome = attemptOn(
-                                currentEngine, activeItem, resumePositionFor(activeItem),
-                            )
-                        }
-                        is StabilityCoordinator.LadderDecision.Fail -> {
-                            if (outcome.error is PlaybackError.SourceDead) {
-                                maybeDeleteDeadSource(activeItem)
-                            }
-                            // Give-up probe for the selected engine
-                            // only; there is no engine ladder.
-                            LiveStabilityProbe.onGiveUp(
-                                appContext, currentEngineId.name,
-                            )
-                            if (activeItem.alternateUrl.isNullOrBlank() &&
-                                outcome.error !is PlaybackError.ProviderRefusal884 &&
-                                outcome.error !is PlaybackError.Drm
-                            ) {
-                                ErrorReporter.reportTechnical(
-                                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                                    "playback", "l3-unavailable",
-                                    mapOf(
-                                        "reason" to when {
-                                            activeItem.alternateUrlProvider == null ->
-                                                "no-provider"
-                                            else -> alternateResolutionOutcome
-                                        },
-                                        "errorClass" to
-                                            outcome.error.javaClass.simpleName,
-                                        "isLive" to activeItem.isLive.toString(),
-                                        "preview" to previewMode.toString(),
-                                    ),
-                                    attachScreenshot = false,
-                                )
-                            }
-                            ErrorReporter.reportEngineGiveUp(
-                                appContext,
-                                StabilityDecisionPolicy.formatGiveUpChain(
-                                    attemptLedger,
-                                ),
-                                attemptLedger.map { it.first }
-                                    .distinct().size <= 1,
-                            )
-                            if (!previewMode) ErrorReporter.clearPlaybackMarker(appContext)
-                            // Final failure: free the surface/audio now so a
-                            // dead engine never holds them past the message.
-                            releaseActiveEngine()
-                            _state.value = PlayerState.Error(decision.message)
-                            return
-                        }
-                    }
-                }
+                // Give-up probe for the selected engine only; no
+                // engine switching exists.
+                LiveStabilityProbe.onGiveUp(appContext, engineId.name)
+                ErrorReporter.reportEngineGiveUp(
+                    appContext,
+                    StabilityDecisionPolicy.formatGiveUpChain(
+                        listOf(engineId.name to outcome.error.javaClass.simpleName),
+                    ),
+                    true,
+                )
+                if (!previewMode) ErrorReporter.clearPlaybackMarker(appContext)
+                // Final failure: free the surface/audio now so a
+                // dead engine never holds them past the message.
+                releaseActiveEngine()
+                _state.value = PlayerState.Error(decision.message)
             }
         }
     }
 
     /**
      * Techniques 62/168: observe network loss/return during playback.
-     * Loss only marks Buffering (last frame stays); return re-prepares
-     * through the coordinator's bounded same-engine retry, never a loop.
+     * Loss only marks Buffering (last frame stays) and reports; the
+     * return is reported only — it never re-prepares automatically
+     * (no automatic retry, owner 2026-12-02).
      */
     private fun registerPlaybackNetworkCallback() {
         if (playbackNetworkCallback != null) return
@@ -765,16 +513,12 @@ class PlayerController(
                 scope.launch {
                     if (!networkLostDuringPlayback) return@launch
                     networkLostDuringPlayback = false
-                    val item = currentItem ?: return@launch
                     val engine = activeEngine ?: return@launch
                     if (pausedByUser) return@launch
                     ErrorReporter.reportTechnical(
                         appContext, ErrorReporter.TYPE_NETWORK_ERROR,
                         "playback", "network-returned",
                         mapOf("engine" to engine.id.name),
-                    )
-                    handleEngineError(
-                        item, engine.id, PlaybackError.TransientNetwork(),
                     )
                 }
             }
@@ -831,124 +575,6 @@ class PlayerController(
         }
     }
 
-    // ---- offline defer (coexist S3) ----
-
-    /**
-     * Defer instead of failing when the failure looks like a network cut
-     * (TransientNetwork/Unknown), the device is actually offline, the
-     * resume-after-network-cut setting is on, and the defer budget
-     * (max [MAX_OFFLINE_DEFERS] per play) is not exhausted. Setting off
-     * or device online → fail exactly as before, via the coordinator.
-     */
-    private fun shouldDeferOffline(error: PlaybackError): Boolean {
-        if (error !is PlaybackError.TransientNetwork &&
-            error !is PlaybackError.Unknown
-        ) {
-            return false
-        }
-        if (offlineDeferCount >= MAX_OFFLINE_DEFERS) return false
-        if (!SettingsStore(appContext).resumeAfterNetworkCut) return false
-        return isDeviceOffline()
-    }
-
-    /** Offline = no active network, or it has no NET_CAPABILITY_INTERNET. */
-    private fun isDeviceOffline(): Boolean {
-        return try {
-            val connectivityManager =
-                appContext.getSystemService(ConnectivityManager::class.java)
-                    ?: return false
-            val network = connectivityManager.activeNetwork ?: return true
-            val capabilities = connectivityManager.getNetworkCapabilities(network)
-                ?: return true
-            !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        } catch (_: Throwable) {
-            false // Cannot tell: fail as today, never defer blindly.
-        }
-    }
-
-    /**
-     * Wait (state Buffering) for connectivity to return, then retry the
-     * same item once on the same engine. One retry per reconnect; the
-     * caller re-checks [shouldDeferOffline] if that retry also fails
-     * offline, bounded by [MAX_OFFLINE_DEFERS]. Cancellation (play() /
-     * release()) unregisters the callback via invokeOnCancellation.
-     */
-    private suspend fun deferUntilNetworkReturns(
-        item: PlaybackItem,
-        engine: IPlayerEngine,
-        engineId: EngineId,
-        error: PlaybackError,
-    ): AttemptOutcome {
-        offlineDeferCount++
-        _state.value = PlayerState.Buffering
-        ErrorReporter.reportTechnical(
-            appContext, ErrorReporter.TYPE_NETWORK_ERROR,
-            "playback", "offline-defer",
-            mapOf(
-                "engine" to engineId.name,
-                "errorClass" to error.javaClass.simpleName,
-                "deferCount" to offlineDeferCount.toString(),
-                "isLive" to item.isLive.toString(),
-            ),
-        )
-        awaitNetworkAvailableForDefer()
-        unregisterNetworkCallbackForDefer()
-        _state.value = PlayerState.Buffering
-        return attemptOn(engine, item, resumePositionFor(item))
-    }
-
-    private suspend fun awaitNetworkAvailableForDefer() {
-        suspendCancellableCoroutine { continuation ->
-            val connectivityManager =
-                appContext.getSystemService(ConnectivityManager::class.java)
-            if (connectivityManager == null) {
-                if (continuation.isActive) continuation.resume(Unit)
-                return@suspendCancellableCoroutine
-            }
-            val callback = object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    if (continuation.isActive) continuation.resume(Unit)
-                }
-            }
-            networkCallback = callback
-            continuation.invokeOnCancellation { unregisterNetworkCallbackForDefer() }
-            try {
-                connectivityManager.registerNetworkCallback(
-                    NetworkRequest.Builder()
-                        .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                        .build(),
-                    callback,
-                )
-            } catch (throwable: Throwable) {
-                // Registration failed: retry now rather than hang forever.
-                if (networkCallback === callback) networkCallback = null
-                ErrorReporter.reportTechnical(
-                    appContext, ErrorReporter.TYPE_NETWORK_ERROR,
-                    "playback", "offline-defer-register-failed",
-                    mapOf("errorClass" to throwable.javaClass.simpleName),
-                )
-                if (continuation.isActive) continuation.resume(Unit)
-            }
-        }
-    }
-
-    private fun unregisterNetworkCallbackForDefer() {
-        val callback = networkCallback ?: return
-        networkCallback = null
-        try {
-            appContext.getSystemService(ConnectivityManager::class.java)
-                ?.unregisterNetworkCallback(callback)
-        } catch (_: Throwable) {
-            // Already unregistered.
-        }
-    }
-
-    /** Success/ended: no defer pending, budget restored for the next cut. */
-    private fun clearOfflineDefer() {
-        unregisterNetworkCallbackForDefer()
-        offlineDeferCount = 0
-    }
-
     private fun reportPlaybackFailure(
         engine: IPlayerEngine,
         engineId: EngineId,
@@ -962,15 +588,12 @@ class PlayerController(
             ?: if (error is PlaybackError.ProviderRefusal884) 884
             else if (error is PlaybackError.RateLimit429) 429
             else null
-        // ONE incident report per failure (2026-12-02 batch: each
-        // TransientNetwork produced engine-failure +
-        // stream-network-failure copy + retry-same-engine = 3 reports
-        // for one event). The engine diagnostic (mimeKind,
-        // reinterpreted, lastPlayerErrorCode, codec/size for EXO;
+        // ONE incident report per failure. The engine diagnostic (mimeKind,
+        // lastPlayerErrorCode, codec/size for EXO;
         // vout/layout for VLC) rides here so a 3003 giveup is
         // distinguishable from a genuinely unsupported container.
         // Genuine failures still report exactly once, with screenshot;
-        // giveup/L3 reports still follow a terminal failure.
+        // The giveup report still follows a terminal failure.
         val diagnostic = runCatching { engine.prepareDiagnostic() }
             .getOrDefault(emptyMap())
         ErrorReporter.reportTechnical(
@@ -990,21 +613,19 @@ class PlayerController(
         )
     }
 
-    /** Mid-playback engine failure: one recovery at a time, decided by the coordinator. */
+    /** Mid-playback engine failure: the coordinator verdict ends it in Fail. */
     private fun handleEngineError(item: PlaybackItem, engineId: EngineId, error: PlaybackError) {
         if (recoveryJob?.isActive == true) return
         val engine = activeEngine ?: return
         recoveryJob = scope.launch {
             observerJob?.cancel()
-            watchdogJob?.cancel()
-            driveAttempts(item, engine, engineId, firstError = error)
+                driveAttempts(item, engine, engineId, firstError = error)
         }
     }
 
-    /** Maps engine state to player state, and routes errors into recovery. */
-    private fun startObserverAndWatchdog(engine: IPlayerEngine, item: PlaybackItem, engineId: EngineId) {
+    /** Maps engine state to player state, and routes errors to the verdict. */
+    private fun startObserver(engine: IPlayerEngine, item: PlaybackItem, engineId: EngineId) {
         observerJob?.cancel()
-        watchdogJob?.cancel()
         observerJob = scope.launch {
             engine.state.collect { engineState ->
                 // Ignore states from an engine that is no longer active.
@@ -1020,69 +641,6 @@ class PlayerController(
                 }
             }
         }
-        watchdogJob = scope.launch(mainDispatcher) {
-            val detector = StallDetector()
-            var healthyMs = 0L
-            var lastPositionMs = -1L
-            while (true) {
-                delay(WATCHDOG_SAMPLE_MS)
-                val current = activeEngine ?: break
-                if (current !== engine) break
-                val position = current.positionMs()
-                val engineState = current.state.value
-                val sampleState = when (engineState) {
-                    is EngineState.Playing -> StallDetector.SampleState.PLAYING
-                    is EngineState.Buffering,
-                    is EngineState.Preparing -> StallDetector.SampleState.BUFFERING
-                    else -> StallDetector.SampleState.PAUSED
-                }
-                val verdict = detector.sample(position, sampleState, !pausedByUser)
-                when (verdict) {
-                    StallDetector.Verdict.FROZEN,
-                    StallDetector.Verdict.BUFFERING_WEDGED -> {
-                        WatchdogSupervisor.record(
-                            if (verdict == StallDetector.Verdict.FROZEN) {
-                                WatchdogSupervisor.W1
-                            } else {
-                                WatchdogSupervisor.W3
-                            },
-                        )
-                        scope.launch {
-                            if (activeEngine === engine) {
-                                LiveStabilityProbe.onStall(appContext, engineId.name)
-                                ErrorReporter.reportEngineHang(
-                                    appContext, engineId.name,
-                                    if (item.isLive) "live" else "vod",
-                                    verdict.name.lowercase(),
-                                )
-                                handleEngineError(
-                                    item, engineId,
-                                    PlaybackError.EngineCrash("watchdog-$verdict"),
-                                )
-                            }
-                        }
-                        break
-                    }
-                    StallDetector.Verdict.HEALTHY -> {
-                        if (sampleState == StallDetector.SampleState.PLAYING) {
-                            if (lastPositionMs >= 0 && position != lastPositionMs) {
-                                if (item.isLive) LiveStabilityProbe.onHealthyLiveSample()
-                                healthyMs += WATCHDOG_SAMPLE_MS
-                                savedPositionMs = position
-                                if (healthyMs >= HEALTHY_RESET_MS) {
-                                    healthyMs = 0L
-                                    detector.reset()
-                                    coordinator.reportPlaying(item, engineId)
-                                }
-                            } else {
-                                healthyMs = 0L
-                            }
-                            lastPositionMs = position
-                        }
-                    }
-                }
-            }
-        }
     }
 
     // ---- helpers ----
@@ -1095,8 +653,9 @@ class PlayerController(
         releaseActiveEngine() // golden rule: old engine fully released first
         try {
             val engine = when (engineId) {
-                EngineId.EXO -> ExoEngine(appContext)
+                EngineId.MPV -> MpvEngine(appContext)
                 EngineId.VLC -> VlcEngine(appContext)
+                EngineId.EXO -> ExoEngine(appContext)
             }
             activeEngine = engine
             val validSurface = surface?.takeIf { it.isValid }
@@ -1109,7 +668,7 @@ class PlayerController(
                 )
             }
             validSurface?.let { engine.attachSurface(it) }
-            engine.setVolumeGain(volumeGainPercent)
+            engine.setVolumePercent(volumePercent)
             (engine as? ExoEngine)?.setSubtitleView(subtitleView)
             return engine
         } catch (throwable: Throwable) {
@@ -1138,9 +697,6 @@ class PlayerController(
     companion object {
         private const val PREPARE_TIMEOUT_VOD_MS: Long = 15_000L
         private const val PREPARE_TIMEOUT_LIVE_MS: Long = 10_000L
-        private const val WATCHDOG_SAMPLE_MS: Long = 2_000L
-        private const val HEALTHY_RESET_MS: Long = 30_000L
-        private const val MAX_OFFLINE_DEFERS: Int = 5
     }
 }
 

@@ -1,31 +1,67 @@
 package com.aurumtv.app.player
 
+import android.app.ActivityManager
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import com.aurumtv.app.report.LiveStabilityProbe
+import java.util.concurrent.TimeUnit
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
 
 /**
- * Optional stability network support, retained but not executed
- * direct in this build.
+ * Optional stability network support.
  *
- * Owner privacy rule (2026-12-02): the stream server must not see
- * the device IP/MAC, and no feature is cancelled. Hiding the source
- * IP from a destination requires an intermediary/VPN/proxy, which
- * the owner has not chosen yet. Until then, optional requests that
- * would reveal the connection source IP to additional parties
- * (adjacent prefetch, CDN probes, key-reachability checks) perform
- * no network egress. Their policies, registry entries and monitor
- * slots remain, classified partial — not cancelled, not present.
+ * Owner decision (2026-12-02 23:31): CDN probing and adjacent /
+ * segment prefetch are kept and ACTIVE in this build. They run only
+ * on an unmetered network and only when the device is not in a
+ * low-memory state (#63). Requests use normal device networking/DNS
+ * and carry the VLC User-Agent. One attempt only: no automatic
+ * retry, and HTTP 884/885 is a refusal, never a usable edge.
  *
- * Core playback of the user-selected stream, playlist import,
- * update checks and error reporting still connect direct in this
- * build, so those destinations inherently see the connection
- * source IP. This file must never claim otherwise.
- *
- * MAC: never collected or sent by the app. No code here (or in the
- * report/header paths) reads a MAC address.
+ * Privacy: stream URLs are used solely to make the request the
+ * feature exists for. They are never stored, logged or reported;
+ * the stability monitor receives technique IDs + engine name only.
+ * No MAC address is read or sent. Requests are sequential: one
+ * normal connection at a time, no multipath/concurrent fetching.
  */
 internal object StabilityNetworkSupport {
+
+    private const val MAX_PREFETCH_URLS = 2
+    private const val MANIFEST_CAP_BYTES = 256 * 1024
+    private const val SEGMENT_CAP_BYTES = 512 * 1024
+
+    private val CDN_TECHNIQUES = listOf(64, 66, 77, 89, 90)
+
+    /**
+     * One shared client so DNS/TLS/connection warming from a probe or
+     * prefetch is reused by the next request to the same edge.
+     */
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
+            .writeTimeout(3, TimeUnit.SECONDS)
+            .callTimeout(6, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(false)
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+            .addInterceptor { chain ->
+                chain.proceed(
+                    chain.request().newBuilder()
+                        .header(
+                            "User-Agent",
+                            com.aurumtv.app.VlcUserAgent.value,
+                        )
+                        .header("Accept", "*/*")
+                        .build(),
+                )
+            }
+            .build()
+    }
 
     /** Local-only metered check (#63); reads no IP/MAC, sends nothing. */
     fun isMetered(context: Context): Boolean {
@@ -40,20 +76,88 @@ internal object StabilityNetworkSupport {
         ) != true
     }
 
-    /**
-     * #64/#66/#77/#89 + #90 CDN probe/fastest-edge: retained,
-     * suspended direct pending intermediary choice. No request.
-     */
-    fun probeAlternates(
-        context: Context,
-        urls: List<String>,
-        engine: String,
-    ): StabilityMissingPolicy.ProbeResult? = null
+    private fun isLowMemory(context: Context): Boolean {
+        val activityManager =
+            context.getSystemService(ActivityManager::class.java)
+                ?: return true
+        val info = ActivityManager.MemoryInfo()
+        activityManager.getMemoryInfo(info)
+        return info.lowMemory
+    }
+
+    private data class FetchResult(
+        val httpCode: Int,
+        val elapsedMs: Long,
+        val body: ByteArray,
+        val contentType: String,
+    ) {
+        val usable: Boolean
+            get() = httpCode in 200..299 && httpCode != 884 && httpCode != 885
+    }
 
     /**
-     * #14/#15/#147 adjacent/fast-zap preload and segment prefetch:
-     * retained, suspended direct pending intermediary choice.
-     * No request; the metered gate (#63) stays local-only.
+     * One bounded GET. Returns null on any transport failure; the
+     * caller treats that as "not usable", never as a retry signal.
+     */
+    private fun fetch(
+        url: String,
+        capBytes: Int,
+        rangeBytes: Int? = null,
+    ): FetchResult? {
+        val httpUrl = url.toHttpUrlOrNull() ?: return null
+        if (httpUrl.scheme != "http" && httpUrl.scheme != "https") return null
+        val request = Request.Builder()
+            .url(httpUrl)
+            .apply {
+                if (rangeBytes != null) {
+                    header("Range", "bytes=0-${rangeBytes - 1}")
+                }
+            }
+            .build()
+        val startedNs = System.nanoTime()
+        return try {
+            client.newCall(request).execute().use { response ->
+                val body = response.body?.byteStream()?.use { stream ->
+                    val buffer = ByteArray(capBytes)
+                    var total = 0
+                    while (total < capBytes) {
+                        val read = stream.read(buffer, total, capBytes - total)
+                        if (read < 0) break
+                        total += read
+                    }
+                    buffer.copyOf(total)
+                } ?: ByteArray(0)
+                FetchResult(
+                    httpCode = response.code,
+                    elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L,
+                    body = body,
+                    contentType = response.header("Content-Type").orEmpty(),
+                )
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun markCdnActive(context: Context, engine: String) {
+        for (technique in CDN_TECHNIQUES) {
+            LiveStabilityProbe.markActive(context, technique, engine)
+        }
+    }
+
+    private fun markCdnVerified(context: Context, engine: String) {
+        for (technique in CDN_TECHNIQUES) {
+            LiveStabilityProbe.markVerified(context, technique, engine)
+        }
+    }
+
+    /**
+     * #14/#15/#147 adjacent/fast-zap preload and segment prefetch,
+     * with the CDN probe (#64/#66/#77/#89/#90) measured on the same
+     * manifest/direct fetch so no extra request is made. For HLS the
+     * first variant's first segments are prefetched
+     * (bounded bytes); for a direct stream the bounded prefix fetch
+     * is the prefetch. Metered/low-memory gate (#63) blocks egress.
      */
     fun prefetchAdjacent(
         context: Context,
@@ -61,19 +165,87 @@ internal object StabilityNetworkSupport {
         bufferedMs: Long,
         engine: String,
     ) {
-        // Intentionally no network egress in this build.
+        val targets = urls.distinct().take(MAX_PREFETCH_URLS)
+        if (targets.isEmpty()) return
+        if (!StabilityMissingPolicy.prefetchAllowed(
+                isMetered(context), isLowMemory(context),
+            )
+        ) {
+            LiveStabilityProbe.markVerified(context, 63, engine)
+            return
+        }
+        val segmentCount = StabilityMissingPolicy.segmentPrefetchCount(
+            bufferedMs, metered = false,
+        )
+        if (segmentCount <= 0) return
+
+        for (technique in listOf(14, 15, 63, 147)) {
+            LiveStabilityProbe.markActive(context, technique, engine)
+        }
+        markCdnActive(context, engine)
+
+        val probeResults = mutableListOf<StabilityMissingPolicy.ProbeResult>()
+        var anyTargetFetched = false
+        var anySegmentPrefetched = false
+
+        for ((index, url) in targets.withIndex()) {
+            if (Thread.currentThread().isInterrupted) break
+            val first = fetch(url, MANIFEST_CAP_BYTES) ?: continue
+            probeResults += StabilityMissingPolicy.ProbeResult(
+                index, first.httpCode, first.elapsedMs,
+            )
+            if (!first.usable) continue
+            anyTargetFetched = true
+
+            val playlist = first.body.toString(Charsets.UTF_8)
+            val isHls = playlist.startsWith("#EXTM3U") ||
+                first.contentType.contains("mpegurl", ignoreCase = true)
+            if (!isHls) {
+                // Direct stream: the bounded prefix fetch above is
+                // the segment prefetch for this neighbour.
+                anySegmentPrefetched = true
+                continue
+            }
+
+            var mediaPlaylist = playlist
+            var mediaBaseUrl = url
+            val variantUri = StabilityMissingPolicy.hlsVariantUri(playlist)
+            if (variantUri != null) {
+                val variantUrl = resolve(url, variantUri) ?: continue
+                val variant = fetch(variantUrl, MANIFEST_CAP_BYTES) ?: continue
+                if (!variant.usable) continue
+                mediaPlaylist = variant.body.toString(Charsets.UTF_8)
+                mediaBaseUrl = variantUrl
+            }
+            for (segmentUri in StabilityMissingPolicy.hlsSegmentUris(
+                mediaPlaylist, segmentCount,
+            )) {
+                if (Thread.currentThread().isInterrupted) break
+                val segmentUrl = resolve(mediaBaseUrl, segmentUri) ?: continue
+                val segment = fetch(
+                    segmentUrl, SEGMENT_CAP_BYTES,
+                    rangeBytes = SEGMENT_CAP_BYTES,
+                )
+                if (segment != null && segment.usable) {
+                    anySegmentPrefetched = true
+                }
+            }
+        }
+
+        if (StabilityMissingPolicy.fastestProbe(probeResults) != null) {
+            markCdnVerified(context, engine)
+        }
+        if (anyTargetFetched) {
+            LiveStabilityProbe.markVerified(context, 14, engine)
+            LiveStabilityProbe.markVerified(context, 147, engine)
+        }
+        if (anySegmentPrefetched) {
+            LiveStabilityProbe.markVerified(context, 15, engine)
+        }
+        LiveStabilityProbe.markVerified(context, 63, engine)
     }
 
-    /**
-     * #214/#195 key reachability/refetch check: retained, suspended
-     * direct pending intermediary choice. No request. The selected
-     * stream's own key fetch by the playing engine is core playback,
-     * not this optional check.
-     */
-    fun checkKeyReachability(
-        context: Context,
-        manifestUrl: String,
-        manifest: String,
-        engine: String,
-    ): Boolean? = null
+    private fun resolve(baseUrl: String, uri: String): String? =
+        baseUrl.toHttpUrlOrNull()?.resolve(uri)?.toString()
+
 }

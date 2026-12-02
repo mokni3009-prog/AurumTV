@@ -297,4 +297,10 @@
     <string name="list_load_error">Could not load the playlist. Check the link and try again.</string>
     <string name="preview_playing">NOW PLAYING</string>
     <string name="preview_hint">The channel starts automatically in the preview as soon as it is selected. Click the preview (or double-click the channel) for fullscreen.</string>
+    <string name="lbl_pl_user_agent">Playlist User-Agent</string>
+    <string name="pl_user_agent_hint">Empty = VLC default</string>
+    <string name="lbl_pl_stream_format">Stream format</string>
+    <string name="format_asis">As-is</string>
+    <string name="format_m3u8">m3u8</string>
+    <string name="format_ts">ts</string>
 </resources>

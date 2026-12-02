@@ -22,7 +22,6 @@ import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.interfaces.IVLCVout
 import com.aurumtv.app.report.ErrorReporter
-import com.aurumtv.app.report.ImageQualityMonitor
 import com.aurumtv.app.report.LiveStabilityProbe
 
 /**
@@ -35,7 +34,7 @@ import com.aurumtv.app.report.LiveStabilityProbe
  *   `detachViews` on Main, fixed release order stop → detachViews →
  *   release (P-03), never call libvlc inside `onEvent` (P-02: events go
  *   through a [Channel] and a collector coroutine acts on them), HW
- *   decoder with software fallback (P-09), readiness = Playing event +
+ *   decoder per hw_decode setting, readiness = Playing event +
  *   advancing `TimeChanged` (§4 — there is no `onRenderedFirstFrame`
  *   equivalent in libVLC).
  * - `multi-engine-coordination` §6 — lazy init (LibVLC is created only
@@ -81,7 +80,6 @@ class VlcEngine(context: Context) : IPlayerEngine {
     private val eventChannel =
         Channel<Pair<Int, MediaPlayer.Event>>(Channel.UNLIMITED)
     @Volatile private var eventGeneration: Int = 0
-    private var eofRecoveries: Int = 0
     private var eventJob: Job? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -101,8 +99,6 @@ class VlcEngine(context: Context) : IPlayerEngine {
     @Volatile private var layoutHeight: Int = -1
     @Volatile private var bufferingPercent: Float = -1f
     @Volatile private var cachingMs: Int = 1_500
-    private var lastStatsReadBytes: Int = -1
-    private var lastStatsAtMs: Long = 0L
     /** Guards async Main posts against a release/prepare that superseded them. */
     private var attachGeneration: Int = 0
     @Volatile private var intentionalDetach: Boolean = false
@@ -177,12 +173,11 @@ class VlcEngine(context: Context) : IPlayerEngine {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             mainHandler.post {
                 if (!released) {
-                    prepareInternal(item, startPositionMs, resetEofRecoveries)
+                    prepareInternal(item, startPositionMs)
                 }
             }
             return
         }
-        if (resetEofRecoveries) eofRecoveries = 0
         // Stale events from a previous attempt must never verdict
         // this one: bump generation and drain the queue.
         eventGeneration++
@@ -208,8 +203,6 @@ class VlcEngine(context: Context) : IPlayerEngine {
         layoutWidth = -1
         layoutHeight = -1
         bufferingPercent = -1f
-        lastStatsReadBytes = -1
-        lastStatsAtMs = 0L
         _state.value = EngineState.Preparing
 
         val vlc = LibVlcHolder.get(appContext)
@@ -234,10 +227,8 @@ class VlcEngine(context: Context) : IPlayerEngine {
         val media = Media(vlc, Uri.parse(item.url))
         // Plan rule 12-b: every HTTP request carries the VLC
         // User-Agent — libVLC's native HTTP stack included, not only
-        // the OkHttp paths. Reconnect keeps a live HTTP stream alive
-        // across a dropped connection instead of prepare-timeout.
+        // the OkHttp paths.
         media.addOption(":http-user-agent=${com.aurumtv.app.VlcUserAgent.value}")
-        media.addOption(":http-reconnect=true")
         // Privacy rule: no CMCD/session-correlation header. The
         // CMCD feature is retained as partial pending the owner's
         // intermediary choice; no session identifier is sent direct.
@@ -245,24 +236,33 @@ class VlcEngine(context: Context) : IPlayerEngine {
         cachingMs = when (vlcSettings.bufferProfile) {
             "low" -> 500
             "high" -> 3_000
-            "max" -> 6_000
             else -> 1_500
         }
         media.addOption(":network-caching=$cachingMs")
-        // Highest adaptive rendition; late frames are dropped rather
-        // than letting audio/video drift accumulate (techniques 53/211).
-        media.addOption(":adaptive-logic=highest")
+        // Native playback as-is; late frames are dropped rather
+        // than letting audio/video drift accumulate.
         media.addOption(":drop-late-frames=true")
-        // Max quality: never cap adaptive rendition below source.
-        media.addOption(":adaptive-maxwidth=7680")
-        media.addOption(":adaptive-maxheight=4320")
         if (item.isLive) {
             media.addOption(
                 ":live-caching=${vlcSettings.liveLatencySeconds * 1_000}",
             )
+            if (vlcSettings.timeshiftEnabled) {
+                // Active Timeshift: libVLC native timeshift storage
+                // in 50 MiB chunks under the app cache dir. libVLC
+                // exposes no total-size cap option, so the 200 MB
+                // cap is enforced by ExoPlayer/mpv; on VLC the
+                // seek-back window is native and chunk-bounded.
+                val timeshiftDir = java.io.File(
+                    appContext.cacheDir, "timeshift-vlc",
+                ).apply { mkdirs() }
+                media.addOption(
+                    ":input-timeshift-path=${timeshiftDir.absolutePath}",
+                )
+                media.addOption(":input-timeshift-granularity=50")
+            }
         }
-        // HW decode with software fallback (P-09), per hw_decode.
-        media.setHWDecoderEnabled(vlcSettings.hwDecode, true)
+        // HW decode per hw_decode setting; no decoder fallback.
+        media.setHWDecoderEnabled(vlcSettings.hwDecode, false)
         if (!vlcSettings.hwDecode) media.addOption(":avcodec-hw=none")
         mp.media = media
         media.release() // the player holds its own reference now
@@ -279,72 +279,21 @@ class VlcEngine(context: Context) : IPlayerEngine {
 
     override fun seekTo(positionMs: Long) {
         runOnMain {
-            if (released || currentItem?.isLive == true) return@runOnMain
+            if (released) return@runOnMain
+            // Live seek is Timeshift (active): seek inside the
+            // native timeshift window of the selected engine.
             player?.setTime(positionMs.coerceAtLeast(0))
         }
     }
 
-    override fun setVolumeGain(percent: Int) {
-        // VLC's own volume scale, 0..200 (android-volume-boost §2.3).
-        // VERIFY AT USE: if the linked libVLC clamps at 100, the boost
-        // above 100% is fake on this path and must be reported, not hidden.
-        runOnMain { if (!released) player?.setVolume(percent.coerceIn(0, 200)) }
+    override fun setVolumePercent(percent: Int) {
+        runOnMain { if (!released) player?.setVolume(percent.coerceIn(0, 100)) }
     }
 
     override fun positionMs(): Long = lastTimeMs
 
     override fun durationMs(): Long = durationMs
 
-    /**
-     * Measured VLC stats (#148-151). Download rate is estimated from
-     * libVLC read-bytes delta; buffered ms from buffering percent of
-     * the configured cache; dropped frames = lost pictures;
-     * resolution/fps from current video track or layout. Fields the
-     * engine does not expose stay -1 — never faked.
-     */
-    fun statsSnapshot(): StabilityMissingPolicy.StatsSnapshot {
-        val mp = player
-        val stats = runCatching { mp?.media?.stats }.getOrNull()
-        val track = runCatching { mp?.currentVideoTrack }.getOrNull()
-        val now = System.currentTimeMillis()
-        var downloadBps = -1L
-        val readBytes = stats?.readBytes ?: -1
-        if (readBytes >= 0 && lastStatsReadBytes >= 0 && now > lastStatsAtMs) {
-            val deltaBytes = (readBytes - lastStatsReadBytes).coerceAtLeast(0)
-            downloadBps = deltaBytes * 8_000L / (now - lastStatsAtMs)
-        }
-        if (readBytes >= 0) {
-            lastStatsReadBytes = readBytes
-            lastStatsAtMs = now
-        }
-        val bufferedMs = if (bufferingPercent >= 0f) {
-            (cachingMs * bufferingPercent / 100f).toLong()
-        } else -1L
-        val width = track?.width?.takeIf { it > 0 } ?: layoutWidth
-        val height = track?.height?.takeIf { it > 0 } ?: layoutHeight
-        val fps = if (track != null && track.frameRateDen > 0) {
-            track.frameRateNum.toFloat() / track.frameRateDen.toFloat()
-        } else -1f
-        if (downloadBps > 0) LiveStabilityProbe.markVerified(appContext, 148, "VLC")
-        if (bufferedMs >= 0) LiveStabilityProbe.markActive(appContext, 149, "VLC")
-        if (stats != null) LiveStabilityProbe.markVerified(appContext, 150, "VLC")
-        if (width > 0 && height > 0) {
-            LiveStabilityProbe.markVerified(appContext, 151, "VLC")
-            ImageQualityMonitor.onVideoFormat(
-                appContext, "VLC", width, height, fps, colorTransfer = -1,
-            )
-        }
-        return StabilityMissingPolicy.StatsSnapshot(
-            downloadBitsPerSecond = downloadBps,
-            bufferedMs = bufferedMs,
-            droppedFrames = stats?.lostPictures ?: -1,
-            width = width,
-            height = height,
-            frameRate = fps,
-            engine = "VLC",
-            capturedAtMs = now,
-        )
-    }
 
     override fun audioTracks(): List<EngineTrack> {
         val mp = player ?: return emptyList()
@@ -469,9 +418,6 @@ class VlcEngine(context: Context) : IPlayerEngine {
                 layoutWidth = width
                 layoutHeight = height
                 LiveStabilityProbe.markVerified(appContext, 151, "VLC")
-                ImageQualityMonitor.onVideoFormat(
-                    appContext, "VLC", width, height, -1f, colorTransfer = -1,
-                )
             }
             maybeEmitPlaying()
         }
@@ -560,44 +506,17 @@ class VlcEngine(context: Context) : IPlayerEngine {
                     }
                 }
                 MediaPlayer.Event.EndReached -> {
-                    // Live EOF: one in-engine re-prepare recovery
-                    // (mirror EXO clean-EOF; transient server close /
-                    // segment gap), then SourceDead. VOD ends normally.
-                    val item = currentItem
-                    when (StabilityDecisionPolicy.vlcLiveEof(
-                        item?.isLive == true, eofRecoveries,
-                    )) {
-                        StabilityDecisionPolicy.VlcLiveEof.RECOVER_ONCE -> {
-                            eofRecoveries++
-                            ErrorReporter.reportTechnical(
-                                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                                "player", "vlc-live-eof-recovery",
-                                mapOf("engine" to "VLC", "live" to "true"),
-                                attachScreenshot = false,
-                            )
-                            _state.value = EngineState.Buffering
-                            if (item != null) {
-                                mainHandler.post {
-                                    if (!released) {
-                                        prepareInternal(
-                                            item, 0L,
-                                            resetEofRecoveries = false,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        StabilityDecisionPolicy.VlcLiveEof.SOURCE_DEAD ->
-                            _state.value = EngineState.Error(
-                                PlaybackError.SourceDead("vlc-end-reached-live"),
-                            )
-                        StabilityDecisionPolicy.VlcLiveEof.ENDED ->
-                            _state.value = EngineState.Ended
+                    if (currentItem?.isLive == true) {
+                        _state.value = EngineState.Error(
+                            PlaybackError.SourceDead("vlc-end-reached-live"),
+                        )
+                    } else {
+                        _state.value = EngineState.Ended
                     }
                 }
                 MediaPlayer.Event.EncounteredError -> {
                     // libVLC attaches no reason code. Classification by
-                    // context only: unknown → the ladder switches once.
+                    // context only: unknown stays in the selected engine.
                     // (HTTP 884 cannot be seen from libvlc events; the
                     // app's HTTP client owns 884 detection.)
                     _state.value = EngineState.Error(PlaybackError.Unknown("vlc-error"))

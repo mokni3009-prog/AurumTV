@@ -3,7 +3,6 @@
 <resources>
     <string name="section_playback">محرك التشغيل</string>
     <string name="section_live">التخزين المؤقت واستقرار البث المباشر</string>
-    <string name="section_network">الشبكة</string>
     <string name="section_audio_subs">الصوت والترجمة</string>
     <string name="section_lists_parental">القوائم والرقابة الأبوية</string>
     <string name="section_interface">الواجهة</string>
@@ -12,49 +11,32 @@
     <string name="setting_engine">محرك التشغيل</string>
     <string name="setting_hw_decode">فك التشفير العتادي (HW)</string>
     <string name="setting_buffer">المخزن المؤقت</string>
-    <string name="setting_auto_reconnect">إعادة الاتصال التلقائية</string>
-    <string name="setting_resume_network">الاستئناف بعد انقطاع الشبكة</string>
     <string name="setting_skip_intro">تخطي المقدمة تلقائيًا</string>
     <string name="setting_skip_credits">تخطي شارة النهاية تلقائيًا</string>
     <string name="setting_autoplay_next">تشغيل الحلقة التالية تلقائيًا</string>
     <string name="setting_background">التشغيل في الخلفية</string>
     <string name="setting_pip">صورة داخل صورة تلقائيًا</string>
     <string name="setting_sleep_timer">مؤقت الإيقاف</string>
-    <string name="setting_volume_boost">تضخيم الصوت (حتى 200٪)</string>
     <string name="setting_equalizer">الموازن (10 نطاقات)</string>
     <string name="setting_chromecast">كروم كاست</string>
-    <string name="summary_engine">ExoPlayer أو VLC، تختارو وحدك. يسري من التشغيل التالي.</string>
+    <string name="summary_engine">mpv (الافتراضي) أو VLC أو ExoPlayer، تختارو وحدك. يسري من التشغيل التالي.</string>
     <string name="summary_hw_decode">يستعمل فك التشفير العتادي للجهاز عندما يكون متاحًا.</string>
     <string name="summary_buffer">حجم مخزن التشغيل: أكبر = أثبت، وأبطأ في البدء.</string>
-    <string name="summary_auto_reconnect">يستأنف التشغيل وحده عندما ينقطع البث لفترة قصيرة.</string>
-    <string name="summary_resume_network">يستأنف التشغيل من حيث توقف بعد انقطاع الشبكة.</string>
     <string name="summary_skip_intro">يتخطى شارة بداية المسلسلات تلقائيًا.</string>
     <string name="summary_skip_credits">يتخطى شارة النهاية تلقائيًا.</string>
     <string name="summary_autoplay_next">يشغل الحلقة التالية وحده عند نهاية الحلقة.</string>
     <string name="summary_background">يواصل التشغيل عندما تغادر التطبيق.</string>
     <string name="summary_pip">يتحول إلى نافذة صغيرة عندما تضغط زر الرئيسية أثناء الفيديو.</string>
     <string name="summary_sleep_timer">يوقف التشغيل بعد المدة المختارة — عند نهاية الحلقة الحالية للأفلام والمسلسلات، وليس في وسطها أبدًا.</string>
-    <string name="summary_volume_boost">يرفع الصوت فوق الحد الأقصى للنظام (حتى 200٪).</string>
     <string name="summary_equalizer">يفتح الموازن ذا النطاقات العشرة لضبط الصوت.</string>
     <string name="summary_chromecast">يرسل التشغيل إلى جهاز كروم كاست.</string>
 
     <string name="setting_live_latency">زمن البث المباشر (التأخير المستهدف)</string>
-    <string name="setting_low_latency">وضع زمن الاستجابة المنخفض (الرياضة)</string>
-    <string name="setting_live_catchup">اللحاق التلقائي بالبث المباشر</string>
     <string name="setting_preload">التحميل المسبق للقنوات المجاورة (تنقل سريع)</string>
     <string name="setting_timeshift">الرجوع في البث المباشر (Timeshift)</string>
-    <string name="setting_reconnect_attempts">محاولات إعادة الاتصال</string>
-    <string name="setting_lower_quality">خفض الجودة بعد 3 انقطاعات</string>
     <string name="summary_live_latency">التأخير بين البث المباشر الحقيقي وما تراه: أقصر = أقرب إلى المباشر، وأطول = أثبت.</string>
-    <string name="summary_low_latency">يقلل التأخير إلى الحد الأدنى للرياضة المباشرة؛ أقل ثباتًا قليلًا إذا ضعفت الشبكة.</string>
-    <string name="summary_live_catchup">يسرّع التشغيل قليلًا (1.02–1.04×) للعودة إلى حافة البث المباشر عندما تتأخر.</string>
     <string name="summary_preload">يجهز القناة التالية والسابقة أثناء التصفح للتنقل بسرعة أكبر.</string>
     <string name="summary_timeshift">يسمح بالرجوع أثناء البث المباشر (إيقاف و−10 ثوانٍ) بفضل مخزن مؤقت مدته 30 دقيقة.</string>
-    <string name="summary_reconnect_attempts">عدد المحاولات الصامتة قبل إظهار خطأ عند انقطاع البث.</string>
-    <string name="summary_lower_quality">إذا انقطع البث 3 مرات متتالية، ينزل درجة جودة لتثبيته، ثم يعود وحده. مطفأ افتراضيًا: الجودة القصوى هي القاعدة.</string>
-
-    <string name="setting_dns">DNS</string>
-    <string name="summary_dns">خادم DNS المستعمل لحل عناوين البث.</string>
 
     <string name="setting_audio_delay">تأخير الصوت</string>
     <string name="setting_dual_subtitles">ترجمة مزدوجة</string>
@@ -83,24 +65,20 @@
 
     <string name="setting_language">اللغة</string>
     <string name="setting_gold_theme">السمة الذهبية الكاملة</string>
-    <string name="setting_tmdb">بيانات TMDB (الملصقات والمعلومات)</string>
     <string name="summary_language">Français / English / العربية. تتغير الواجهة كلها دفعة واحدة.</string>
     <string name="summary_gold_theme">الهوية الذهبية الكاملة لـ AURUM TV على كل الواجهة.</string>
-    <string name="summary_tmdb">يجلب ملصقات ومعلومات الأفلام والمسلسلات من TMDB (يحتاج مفتاحك). اختياري، مطفأ افتراضيًا.</string>
 
     <string name="setting_error_reports">تقارير الأخطاء</string>
     <string name="setting_check_updates">التحقق من التحديثات عند البدء</string>
-    <string name="setting_stats">إحصائيات التشغيل (Stats for Nerds)</string>
     <string name="summary_error_reports">يرسل تقريرًا مجهولًا عند التعطل (بلا أي بيانات شخصية، وبلا أي رابط).</string>
     <string name="summary_check_updates">يتحقق من وجود نسخة جديدة عند البدء (التنزيل من GitHub).</string>
-    <string name="summary_stats">يعرض أثناء التشغيل: السرعة والمخزن والإطارات المفقودة والدقة.</string>
 
     <string name="setting_unknown">إعداد</string>
     <string name="summary_unknown"></string>
-    <string name="buffer_low">منخفض</string>
-    <string name="buffer_balanced">متوازن</string>
-    <string name="buffer_high">مرتفع</string>
-    <string name="buffer_max">أقصى</string>
+    <string name="buffer_petit">صغير</string>
+    <string name="buffer_moyen">متوسط</string>
+    <string name="buffer_grand">كبير</string>
+    <string name="buffer_tres_grand">كبير جدًا</string>
     <string name="value_seconds">%1$s ث</string>
     <string name="value_minutes">%1$s د</string>
     <string name="value_off">مطفأ</string>
@@ -163,11 +141,11 @@
     <string name="update_error">تعذر التحقق من التحديث.</string>
     <string name="update_installed">تم تثبيت التحديث.</string>
     <string name="update_install_failed">فشل تثبيت التحديث</string>
-    <string name="section_playback_desc">محركان أصليان — ExoPlayer وVLC. المحرك اللي تختارو يُستخدم وحده، بلا تبديل تلقائي.</string>
+    <string name="section_playback_desc">ثلاثة محركات أصلية — mpv وVLC وExoPlayer. المحرك اللي تختارو يُستخدم وحده، بلا تبديل تلقائي.</string>
     <string name="section_live_desc">تحميل مسبق للبث لتشغيل سلس بلا انقطاعات.</string>
     <string name="section_interface_desc">اللغة والمظهر — السمة الذهبية مطبقة على كل الواجهات.</string>
     <string name="section_lists_parental_desc">القوائم والتحديث والرمز الأبوي.</string>
-    <string name="section_network_desc">الاتصال المستخدم للبث — DNS وإعادة الاتصال.</string>
     <string name="section_audio_subs_desc">الصوت والترجمة والمعادل — تُطبق على كل تشغيل.</string>
     <string name="section_updates_desc">صيانة التطبيق والفحص التلقائي للمشغل.</string>
+    <string name="setting_enable">تفعيل</string>
 </resources>

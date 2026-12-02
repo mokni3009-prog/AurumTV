@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- AURUM TV — manifest (greenfield, written fresh 2026-12-01). -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- libmpv AAR declares minSdk 26; the app stays installable on
+         API 23-25 where ExoPlayer/VLC remain usable and the mpv
+         engine reports unavailable instead of crashing. -->
+    <uses-sdk tools:overrideLibrary="dev.jdtech.mpv" />
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />

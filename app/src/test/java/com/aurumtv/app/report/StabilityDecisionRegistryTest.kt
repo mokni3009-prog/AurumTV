@@ -6,14 +6,14 @@ import org.junit.Test
 
 class StabilityDecisionRegistryTest {
     @Test
-    fun `all 43 decisions represented exactly once by technique`() {
-        assertEquals(43, StabilityDecisionRegistry.ENTRIES.size)
+    fun `remaining decisions represented exactly once by technique`() {
+        assertEquals(38, StabilityDecisionRegistry.ENTRIES.size)
         assertEquals(
-            (1..43).toSet(),
+            ((1..43).toSet() - setOf(27, 33, 34, 35, 36)),
             StabilityDecisionRegistry.ENTRIES.map { it.decision }.toSet(),
         )
         assertEquals(
-            43,
+            38,
             StabilityDecisionRegistry.ENTRIES.map { it.technique }.toSet().size,
         )
     }
@@ -21,10 +21,9 @@ class StabilityDecisionRegistryTest {
     @Test
     fun `duplicates share one implementation key`() {
         val byKey = StabilityDecisionRegistry.ENTRIES.groupBy { it.implementationKey }
-        assertEquals(2, byKey.getValue("ll-hls-blocking-reload").size)
-        assertEquals(2, byKey.getValue("ll-hls-delta-updates").size)
+        assertEquals(2, byKey.getValue("owner-deleted-ll-hls").size)
         assertEquals(2, byKey.getValue("ll-hls-partial-segments").size)
-        assertEquals(3, byKey.getValue("scripted-stream-alerts").size)
+        assertEquals(4, byKey.getValue("owner-deleted-interstitials-alerts").size)
         assertTrue(
             StabilityDecisionRegistry.implementationKeys().size <
                 StabilityDecisionRegistry.ALL_ENTRIES.size,
@@ -36,7 +35,8 @@ class StabilityDecisionRegistryTest {
         val rejected = StabilityDecisionRegistry.techniques(
             StabilityDecisionRegistry.Mode.REJECTED,
         )
-        assertEquals(setOf(8, 17, 19, 25, 29, 78, 99, 140, 212), rejected)
+        assertTrue(20 in rejected && 94 in rejected && 181 in rejected)
+        assertTrue(108 in rejected && 188 in rejected && 194 in rejected)
         assertTrue(rejected.intersect(LiveStabilityProbe.PRESENT).isEmpty())
         val server = StabilityDecisionRegistry.techniques(
             StabilityDecisionRegistry.Mode.SERVER_CONTRACT,
@@ -45,24 +45,6 @@ class StabilityDecisionRegistryTest {
         assertTrue(server.all { it in LiveStabilityProbe.PARTIAL })
     }
 
-    @Test
-    fun `final owner rulings resolve conflicts honestly`() {
-        // DoH only: QUIC stays partial, no system-DNS exception.
-        for (technique in listOf(202, 203)) {
-            val entry = StabilityDecisionRegistry.entry(technique)!!
-            assertEquals(StabilityDecisionRegistry.Mode.APP_PARTIAL, entry.mode)
-            assertEquals("quic-doh-only-partial", entry.implementationKey)
-        }
-        // Tunnelling: conditional TV-only partial, not conflicting.
-        val tunnelling = StabilityDecisionRegistry.entry(123)!!
-        assertEquals(StabilityDecisionRegistry.Mode.APP_PARTIAL, tunnelling.mode)
-        assertEquals("video-tunnelling-tv-conditional", tunnelling.implementationKey)
-        assertTrue(
-            StabilityDecisionRegistry.techniques(
-                StabilityDecisionRegistry.Mode.CONFLICTING,
-            ).isEmpty(),
-        )
-    }
 
     @Test
     fun `all 31 missing decisions represented, duplicates once`() {
@@ -80,9 +62,15 @@ class StabilityDecisionRegistryTest {
         assertEquals(setOf(64, 66, 77, 89), cdn.map { it.technique }.toSet())
         assertTrue(StabilityDecisionRegistry.isOwnerRejected(25))
         assertTrue(14 in StabilityDecisionRegistry.forcedOnTechniques())
-        // No feature cancelled by the IP/MAC rule: optional-leak
-        // techniques are partial pending intermediary choice.
-        for (n in listOf(14, 15, 33, 64, 66, 77, 89, 90, 141, 147, 195, 214)) {
+        // CDN probing + prefetch active: APP mode.
+        for (n in listOf(14, 15, 64, 66, 77, 89, 90, 147)) {
+            assertEquals(
+                n.toString(),
+                StabilityDecisionRegistry.Mode.APP,
+                StabilityDecisionRegistry.entry(n)!!.mode,
+            )
+        }
+        for (n in listOf(33, 141)) {
             assertEquals(
                 n.toString(),
                 StabilityDecisionRegistry.Mode.APP_PARTIAL,

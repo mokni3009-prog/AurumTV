@@ -27,8 +27,7 @@ import java.util.Date
  *   thread only binds already-loaded rows. Nothing blocks scrolling.
  * - Lists are RecyclerViews with stable ids + view recycling
  *   (setHasFixedSize, item-view cache); onBindViewHolder does binding
- *   only — no I/O, no image decoding on the UI thread (Coil loads
- *   posters asynchronously; see DEPS.md).
+ *   only — no I/O, no image decoding on the UI thread.
  * - Content is paged (ContentStore.PAGE_SIZE = 200); a full 300k-item
  *   list is never loaded into memory at once.
  * - Navigation is instant: startActivity + overridePendingTransition(0, 0)
@@ -220,12 +219,6 @@ abstract class ListScreenBase : AurumActivity() {
         )
     }
 
-    protected fun reportPosterError(screen: String, kind: String, errorClass: String) {
-        ErrorReporter.reportTechnical(
-            this, ErrorReporter.TYPE_UI_ERROR, screen, "poster-load-error",
-            mapOf("kind" to kind, "errorClass" to errorClass),
-        )
-    }
 
     protected fun setupSidebar(view: AurumSidebar) {
         sidebar = view

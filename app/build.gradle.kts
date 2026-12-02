@@ -1,7 +1,9 @@
 // AURUM TV — app module (greenfield, written fresh 2026-12-01).
 // Dependencies exactly as the feature agents' DEPS.md request, latest stable.
-// mpv: REMOVED by owner decision 2026-12-02 — 2 engines only (ExoPlayer +
-// VLC); every midasvo libmpv version requires compileSdk 37, app is on 36.
+// Engines (owner decision 2026-12-02): mpv (default) / VLC / ExoPlayer,
+// user-chosen in Settings, NO automatic switching between engines.
+// midasvo libmpv requires compileSdk 37 — the app builds on 37,
+// targetSdk stays 36, minSdk stays 23 (mpv itself needs API 26+).
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     id("com.android.application")
@@ -12,7 +14,7 @@ plugins {
 
 android {
     namespace = "com.aurumtv.app"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.aurumtv.app"
@@ -104,12 +106,12 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.11.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.11.1")
     implementation("org.videolan.android:libvlc-all:3.7.8")
+    // mpv engine (default): libmpv + FFmpeg + libplacebo, GPL-3.0-or-later.
+    implementation("io.github.midasvo:libmpv:1.4.0")
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
     ksp("androidx.room:room-compiler:2.8.5")
     implementation("com.squareup.okhttp3:okhttp:5.4.0")
-    implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:5.4.0")
-    implementation("io.coil-kt:coil:2.7.0")
     implementation("androidx.security:security-crypto:1.1.0")
     testImplementation("junit:junit:4.13.2")
 }

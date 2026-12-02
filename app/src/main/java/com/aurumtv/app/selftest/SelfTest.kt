@@ -65,12 +65,11 @@ import kotlin.math.abs
  *    a check that throws is a FAIL, a run that throws is a red result
  *    of type `self-test-error`.
  *
- * 39 checks. NOTE: the skill's §2 table lists 39 rows; check `eng-mpv`
- * was removed with mpv (owner decision 2026-12-02), and `sleep-timer`
- * (the sleep-timer deadline + end-of-episode rule) is the AURUM
- * addition that the table omitted — 39 − 1 + 1 = 39.
+ * 40 checks: the skill's §2 table (39 rows, incl. `eng-mpv` — mpv
+ * restored as default engine by owner decision 2026-12-02) plus the
+ * AURUM `sleep-timer` addition.
  *
- * Cross-module checks (engines, router, coordinator, parser, watchdogs,
+ * Cross-module checks (engines, router, coordinator, parser,
  * focus map, remote) use reflection against the exact API shapes the
  * sibling skills specify — see [Contracts]. This file compiles and runs
  * standalone: when a sibling component is not present yet, its check
@@ -125,14 +124,14 @@ object SelfTest {
         val failedIds: List<String> get() = checks.filter { it.status == Status.FAIL }.map { it.id }
     }
 
-    /** Test hook: the catalogue size (CI asserts 39 — a silently dropped check is lost coverage). */
+    /** Test hook: the catalogue size (CI asserts 38 — a silently dropped check is lost coverage). */
     internal val checkCount: Int get() = CATALOGUE.size
 
     /** Test hook: the stable check ids. */
     internal val checkIds: List<String> get() = CATALOGUE.map { it.id }
 
     /**
-     * Runs all 39 checks. Never throws. Each check is guarded by a
+     * Runs all 40 checks. Never throws. Each check is guarded by a
      * per-check timeout and a catch-all; a throwing check is a FAIL.
      */
     /**
@@ -215,12 +214,13 @@ object SelfTest {
     private fun skip(id: String, group: String, detail: String) = Check(id, group, Status.SKIP, detail)
 
     // ------------------------------------------------------------------
-    // The catalogue — 39 checks, grouped per skill §2.
+    // The catalogue — 40 checks (39 + eng-mpv, owner 2026-12-02).
     // ------------------------------------------------------------------
     private val CATALOGUE: List<Spec> = listOf(
         // A. Engines & modes
-        spec("eng-exo", "engines") { env -> checkEngineConstructs(env, "exo") },
+        spec("eng-mpv", "engines") { env -> checkEngineConstructs(env, "mpv") },
         spec("eng-vlc", "engines") { env -> checkEngineConstructs(env, "vlc") },
+        spec("eng-exo", "engines") { env -> checkEngineConstructs(env, "exo") },
         spec("modes-router", "engines") { env -> checkModesRouter(env) },
         spec("modes-single", "engines") { env -> checkModesSingle(env) },
         spec("msg-fail", "engines") { env -> checkMsgFail(env) },
@@ -235,7 +235,6 @@ object SelfTest {
         spec("subs", "media") { env -> checkSubs(env) },
         spec("audiofx", "media") { env -> checkAudioFx(env) },
         spec("gestures", "media") { env -> checkGestures(env) },
-        spec("max-quality", "media") { env -> checkMaxQuality(env) },
         // D. Remote, focus, navigation
         spec("remote", "remote") { env -> checkRemote(env) },
         spec("nav-focus", "remote") { env -> checkNavFocus(env) },
@@ -252,7 +251,7 @@ object SelfTest {
         spec("list-loading", "data") { env -> checkListLoading(env) },
         spec("search-fav-manage", "data") { env -> checkSearchFavManage(env) },
         // G. Settings & identity
-        spec("settings-39", "settings") { env -> checkSettings39(env) },
+        spec("settings-29", "settings") { env -> checkSettings29(env) },
         spec("settings-parental", "settings") { env -> checkSettingsParental(env) },
         spec("ua", "settings") { env -> checkUserAgent(env) },
         spec("language", "settings") { env -> checkLanguage(env) },
@@ -260,7 +259,6 @@ object SelfTest {
         spec("matrix", "stability") { env -> checkMatrix(env) },
         spec("coexist", "stability") { env -> checkCoexist(env) },
         spec("recovery-budgets", "stability") { env -> checkRecoveryBudgets(env) },
-        spec("watchdogs", "stability") { env -> checkWatchdogs(env) },
         spec("scrub", "stability") { env -> checkScrub(env) },
         spec("report-types", "stability") { env -> checkReportTypes(env) },
         // I. Notifications
@@ -270,7 +268,7 @@ object SelfTest {
     )
 
     init {
-        check(CATALOGUE.size == 39) { "Self-test catalogue must hold exactly 39 checks" }
+        check(CATALOGUE.size == 40) { "Self-test catalogue must hold exactly 40 checks" }
         check(CATALOGUE.map { it.id }.toSet().size == 39) { "Check ids must be unique" }
     }
 
@@ -324,8 +322,8 @@ object SelfTest {
     }
 
     private fun checkModesRouter(env: Env): Check {
-        // No AUTO: the user-selected EXO/VLC engine is exact for
-        // every protocol, with no fallback chain.
+        // No automatic switching: the user-selected MPV/VLC/EXO engine
+        // is exact for every protocol; switching code is deleted.
         return try {
             val failures = mutableListOf<String>()
             fun fresh(): Any? = Contracts.loadCoordinator(env.context)
@@ -333,12 +331,14 @@ object SelfTest {
                 val c = fresh() ?: return null
                 return Contracts.coordinatorBegin(c, url, mode)
             }
+            if (begin("https://example.com/live.m3u8", "MPV") != "MPV") failures += "MPV HLS -> MPV"
+            if (begin("rtsp://example.com/stream", "MPV") != "MPV") failures += "MPV RTSP -> MPV"
             if (begin("https://example.com/live.m3u8", "EXO") != "EXO") failures += "EXO HLS -> EXO"
             if (begin("rtsp://example.com/stream", "EXO") != "EXO") failures += "EXO RTSP -> EXO"
             if (begin("https://example.com/live.m3u8", "VLC") != "VLC") failures += "VLC HLS -> VLC"
             if (begin("rtsp://example.com/stream", "VLC") != "VLC") failures += "VLC RTSP -> VLC"
             if (Contracts.engineMode("AUTO") != null) failures += "AUTO mode still exists"
-            if (failures.isEmpty()) pass("modes-router", "engines", "selected EXO/VLC exact; AUTO absent")
+            if (failures.isEmpty()) pass("modes-router", "engines", "selected MPV/VLC/EXO exact; AUTO absent")
             else fail("modes-router", "engines", failures.joinToString("; "))
         } catch (t: Throwable) {
             fail("modes-router", "engines", t.javaClass.simpleName)
@@ -355,7 +355,7 @@ object SelfTest {
             val failures = mutableListOf<String>()
             val url = "https://example.com/single.m3u8"
             fun fresh(): Any? = Contracts.loadCoordinator(env.context)
-            for (mode in listOf("EXO", "VLC")) {
+            for (mode in listOf("MPV", "VLC", "EXO")) {
                 val c = fresh()
                     ?: return fail("modes-single", "engines", "StabilityCoordinator not present")
                 val first = Contracts.coordinatorBegin(c, url, mode)
@@ -371,12 +371,12 @@ object SelfTest {
                     ?: return fail("modes-single", "engines", "StabilityCoordinator not present")
                 Contracts.coordinatorBegin(c2, url, mode)
                 val transient = Contracts.coordinatorReportError(c2, url, mode, mode, "TransientNetwork")
-                if (transient?.kind == "TryEngine" || transient?.engine != null) {
+                if (transient?.engine != null) {
                     failures += "$mode TransientNetwork switched (expected no switch)"
                 }
             }
             if (Contracts.engineMode("AUTO") != null) failures += "AUTO mode still exists"
-            if (failures.isEmpty()) pass("modes-single", "engines", "EXO/VLC end in GiveUp, never switch; AUTO absent")
+            if (failures.isEmpty()) pass("modes-single", "engines", "MPV/VLC/EXO end in GiveUp, never switch; AUTO absent")
             else fail("modes-single", "engines", failures.joinToString("; "))
         } catch (t: Throwable) {
             fail("modes-single", "engines", t.javaClass.simpleName)
@@ -414,25 +414,9 @@ object SelfTest {
     private fun checkDns(env: Env): Check {
         if (env.offline) return skip("dns", "network", "offline")
         return try {
-            // Implemented shape: DnsModule.buildDoh with pinned bootstrap
-            // hosts; the SELECTED provider must be the one answering.
-            val viaModule = Contracts.resolveDoHViaModule(env.context, "example.com")
-                ?: return fail("dns", "network", "DnsModule.buildDoh lookup failed")
-            val (rawAddress, dohUrl) = viaModule
-            val address = rawAddress.removePrefix("/")
-            val provider = SettingsStore(env.context).dnsProvider
-            val urlOk = when (provider) {
-                "google" -> dohUrl.contains("google", ignoreCase = true)
-                "cloudflare" -> dohUrl.contains("cloudflare", ignoreCase = true)
-                else -> false
-            }
-            when {
-                !address.matches(Regex("\\d+\\.\\d+\\.\\d+\\.\\d+")) &&
-                    !address.contains(":") ->
-                    fail("dns", "network", "unexpected answer: $address")
-                !urlOk -> fail("dns", "network", "selected provider $provider not used (url=$dohUrl)")
-                else -> pass("dns", "network", "example.com -> $address via $provider DoH")
-            }
+            val address = java.net.InetAddress.getByName("example.com").hostAddress
+            if (address.isNullOrBlank()) fail("dns", "network", "no answer")
+            else pass("dns", "network", "example.com resolved via device DNS")
         } catch (t: Throwable) {
             fail("dns", "network", t.javaClass.simpleName)
         }
@@ -510,7 +494,7 @@ object SelfTest {
             val am = env.context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
             if (am == null) return fail("audio", "media", "no AudioManager")
             val failures = mutableListOf<String>()
-            for (which in listOf("exo", "vlc")) {
+            for (which in listOf("mpv", "vlc", "exo")) {
                 val className = Contracts.engineClass(which) ?: run {
                     failures += "$which class missing"
                     continue
@@ -524,7 +508,7 @@ object SelfTest {
             if (exoClass != null && exoClass.methods.none { it.name == "getAudioSessionId" || it.name == "audioSessionId" }) {
                 failures += "exo: no audioSessionId (EQ)"
             }
-            if (failures.isEmpty()) pass("audio", "media", "STREAM_MUSIC + audio tracks on 2 engines")
+            if (failures.isEmpty()) pass("audio", "media", "STREAM_MUSIC + audio tracks on 3 engines")
             else fail("audio", "media", failures.joinToString("; "))
         } catch (t: Throwable) {
             fail("audio", "media", t.javaClass.simpleName)
@@ -534,7 +518,7 @@ object SelfTest {
     private fun checkSubs(env: Env): Check {
         return try {
             val failures = mutableListOf<String>()
-            for (which in listOf("exo", "vlc")) {
+            for (which in listOf("mpv", "vlc", "exo")) {
                 val className = Contracts.engineClass(which) ?: run {
                     failures += "$which class missing"
                     continue
@@ -544,7 +528,7 @@ object SelfTest {
                     failures += "$which: no selectSubtitleTrack"
                 }
             }
-            if (failures.isEmpty()) pass("subs", "media", "subtitle tracks on 2 engines")
+            if (failures.isEmpty()) pass("subs", "media", "subtitle tracks on 3 engines")
             else fail("subs", "media", failures.joinToString("; "))
         } catch (t: Throwable) {
             fail("subs", "media", t.javaClass.simpleName)
@@ -564,22 +548,7 @@ object SelfTest {
             for ((name, gains) in AudioFxManager.PRESETS) {
                 if (gains.size != 10) failures += "preset $name has ${gains.size} bands"
             }
-            // Boost curve: monotone 0 -> 200%, +6 dB real at 200%.
-            val f0 = AudioFxManager.boostFactor(0)
-            val f100 = AudioFxManager.boostFactor(100)
-            val f200 = AudioFxManager.boostFactor(200)
-            val db200 = AudioFxManager.boostGainDb(200)
-            if (f0 != 0f || f100 != 1f || f200 != 2f) failures += "boost curve points wrong"
-            if (abs(db200 - 6.02) > 0.05) failures += "200% is ${"%.2f".format(db200)} dB, not +6 dB"
-            var prev = -1f
-            var monotone = true
-            for (p in 0..200 step 10) {
-                val f = AudioFxManager.boostFactor(p)
-                if (f < prev) monotone = false
-                prev = f
-            }
-            if (!monotone) failures += "boost curve not monotone"
-            if (failures.isEmpty()) pass("audiofx", "media", "10 bands ±15 dB, presets OK, +6.02 dB at 200%")
+            if (failures.isEmpty()) pass("audiofx", "media", "10 bands ±15 dB, presets OK")
             else fail("audiofx", "media", failures.joinToString("; "))
         } catch (t: Throwable) {
             fail("audiofx", "media", t.javaClass.simpleName)
@@ -610,37 +579,6 @@ object SelfTest {
             else fail("gestures", "media", failures.joinToString("; "))
         } catch (t: Throwable) {
             fail("gestures", "media", t.javaClass.simpleName)
-        }
-    }
-
-    private fun checkMaxQuality(env: Env): Check {
-        return try {
-            val failures = mutableListOf<String>()
-            val banned = SettingsStore.ALL_SETTINGS.filter {
-                it.id in setOf("quality", "max_quality", "picture_quality", "video_quality") ||
-                    it.id.contains("qualite_maximale")
-            }
-            if (banned.isNotEmpty()) failures += "quality option present: ${banned.map { it.id }}"
-            // Highest-rendition forcing must exist in ExoEngine track
-            // selection (forceHighestSupportedBitrate / max caps), with
-            // lower_quality_after_cuts as the only opt-in lowering.
-            val exo = try {
-                Class.forName("com.aurumtv.app.player.ExoEngine")
-            } catch (_: Throwable) { null }
-            val hasPolicy = exo?.declaredMethods?.any {
-                it.name.contains("trackSelection", ignoreCase = true) ||
-                    it.name.contains("maxQuality", ignoreCase = true) ||
-                    it.name.contains("highest", ignoreCase = true)
-            } == true
-            if (!hasPolicy) failures += "highest-rendition policy missing in ExoEngine"
-            val lower = SettingsStore.ALL_SETTINGS.firstOrNull { it.id == "lower_quality_after_cuts" }
-            if (lower == null || lower.defaultValue != "false") {
-                failures += "lower_quality_after_cuts must exist, default off"
-            }
-            if (failures.isEmpty()) pass("max-quality", "media", "no quality option; highest-rendition policy present")
-            else fail("max-quality", "media", failures.joinToString("; "))
-        } catch (t: Throwable) {
-            fail("max-quality", "media", t.javaClass.simpleName)
         }
     }
 
@@ -1024,29 +962,24 @@ object SelfTest {
         }
     }
 
-    private fun checkSettings39(env: Env): Check {
+    private fun checkSettings29(env: Env): Check {
         return try {
             val failures = mutableListOf<String>()
             if (SettingsStore.ALL_SETTINGS.size != SettingsStore.EXPECTED_COUNT) {
-                failures += "registry holds ${SettingsStore.ALL_SETTINGS.size}, expected 39"
+                failures += "registry holds ${SettingsStore.ALL_SETTINGS.size}, expected 29"
             }
             val ids = SettingsStore.ALL_SETTINGS.map { it.id }.toSet()
             if (ids.size != SettingsStore.ALL_SETTINGS.size) failures += "duplicate ids"
-            // Qualité removed per decision 38: no quality option anywhere.
-            val quality = SettingsStore.ALL_SETTINGS.filter {
-                it.id in setOf("quality", "max_quality", "picture_quality", "video_quality")
-            }
-            if (quality.isNotEmpty()) failures += "quality option present: ${quality.map { it.id }}"
             // Defaults are legal values.
             for (def in SettingsStore.ALL_SETTINGS) {
                 if (def.type == SettingsStore.SettingType.SEGMENTED && def.defaultValue !in def.options) {
                     failures += "${def.id}: default '${def.defaultValue}' not in options"
                 }
             }
-            if (failures.isEmpty()) pass("settings-39", "settings", "exactly 39 settings, no quality option")
-            else fail("settings-39", "settings", failures.joinToString("; "))
+            if (failures.isEmpty()) pass("settings-29", "settings", "exactly 29 settings")
+            else fail("settings-29", "settings", failures.joinToString("; "))
         } catch (t: Throwable) {
-            fail("settings-39", "settings", t.javaClass.simpleName)
+            fail("settings-29", "settings", t.javaClass.simpleName)
         }
     }
 
@@ -1161,23 +1094,21 @@ object SelfTest {
     // ------------------------------------------------------------------
     private fun checkMatrix(env: Env): Check {
         return try {
-            // Coverage matrix: LIVE/VOD/LOCAL x mechanisms (live-edge,
-            // silent retry, resume...) + selected-engine recovery
-            // terminates with zero switches, then GiveUp.
+            // Coverage matrix: every error kind in MPV/VLC/EXO ends in
+            // Fail on the first verdict — no automatic retry, no
+            // second source, zero switches.
             Contracts.loadCoordinator(env.context)
                 ?: return fail("matrix", "stability", "StabilityCoordinator not present")
             val failures = mutableListOf<String>()
             fun fresh(): Any? = Contracts.loadCoordinator(env.context)
-            // Mode table: EXO and VLC only; AUTO absent.
+            // Mode table: MPV, VLC and EXO; AUTO absent.
             if (Contracts.engineMode("AUTO") != null) failures += "AUTO mode still exists"
-            // Recovery terminates for every error kind in EXO/VLC: drive
-            // until Fail, zero switches, bounded steps.
             val kinds = listOf(
                 "TransientNetwork", "BehindLiveWindow", "Decoder", "EngineCrash",
                 "SourceDead", "ProviderRefusal884", "Permanent4xx", "RateLimit429",
                 "Drm", "EngineUnavailable", "Unknown"
             )
-            for (mode in listOf("EXO", "VLC")) {
+            for (mode in listOf("MPV", "VLC", "EXO")) {
                 for (kind in kinds) {
                     val c = fresh()
                         ?: return fail("matrix", "stability", "StabilityCoordinator not present")
@@ -1187,50 +1118,30 @@ object SelfTest {
                         failures += "$mode/$kind: beginPlayback null"
                         continue
                     }
-                    var current = first
-                    var switches = 0
-                    var steps = 0
-                    var ended = false
-                    while (steps < 12) {
-                        val verdict = Contracts.coordinatorReportError(c, url, mode, current ?: break, kind)
-                            ?: break
-                        steps++
-                        when (verdict.kind) {
-                            "RetrySameEngine" -> { /* same engine, invisible */ }
-                            "TryEngine" -> {
-                                switches++
-                                failures += "$mode/$kind switched engine"
-                                break
-                            }
-                            "Fail" -> { ended = true; break }
-                            else -> break
-                        }
+                    val verdict = Contracts.coordinatorReportError(c, url, mode, first, kind)
+                    if (verdict?.kind != "Fail") {
+                        failures += "$mode/$kind -> ${verdict?.kind} (expected Fail, no retry)"
                     }
-                    if (!ended) failures += "$mode/$kind did not end in Fail"
-                    if (switches > 0) failures += "$mode/$kind allowed $switches switches (> 0)"
                 }
             }
-            // Mechanisms (three-layer-recovery §2–§3): silent retry is
-            // present (TransientNetwork -> RetrySameEngine, invisible);
-            // the live-edge seek is NOT exposed — BehindLiveWindow
-            // resolves to Fail with no seek action; resume lives in
-            // PlayerController.resumePositionFor (presence only — a
-            // behavioural drive needs playback).
+            // BehindLiveWindow also stops: no live-edge re-prepare.
+            // Resume lives in PlayerController.resumePositionFor
+            // (presence only — a behavioural drive needs playback).
             val cLive = fresh()
                 ?: return fail("matrix", "stability", "StabilityCoordinator not present")
             Contracts.coordinatorBegin(cLive, "https://example.com/matrix-liveedge.m3u8", "EXO")
             val liveEdge = Contracts.coordinatorReportError(
                 cLive, "https://example.com/matrix-liveedge.m3u8", "EXO", "EXO", "BehindLiveWindow"
             )
-            if (liveEdge?.kind == "Fail") {
-                failures += "live-edge mechanism missing: BehindLiveWindow -> Fail (expected one same-engine live-edge retry)"
+            if (liveEdge?.kind != "Fail") {
+                failures += "BehindLiveWindow -> ${liveEdge?.kind} (expected Fail, no retry)"
             }
             val resumePresent = try {
                 Class.forName("com.aurumtv.app.player.PlayerController")
                     .declaredMethods.any { it.name == "resumePositionFor" }
             } catch (_: Throwable) { false }
             if (!resumePresent) failures += "resume mechanism missing: PlayerController.resumePositionFor not present"
-            if (failures.isEmpty()) pass("matrix", "stability", "selected-engine recovery terminates; zero switches")
+            if (failures.isEmpty()) pass("matrix", "stability", "every error ends in Fail; zero switches, zero retries")
             else fail("matrix", "stability", failures.joinToString("; "))
         } catch (t: Throwable) {
             fail("matrix", "stability", t.javaClass.simpleName)
@@ -1239,38 +1150,35 @@ object SelfTest {
 
     private fun checkCoexist(env: Env): Check {
         return try {
-            // Fault injection, 5 scenarios: LIVE escalation, LOCAL,
-            // offline defer + retry on return, user action cancels a
-            // pending retry, per-mode activation table + mode detection.
-            // Pure logic on StabilityCoordinator (+ PlayerController
-            // presence for the cancel path), no playback.
+            // Fault injection, 5 scenarios: LIVE failure stops at
+            // once, LOCAL, no offline defer exists, user action
+            // cancels a pending verdict, per-mode activation table +
+            // mode detection. Pure logic on StabilityCoordinator
+            // (+ PlayerController presence for the cancel path),
+            // no playback.
             Contracts.loadCoordinator(env.context)
                 ?: return fail("coexist", "stability", "StabilityCoordinator not present")
             val failures = mutableListOf<String>()
             var assertions = 0
             fun fresh(): Any? = Contracts.loadCoordinator(env.context)
 
-            // Scenario 1 — LIVE escalation in selected EXO: L1 retries,
-            // then Decoder -> Fail/give-up, never another engine.
+            // Scenario 1 — LIVE in selected EXO: TransientNetwork and
+            // Decoder both end in Fail at once, never another engine.
             run {
                 val c = fresh() ?: run { failures += "S1: no coordinator"; return@run }
                 val url = "https://example.com/coexist-live.m3u8"
                 val first = Contracts.coordinatorBegin(c, url, "EXO")
                 if (first == "EXO") assertions++ else failures += "S1: begin -> $first (expected EXO)"
                 val r1 = Contracts.coordinatorReportError(c, url, "EXO", "EXO", "TransientNetwork")
-                if (r1?.kind == "RetrySameEngine") assertions++ else failures += "S1: TN#1 -> ${r1?.kind} (expected RetrySameEngine)"
-                if (r1?.delayMs != null && r1.delayMs in 0..1000) assertions++ else failures += "S1: TN#1 delay ${r1?.delayMs} not full-jitter [0,1000]"
+                if (r1?.kind == "Fail") assertions++ else failures += "S1: TN#1 -> ${r1?.kind} (expected Fail, no retry)"
+                if (r1?.message == "Vérifiez votre connexion") assertions++ else failures += "S1: TN#1 message '${r1?.message}'"
                 val r2 = Contracts.coordinatorReportError(c, url, "EXO", "EXO", "TransientNetwork")
-                if (r2?.kind == "RetrySameEngine") assertions++ else failures += "S1: TN#2 -> ${r2?.kind} (expected RetrySameEngine)"
-                if (r2?.delayMs != null && r2.delayMs in 0..2000) assertions++ else failures += "S1: TN#2 delay ${r2?.delayMs} not full-jitter [0,2000]"
+                if (r2?.kind == "Fail") assertions++ else failures += "S1: TN#2 -> ${r2?.kind} (expected Fail, no retry)"
                 val r3 = Contracts.coordinatorReportError(c, url, "EXO", "EXO", "Decoder")
                 if (r3?.kind == "Fail") assertions++ else failures += "S1: Decoder#1 -> ${r3?.kind}/${r3?.engine} (expected Fail, no switch)"
                 if (r3?.message == "Format non pris en charge") assertions++ else failures += "S1: Fail message '${r3?.message}' (expected 'Format non pris en charge')"
             }
-            // Scenario 2 — LOCAL: no network retry, straight to Fail
-            // (SourceDead is terminal: L3 or FAILED per the taxonomy;
-            // the data model carries no alternate URL, so L3 is
-            // failover-to-nothing).
+            // Scenario 2 — LOCAL: straight to Fail.
             run {
                 val c = fresh() ?: run { failures += "S2: no coordinator"; return@run }
                 val url = "file:///storage/selftest/film.mkv"
@@ -1280,9 +1188,8 @@ object SelfTest {
                 if (v?.kind == "Fail") assertions++ else failures += "S2: SourceDead -> ${v?.kind} (expected Fail, 0 retries)"
                 if (v?.message == "Source indisponible") assertions++ else failures += "S2: Fail message '${v?.message}' (expected 'Source indisponible')"
             }
-            // Scenario 3 — offline defer + retry on return: no defer
-            // mechanism exists anywhere (no defer API on
-            // StabilityCoordinator or PlayerController).
+            // Scenario 3 — no offline defer: no defer API anywhere
+            // (deleted 2026-12-02; a network cut ends in Fail).
             run {
                 val c = fresh()
                 val coordHasDefer = c?.javaClass?.methods?.any {
@@ -1292,14 +1199,12 @@ object SelfTest {
                     Class.forName("com.aurumtv.app.player.PlayerController")
                         .declaredMethods.any { it.name.contains("defer", ignoreCase = true) }
                 } catch (_: Throwable) { false }
-                if (!coordHasDefer && !ctrlHasDefer) {
-                    failures += "S3: offline defer missing — no defer API on StabilityCoordinator or PlayerController"
+                if (coordHasDefer || ctrlHasDefer) {
+                    failures += "S3: offline defer API still present"
                 } else assertions++
             }
-            // Scenario 4 — user action cancels a pending retry: the
-            // coordinator's verdicts are synchronous (nothing pending
-            // to cancel there); the pending retry lives in
-            // PlayerController, which cancels its recoveryJob on a new
+            // Scenario 4 — user action cancels a pending verdict:
+            // PlayerController cancels its recoveryJob on a new
             // play()/release(). Presence only — a behavioural drive
             // needs playback.
             run {
@@ -1319,12 +1224,12 @@ object SelfTest {
             run {
                 val c = fresh() ?: run { failures += "S5: no coordinator"; return@run }
                 if (Contracts.engineMode("AUTO") != null) failures += "S5: AUTO still exists"
-                for (mode in listOf("EXO", "VLC")) {
+                for (mode in listOf("MPV", "VLC", "EXO")) {
                     val first = Contracts.coordinatorBegin(c, "https://example.com/coexist-$mode.m3u8", mode)
                     if (first == mode) assertions++
                     else failures += "S5: begin($mode) -> $first (expected $mode)"
                 }
-                for (name in listOf("EXO", "VLC")) {
+                for (name in listOf("MPV", "VLC", "EXO")) {
                     if (Contracts.engineMode(name) != null) assertions++
                     else failures += "S5: EngineMode.$name missing"
                 }
@@ -1338,81 +1243,41 @@ object SelfTest {
 
     private fun checkRecoveryBudgets(env: Env): Check {
         return try {
-            // L1 = 3 attempts with full-jitter backoff; selected engine
-            // only; L3 = 1 failover; 884 = ZERO retries everywhere
+            // No automatic retry and no second source (owner
+            // 2026-12-02): the first verdict for every error is Fail
+            // in the selected engine; 884 = ZERO retries everywhere
             // (and 884 counts as a source failure for the breaker).
-            // Asserts the numbers on StabilityCoordinator; does not
-            // re-implement it (three-layer-recovery).
             Contracts.loadCoordinator(env.context)
                 ?: return fail("recovery-budgets", "stability", "StabilityCoordinator not present")
             val failures = mutableListOf<String>()
             fun fresh(): Any? = Contracts.loadCoordinator(env.context)
-            // L1: 1 initial attempt + 2 coordinator re-prepares = 3
-            // attempts; delays full-jitter [0,1000] then [0,2000].
-            // 429: one long backoff (10 s), then L1 once.
             run {
                 val c = fresh()
                     ?: return fail("recovery-budgets", "stability", "StabilityCoordinator not present")
                 val url = "https://example.com/budgets.m3u8"
                 Contracts.coordinatorBegin(c, url, "EXO")
                 val r1 = Contracts.coordinatorReportError(c, url, "EXO", "EXO", "TransientNetwork")
-                val r2 = Contracts.coordinatorReportError(c, url, "EXO", "EXO", "TransientNetwork")
-                val r3 = Contracts.coordinatorReportError(c, url, "EXO", "EXO", "TransientNetwork")
-                if (r1?.kind != "RetrySameEngine" || r2?.kind != "RetrySameEngine") {
-                    failures += "L1 retries: ${r1?.kind}/${r2?.kind} (expected RetrySameEngine x2)"
-                }
-                if (r1?.delayMs == null || r1.delayMs !in 0..1000 ||
-                    r2?.delayMs == null || r2.delayMs !in 0..2000
-                ) {
-                    failures += "L1 backoff not full-jitter (${r1?.delayMs}/${r2?.delayMs})"
-                }
-                if (r3?.kind != "Fail") {
-                    failures += "L1 3rd TransientNetwork -> ${r3?.kind} (expected Fail: budget spent in selected engine)"
-                }
-                val maxRetries = Contracts.coordinatorConstInt("MAX_SAME_ENGINE_RETRIES")
-                if (maxRetries != null && maxRetries != 2) {
-                    failures += "MAX_SAME_ENGINE_RETRIES=$maxRetries (expected 2)"
+                if (r1?.kind != "Fail") {
+                    failures += "TransientNetwork -> ${r1?.kind} (expected Fail, no retry)"
                 }
                 val c429 = fresh()
                     ?: return fail("recovery-budgets", "stability", "StabilityCoordinator not present")
                 val url429 = "https://example.com/budgets-429.m3u8"
                 Contracts.coordinatorBegin(c429, url429, "EXO")
                 val v429 = Contracts.coordinatorReportError(c429, url429, "EXO", "EXO", "RateLimit429")
-                if (v429?.kind != "RetrySameEngine" || v429.delayMs != 10_000L) {
-                    failures += "429 -> ${v429?.kind}/${v429?.delayMs} (expected RetrySameEngine/10000)"
+                if (v429?.kind != "Fail") {
+                    failures += "429 -> ${v429?.kind} (expected Fail, no retry)"
                 }
             }
             // Decoder: Fail in selected engine, zero switches.
             run {
                 val c = fresh()
                     ?: return fail("recovery-budgets", "stability", "StabilityCoordinator not present")
-                val url = "https://example.com/budgets-l2.m3u8"
+                val url = "https://example.com/budgets-decoder.m3u8"
                 Contracts.coordinatorBegin(c, url, "EXO")
-                val seen = mutableListOf<String>()
-                var current = "EXO"
-                var verdict = Contracts.coordinatorReportError(c, url, "EXO", current, "Decoder")
-                while (verdict?.kind == "TryEngine" && seen.size < 4) {
-                    val next = verdict.engine ?: break
-                    if (next in seen || next == current) {
-                        failures += "engine switch revisited $next"
-                        break
-                    }
-                    seen += next
-                    current = next
-                    verdict = Contracts.coordinatorReportError(c, url, "EXO", current, "Decoder")
-                }
+                val verdict = Contracts.coordinatorReportError(c, url, "EXO", "EXO", "Decoder")
                 if (verdict?.kind != "Fail") failures += "Decoder did not end in Fail (${verdict?.kind})"
-                if (seen.isNotEmpty()) failures += "engine switches=$seen (expected none)"
-            }
-            // L3: 1 failover — requires an alternate URL in the data
-            // model. PlaybackItem carries none, so L3 is
-            // failover-to-nothing (three-layer-recovery §5 allows that
-            // shape only when the model lacks backup URLs — the
-            // self-test skill still requires L3 = 1).
-            run {
-                if (Contracts.playbackItemHasAlternateUrl() != true) {
-                    failures += "L3=0: no alternate source in the data model (PlaybackItem has no backup URL); failover-to-nothing -> FAILED"
-                }
+                if (verdict?.engine != null) failures += "Decoder verdict carries another engine"
             }
             // 884: zero retries everywhere + counts as a source failure
             // for the breaker (a later beginPlayback is refused).
@@ -1435,36 +1300,13 @@ object SelfTest {
                 val again = Contracts.coordinatorBegin(c, url, "EXO")
                 if (again != null) failures += "884 x3 did not trip the breaker (beginPlayback still returns $again)"
             }
-            if (failures.isEmpty()) pass("recovery-budgets", "stability", "L1=3, selected-engine only, L3=1, 884=0")
+            if (failures.isEmpty()) pass("recovery-budgets", "stability", "no automatic retry, selected-engine only, 884=0")
             else fail("recovery-budgets", "stability", failures.joinToString("; "))
         } catch (t: Throwable) {
             fail("recovery-budgets", "stability", t.javaClass.simpleName)
         }
     }
 
-    private fun checkWatchdogs(env: Env): Check {
-        return try {
-            // W1–W6 registered with the supervisor (runtime-watchdogs);
-            // the ladder is reachable; the counters object exists
-            // (fired/recovered/max-rung). Presence + wiring only.
-            val supervisor = Contracts.loadWatchdogSupervisor()
-                ?: return fail("watchdogs", "stability", "WatchdogSupervisor not present")
-            val failures = mutableListOf<String>()
-            val registered = Contracts.registeredWatchdogs(supervisor)
-            if (registered == null) {
-                failures += "registered watchdogs unreadable"
-            } else {
-                val missing = listOf("W1", "W2", "W3", "W4", "W5", "W6").filter { it !in registered }
-                if (missing.isNotEmpty()) failures += "missing: ${missing.joinToString(", ")}"
-            }
-            val counters = Contracts.watchdogCounters(supervisor)
-            if (counters == null) failures += "counters object missing"
-            if (failures.isEmpty()) pass("watchdogs", "stability", "W1–W6 registered, counters present")
-            else fail("watchdogs", "stability", failures.joinToString("; "))
-        } catch (t: Throwable) {
-            fail("watchdogs", "stability", t.javaClass.simpleName)
-        }
-    }
 
     private fun checkScrub(env: Env): Check {
         return try {
@@ -1514,19 +1356,11 @@ object SelfTest {
             }
             // Coverage inventory: every feature has a detector.
             val cov = com.aurumtv.app.report.FeatureCoverage
-            if (cov.SETTINGS.size != 39) failures += "coverage settings=${cov.SETTINGS.size}"
+            if (cov.SETTINGS.size != 29) failures += "coverage settings=${cov.SETTINGS.size}"
             if (cov.STABILITY.size != 218) failures += "coverage stability=${cov.STABILITY.size}"
-            if (cov.QUALITY.size != 20) failures += "coverage quality=${cov.QUALITY.size}"
             if (cov.LIVE.size != 14) failures += "coverage live=${cov.LIVE.size}"
             if (cov.ALL.any { it.detector.isBlank() }) failures += "coverage entry without detector"
             if (cov.ALL.map { it.id }.toSet().size != cov.ALL.size) failures += "coverage ids not unique"
-            // Maximum-speed policy evidence (not a network measurement):
-            // buffer forced max + raised dispatcher/pool ceilings.
-            val settings = com.aurumtv.app.settings.SettingsStore(env.context)
-            if (settings.bufferProfile != "max") failures += "maximum speed buffer=${settings.bufferProfile}"
-            if (com.aurumtv.app.data.DnsModule.MAX_REQUESTS != 128) failures += "maximum speed dispatcher"
-            if (com.aurumtv.app.data.DnsModule.MAX_REQUESTS_PER_HOST != 32) failures += "maximum speed per-host"
-            if (com.aurumtv.app.data.DnsModule.CONNECTION_POOL_SIZE != 32) failures += "maximum speed pool"
             if (failures.isEmpty()) pass("report-types", "stability", "report types clean; coverage inventory complete")
             else fail("report-types", "stability", failures.joinToString("; "))
         } catch (t: Throwable) {

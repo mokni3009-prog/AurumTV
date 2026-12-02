@@ -99,7 +99,7 @@ The Settings host recreates after a language change
 
 | Setting (id) | Getter | Consumer |
 |---|---|---|
-| `engine` | `engineMode` | PlayerController (ExoPlayer/VLC only, default ExoPlayer, no AUTO; VLC choice written synchronously and initial Settings focus lands on the selected engine). Applies from the next playback; never mid-playback. |
+| `engine` | `engineMode` | PlayerController (mpv default / VLC / ExoPlayer, no automatic switching — switching code deleted; choice written synchronously and initial Settings focus lands on the selected engine). Applies from the next playback; never mid-playback. |
 | `hw_decode` | `hwDecode` | Player engines (HW decode on/off). |
 | `buffer_size` | `bufferProfile` | Player buffer profile (low/balanced/high/max). |
 | `auto_reconnect`, `resume_after_network_cut`, `reconnect_attempts` | … | StabilityCoordinator / L1 retry (three-layer-recovery). |
@@ -112,7 +112,6 @@ The Settings host recreates after a language change
 | `live_latency`, `low_latency_mode`, `live_catchup`, `preload_neighbors` | … | Live player / zapping. |
 | `timeshift` | `timeshiftEnabled` | Timeshift module. **Buffer = 30 min, cap = 500 MB (decision 43) — INTERNAL ONLY, never in Settings or any user-visible text.** |
 | `lower_quality_after_cuts` | `lowerQualityAfterCuts` | ABR fallback. OFF by default; when the user enables it explicitly it overrides the max-quality promise for that stream. |
-| `dns` | `dnsProvider` | Network agent (`DnsConfig` — DoH resolve of example.com in the self-test). |
 | `audio_delay` | `audioDelayMs` | Audio path (`audio-sync` skill: AudioProcessor delay / libvlc_audio_set_delay). |
 | `dual_subtitles`, `subtitle_offset`, `online_subtitles` | … | Subtitle agent (OpenSubtitles key is user opt-in storage). |
 | `parental_adult_categories`, `kids_lock`, `parental_code` | `isParentalLockActive()` | Every gate: package open, zap, Favorites open, search open, reset lists. Locking never asks for the code; unlocking always asks (decision 41). Locked search results show name + poster, synopsis hidden. |
@@ -131,23 +130,21 @@ code compiles standalone. When a contract is unmet, the check FAILS
 with a precise detail (skill P-08). The PRIMARY driver is the real,
 landed `StabilityCoordinator` (`com.aurumtv.app.player`):
 
-- Coordinator: no AUTO/chain/fallback; user-selected EXO or VLC only.
+- Coordinator: no automatic engine switching, no automatic retry,
+  no second source (code deleted 2026-12-02); user-selected
+  mpv/VLC/EXO only.
   `beginPlayback(item, mode): EngineId?`,
-  `reportError(item, mode, currentEngine, error): LadderDecision`
-  (`RetrySameEngine(delayMs)` / `TryAlternate` / `Fail(message)`),
-  `reportFreeze` / `reportPlaying`; constants
-  `MAX_SAME_ENGINE_RETRIES = 2` (= 3 attempts), `RATE_LIMIT_DELAY_MS =
-  10_000`, `RECOVERY_WALL_CAP_MS = 30_000`, `MAX_RECOVERIES_PER_10S =
-  8`; messages `USER_MESSAGE_884`, `USER_MESSAGE_SOURCE_DEAD`,
+  `reportError(item, mode, currentEngine, error): RecoveryDecision`
+  (`Fail(message)` only),
+  `reportFreeze` / `reportPlaying`; messages `USER_MESSAGE_884`, `USER_MESSAGE_SOURCE_DEAD`,
   `USER_MESSAGE_UNSUPPORTED_FORMAT`, `USER_MESSAGE_NETWORK`,
   `USER_MESSAGE_DRM`, `USER_MESSAGE_GENERIC` ("Lecture impossible").
-- `PlayerController` (real): `EngineMode { EXO, VLC }`,
-  `PlaybackItem(url, title, isLive)`, `engineMode` (default EXO),
+- `PlayerController` (real): `EngineMode { MPV, VLC, EXO }`,
+  `PlaybackItem(url, title, isLive)`, `engineMode` (default MPV),
   `setEngine(mode)`, `resumePositionFor`, `recoveryJob` field.
-  **No `stop()` method, no defer/offline API, no alternate-URL field
-  on `PlaybackItem`** — L3 failover and the offline-defer scenario
-  FAIL until those exist (see §7).
-- `EngineContract` (real): `EngineId { EXO, VLC }`, `PlaybackError`
+  **No `stop()` method; no offline-defer API and no second-source
+  field on `PlaybackItem`** — both deleted by the owner 2026-12-02.
+- `EngineContract` (real): `EngineId { MPV, VLC, EXO }`, `PlaybackError`
   sealed class (TransientNetwork, BehindLiveWindow, Decoder,
   EngineCrash, SourceDead, ProviderRefusal884, Permanent4xx, RateLimit429,
   Drm, EngineUnavailable, Unknown), `VLC_USER_AGENT =
@@ -157,8 +154,6 @@ landed `StabilityCoordinator` (`com.aurumtv.app.player`):
 - LITERAL skill probes (still asserted, still FAIL with diagnostics):
   `EngineRouter.firstEngine(PlaySource, Mode, Engine)` /
   `nextEngine(Engine)`; `PlaySource(id, title, uri, isLive, subtitleUri?)`;
-  `DnsConfig.resolve(host)` (diagnostic falls back to the real
-  `DnsModule.buildDoh` in `com.aurumtv.app.data`); `VlcUserAgent.value`
   (diagnostic reads the real `EngineContractKt.VLC_USER_AGENT` const).
 - `M3uParser` (real, `com.aurumtv.app.data`, object): `parse(text):
   ParseResult` (entries + malformedLines), `parse(reader, onProgress)`,
@@ -167,7 +162,6 @@ landed `StabilityCoordinator` (`com.aurumtv.app.player`):
 - `AppDatabase` (real, `com.aurumtv.app.data`, Room, `aurum-tv.db`) —
   the `db` check opens the existing database file and runs
   `SELECT COUNT(*) FROM sqlite_master`. Never `dao.all()`.
-- `WatchdogSupervisor` with W1–W6 registered + a counters object.
 - `TvRemote` (key routing + focus memory), `FocusMap.initialFocus(screen)`,
   `GestureHandler` seek method (10 dp → ±10 s),
   `UiMonitor` fault query, `UriGuard` validation method.
@@ -209,14 +203,12 @@ landed `StabilityCoordinator` (`com.aurumtv.app.player`):
    the report name exactly what is missing. Already landed and now
    driving the coordinator/matrix/coexist/budget checks: engines,
    `StabilityCoordinator`, `PlayerController`, `M3uParser`, `AppDatabase`,
-   `DnsModule`, `EngineContractKt.VLC_USER_AGENT`.
 6. **Decision 38 violation in another agent's file** — the UI agent's
    `app/src/main/res/values/strings_ui.xml:124` contains
    `<string name="grid_quality">Qualité</string>`. Raised to the parent;
    that string must be renamed/removed.
-7. **prototype-fidelity skill §2 inventory is stale** — it says Settings
-   has "42 options"; decision 38 makes it 41, and the owner
-   removal of Traitement d'image (2026-12-02) makes it 39.
+7. **prototype-fidelity skill §2 inventory is stale** — Settings
+   holds 39 options in the real app.
 8. **Fonts not bundled** — the prototype uses Outfit (body) + Cinzel
    (titles); neither is bundled in the native app as far as can be
    seen. Per prototype-fidelity §5.4 a missing font stops the build and
@@ -228,16 +220,13 @@ landed `StabilityCoordinator` (`com.aurumtv.app.player`):
    can be claimed 100% yet; the coach's real phone remains the final
    visual judge (prototype-fidelity §1 rule 7).
 10. **18 decisions surfaced to the owner** (final report, items 1–18):
-    plan-39 vs prototype-~39 Settings controls; selected-engine routing; L3 failover (no alternate-URL field); audio/subtitle track
     selection + `audioSessionId`; live-edge seek; offline defer;
     coexist assertion count (26 achieved vs skill's 28); coexist S1
     drive reading; L1 "3 attempts" reading; pinned-mode failure
     wording («Lecture impossible» vs «تعذر التشغيل»); EQ range ±15 vs
     ±12 dB; EQ extras (preamp/bass-boost/virtualizer/curve); PIN pad vs
     password field; self-test result placement; class-name shapes
-    (`EngineRouter`/`DnsConfig`/`VlcUserAgent` vs the real names);
-    section title "Qualité d'image" (Traitement d'image removed
-    by owner 2026-12-02); sleep-timer
+    sleep-timer
     option sets (plan 30/60/90/120 vs prototype 15/30/60).
 
 ## 8. Skills applied (see the final report for the full list)

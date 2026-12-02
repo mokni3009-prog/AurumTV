@@ -38,7 +38,6 @@ import okhttp3.Call
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.dnsoverhttps.DnsOverHttps
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /**
@@ -85,7 +84,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
  *    refresh NEVER overwrites the last good rows.
  *
  * User-Agent = VLC on every HTTP request (rule 12-ب): the UA is set in
- * ONE place (the interceptor in [DnsModule.appClient]) so a new call
+ * ONE place (the interceptor in [HttpClients.appClient]) so a new call
  * site cannot forget it. Never an empty UA, never the app's own UA.
  *
  * DNS (rule 12-ج, android-dns-doh): Google (8.8.8.8/8.8.4.4) default,
@@ -102,7 +101,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 class SourceImport(
     private val context: Context,
     private val db: AppDatabase,
-    private val client: OkHttpClient = DnsModule.appClient(context, DnsModule.selectedProvider(context)),
+    private val client: OkHttpClient = HttpClients.appClient(context),
 ) {
 
     companion object {
@@ -1289,110 +1288,22 @@ class SourceImport(
 }
 
 /**
- * DNS provider choice (rule 12-ج, android-dns-doh §5). Google is the
- * default; Cloudflare is the option. Do not add providers without a
- * coach decision.
+ * App HTTP clients on normal device networking/DNS (owner decision
+ * 2026-12-02). Every request carries the VLC
+ * User-Agent (rule 12-b).
  */
-enum class DnsProvider { GOOGLE, CLOUDFLARE }
+object HttpClients {
 
-/**
- * App-level DNS + HTTP client (android-dns-doh §2–§4, playlist-download §4).
- *
- * - DoH via OkHttp `DnsOverHttps`, bootstrap hosts PINNED (mandatory —
- *   a build without them must not compile: the parameter is non-nullable
- *   with no default, pitfall P-02).
- * - The bootstrap client is built PLAIN (no custom `dns`) — handing a
- *   DoH-using client to the builder would recurse forever (P-01).
- * - The app client SHARES the bootstrap client's connection pool and
- *   dispatcher (built from it with `newBuilder()`).
- * - NO silent fallback to system DNS, ever. If the chosen provider is
- *   unreachable, the error surfaces as [SourceImport.ImportError.DnsError]
- *   with a provider-switch action — never a quiet system-DNS leak (P-05).
- * - Honest limit: VLC resolves via system DNS (P-09). This module
- *   covers the ExoPlayer path and the app's own HTTP client only.
- */
-object DnsModule {
-
-    /** Provider chosen in Settings (#23 dns); default Google. */
-    fun selectedProvider(context: Context): DnsProvider {
-        val value = context.applicationContext
-            .getSharedPreferences("aurum_settings", Context.MODE_PRIVATE)
-            .getString("dns", "google")
-        return if (value == "cloudflare") DnsProvider.CLOUDFLARE else DnsProvider.GOOGLE
-    }
-
-    private const val GOOGLE_DOH_URL = "https://dns.google/dns-query"
-    private const val CLOUDFLARE_DOH_URL = "https://cloudflare-dns.com/dns-query"
-
-    /**
-     * User-Agent = VLC on every HTTP request (rule 12-ب).
-     * Derived from the bundled libVLC version — update the version
-     * numbers here when the bundled libVLC is upgraded; never send an
-     * empty UA, never the app's own UA (playlist-download §4.2).
-     */
     const val VLC_USER_AGENT: String = com.aurumtv.app.VlcUserAgent.value
 
-    // Maximum-speed rule: raised dispatcher/pool ceilings, automatic.
-    // Server responses (429/884) still stop/back off; this never hammers refusals.
-    const val MAX_REQUESTS: Int = 128
-    const val MAX_REQUESTS_PER_HOST: Int = 32
-    const val CONNECTION_POOL_SIZE: Int = 32
-
-    fun maximumSpeedDispatcher(): okhttp3.Dispatcher =
-        okhttp3.Dispatcher().apply {
-            maxRequests = MAX_REQUESTS
-            maxRequestsPerHost = MAX_REQUESTS_PER_HOST
-        }
-
-    /** Plain bootstrap client — NO custom dns (P-01). */
-    fun bootstrapClient(context: Context): OkHttpClient =
+    /** The app HTTP client: device DNS + VLC User-Agent on every request. */
+    fun appClient(context: Context): OkHttpClient =
         OkHttpClient.Builder()
-            .dispatcher(maximumSpeedDispatcher())
-            .connectionPool(okhttp3.ConnectionPool(CONNECTION_POOL_SIZE, 5, TimeUnit.MINUTES))
-            .cache(okhttp3.Cache(File(context.cacheDir, "doh"), 10L * 1024 * 1024))
-            .build()
-
-    /** DoH resolver for [provider]. Bootstrap hosts are mandatory (P-02). */
-    fun buildDoh(context: Context, provider: DnsProvider): DnsOverHttps {
-        val bootstrapHosts: List<InetAddress> = when (provider) {
-            DnsProvider.GOOGLE -> listOf(
-                InetAddress.getByName("8.8.8.8"),
-                InetAddress.getByName("8.8.4.4"),
-            )
-            DnsProvider.CLOUDFLARE -> listOf(
-                InetAddress.getByName("1.1.1.1"),
-                InetAddress.getByName("1.0.0.1"),
-                InetAddress.getByName("162.159.36.1"),
-                InetAddress.getByName("162.159.46.1"),
-            )
-        }
-        val url = when (provider) {
-            DnsProvider.GOOGLE -> GOOGLE_DOH_URL
-            DnsProvider.CLOUDFLARE -> CLOUDFLARE_DOH_URL
-        }.toHttpUrl()
-        require(url.scheme == "https") { "DoH endpoint must be https" } // P-03
-        return DnsOverHttps.Builder()
-            .client(bootstrapClient(context))
-            .url(url)
-            .bootstrapDnsHosts(bootstrapHosts)
-            .includeIPv6(true)
-            .resolvePrivateAddresses(false) // public streams only (P-08)
-            .resolvePublicAddresses(true)
-            .build()
-    }
-
-    /** The app HTTP client: chosen DNS + VLC User-Agent on every request. */
-    fun appClient(context: Context, provider: DnsProvider): OkHttpClient {
-        val bootstrap = bootstrapClient(context)
-        return bootstrap.newBuilder()
-            // playlist-download §4.1 contract values: generous read
-            // timeout (a 150k list streams for minutes), redirects on.
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
-            .dns(buildDoh(context, provider))
             .addInterceptor { chain ->
                 chain.proceed(
                     chain.request().newBuilder()
@@ -1401,31 +1312,16 @@ object DnsModule {
                         .build(),
                 )
             }
-            // Transport-level retry only (route failure, stale pooled
-            // connection) — it does NOT retry HTTP error statuses
-            // (playlist-download §4.4). Status-based retry is owned by
-            // SourceImport, and for 884 it is zero, always.
             .retryOnConnectionFailure(true)
             .build()
-    }
 
-    /**
-     * Playback client (techniques 57/81/82/155/156/170/171): 10 s
-     * connect, 30 s read, HTTP/2 + HTTP/1.1, shared keep-alive pool.
-     * Import keeps its longer read timeout for huge playlists.
-     */
-    fun playbackClient(context: Context, provider: DnsProvider): OkHttpClient =
-        appClient(context, provider).newBuilder()
+    /** Playback client: 10 s connect, 30 s read, HTTP/2 + HTTP/1.1. */
+    fun playbackClient(context: Context): OkHttpClient =
+        appClient(context).newBuilder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
-            .connectionPool(okhttp3.ConnectionPool(CONNECTION_POOL_SIZE, 5, TimeUnit.MINUTES))
             .build()
-
-    /** Unit-test assertion for P-01: the bootstrap client must use system DNS. */
-    fun assertBootstrapIsPlain(client: OkHttpClient) {
-        check(client.dns == Dns.SYSTEM) { "Bootstrap client must not use custom DNS (P-01)" }
-    }
 }
 
 /**

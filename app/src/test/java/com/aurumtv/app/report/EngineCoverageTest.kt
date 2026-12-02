@@ -7,7 +7,7 @@ import org.junit.Test
 
 class EngineCoverageTest {
     @Test
-    fun `both engines audited with honest partials`() {
+    fun `all three engines audited with honest partials`() {
         assertTrue(EngineCoverage.ROWS.isNotEmpty())
         assertEquals(
             EngineCoverage.ROWS.size,
@@ -31,26 +31,19 @@ class EngineCoverageTest {
                 EngineCoverage.Engine.VLC, "ll-hls-partial-rejected",
             ),
         )
-        assertEquals(
-            EngineCoverage.Coverage.PARTIAL,
-            EngineCoverage.coverage(EngineCoverage.Engine.VLC, "quic-doh-only"),
-        )
-        assertEquals(
-            EngineCoverage.Coverage.ENGINE,
-            EngineCoverage.coverage(
-                EngineCoverage.Engine.VLC,
-                "stats-download-buffer-dropped-resolution",
-            ),
-        )
-        // Traitement d'image removed by owner 2026-12-02: no rows.
-        assertFalse(EngineCoverage.ROWS.any {
-            it.key in setOf("image-deinterlace", "image-frame-rate-matching")
-        })
-        // Optional direct egress suspended pending proxy: partial in
-        // both engines, retained — never rejected/cancelled.
+        // CDN probing + prefetch active and shared across engines.
         for (key in listOf(
             "adjacent-preload-fast-zap", "smart-prefetch-metered-gate",
-            "cdn-probe-fastest-edge", "key-reachability-refetch",
+            "cdn-probe-fastest-edge",
+        )) {
+            for (engine in EngineCoverage.Engine.entries) {
+                assertEquals(
+                    key, EngineCoverage.Coverage.SHARED,
+                    EngineCoverage.coverage(engine, key),
+                )
+            }
+        }
+        for (key in listOf(
             "cmcd-stream-server-only",
             "protocol-selected-engine-only",
         )) {
@@ -63,16 +56,4 @@ class EngineCoverageTest {
         }
     }
 
-    @Test
-    fun `no auto row and maximum speed shared`() {
-        assertFalse(EngineCoverage.ROWS.any {
-            it.key.contains("auto-locked") || it.note.contains("AUTO locked")
-        })
-        for (engine in EngineCoverage.Engine.entries) {
-            assertEquals(
-                EngineCoverage.Coverage.SHARED,
-                EngineCoverage.coverage(engine, "maximum-internet-speed"),
-            )
-        }
-    }
 }

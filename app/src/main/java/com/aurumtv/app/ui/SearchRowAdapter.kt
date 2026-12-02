@@ -7,7 +7,6 @@ import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
-import coil.load
 import com.aurumtv.app.R
 import com.aurumtv.app.report.ErrorReporter
 
@@ -104,25 +103,8 @@ class SearchRowAdapter(
                 width = if (item.wideThumb) (64 * density).toInt() else (48 * density).toInt()
                 height = if (item.wideThumb) (40 * density).toInt() else (64 * density).toInt()
             }
-            if (item.thumbUrl.isNullOrBlank()) {
-                thumb.setImageDrawable(null)
-                thumb.setBackgroundResource(R.drawable.bg_art)
-            } else {
-                thumb.load(item.thumbUrl) {
-                    placeholder(R.drawable.bg_art)
-                    error(R.drawable.bg_art)
-                    listener(onError = { _, result ->
-                        ErrorReporter.reportTechnical(
-                            itemView.context, ErrorReporter.TYPE_UI_ERROR,
-                            "search", "poster-load-error",
-                            mapOf(
-                                "kind" to item.kind,
-                                "errorClass" to result.throwable.javaClass.simpleName,
-                            ),
-                        )
-                    })
-                }
-            }
+            thumb.setImageDrawable(null)
+            thumb.setBackgroundResource(R.drawable.bg_art)
             name.text = item.name
             // Locked: synopsis hidden (kids-lock).
             sub.text = if (item.isLocked) "" else item.sub

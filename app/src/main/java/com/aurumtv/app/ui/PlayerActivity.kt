@@ -90,7 +90,6 @@ class PlayerActivity : AurumActivity() {
     private lateinit var playerErrorMsg: TextView
 
     private var url: String = ""
-    private var alternateUrl: String? = null
     private var title: String = ""
     private var isLive: Boolean = true
     private var contentKind: String = M3uParser.ContentKind.CHANNEL.name
@@ -172,11 +171,6 @@ class PlayerActivity : AurumActivity() {
         contentId = intent.getStringExtra(NavArgs.EXTRA_CHANNEL_ID).orEmpty()
         profileId = intent.getStringExtra(NavArgs.EXTRA_PROFILE_ID).orEmpty()
         resumePositionMs = intent.getLongExtra(NavArgs.EXTRA_POSITION_MS, 0L)
-        // Optional explicit L3 source; otherwise resolved lazily
-        // from another enabled profile at failure time.
-        alternateUrl = intent.getStringExtra(EXTRA_ALTERNATE_URL)
-            ?.takeIf { it.isNotBlank() }
-
         surfaceView = findViewById(R.id.playerSurface)
         controlsRoot = findViewById(R.id.controlsRoot)
         btnPlayPause = findViewById(R.id.btnPlayPause)
@@ -244,15 +238,15 @@ class PlayerActivity : AurumActivity() {
         setupTouchGestures(findViewById(R.id.tapArea))
         syncTrackButtons()
 
-        // Engine from the settings (engine #1), volume gain from the boost setting.
+        // Engine from the settings (engine #1).
         val settings = UiData.settings(this)
         val engineMode = EngineMode.fromSetting(settings.engineMode)
         controller = PlayerController(this)
         requestAudioFocus()
         controller.setEngine(engineMode)
-        controller.setVolumeGain(if (settings.getBoolean("volume_boost_200")) 200 else 100)
+        controller.setVolumePercent(100)
         // ExoPlayer draws subtitle cues into this overlay; VLC renders
-        // subtitles natively. Re-applied by the controller on engine switch.
+        // subtitles natively. Re-applied by the controller for each new playback.
         controller.attachSubtitleView(findViewById<SubtitleView>(R.id.subtitleView))
         (surfaceView as android.view.SurfaceView).holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
@@ -306,7 +300,6 @@ class PlayerActivity : AurumActivity() {
         chosenSubId = null
         subOffChosen = false
         syncTrackButtons()
-        val channelIdForAlternate = contentId
         // Refresh selected engine for zap/retry/next item; never mid-playback.
         controller.setEngine(EngineMode.fromSetting(UiData.settings(this).engineMode))
         controller.play(
@@ -314,19 +307,6 @@ class PlayerActivity : AurumActivity() {
                 url = url,
                 title = title,
                 isLive = isLive,
-                alternateUrl = alternateUrl,
-                alternateUrlProvider = if (isLive && channelIdForAlternate.isNotBlank()) {
-                    {
-                        withContext(Dispatchers.IO) {
-                            UiData.content(this@PlayerActivity).alternateChannelUrl(
-                                channelIdForAlternate,
-                                com.aurumtv.app.settings.KidsLock.isSessionUnlocked(),
-                            )
-                        }
-                    }
-                } else {
-                    null
-                },
                 adjacentUrls = if (isLive && packageChannels.isNotEmpty() &&
                     currentIndex >= 0
                 ) {
@@ -572,7 +552,6 @@ class PlayerActivity : AurumActivity() {
     private fun playChannel(channel: ChannelEntity) {
         contentId = channel.id
         url = channel.url
-        alternateUrl = null // alternate belonged to the previous item
         title = channel.displayNameOverride ?: channel.name
         currentIndex = packageChannels.indexOfFirst { it.id == channel.id }
         findViewById<TextView>(R.id.playerTitle).text = title
@@ -882,7 +861,7 @@ class PlayerActivity : AurumActivity() {
      * Equalizer attach (setting equalizer_enabled): effects attach to the
      * engine's audio session, once playback is actually playing. VLC
      * exposes no session id (0) — then nothing attaches, honestly.
-     * Re-called on every Playing, so an engine switch re-attaches to the
+     * Re-called on every Playing, so a new playback re-attaches to the
      * new session; AudioFxManager no-ops on the same session.
      */
     private fun maybeAttachEqualizer() {
@@ -1172,9 +1151,6 @@ class PlayerActivity : AurumActivity() {
     private companion object {
         /** Menu row id for "subtitles off" — never a real engine track id. */
         const val SUB_OFF_ID = "__subtitles_off__"
-
-        /** Optional L3 failover source extra. No caller supplies it yet. */
-        const val EXTRA_ALTERNATE_URL: String = "alternate_url"
     }
 }
 

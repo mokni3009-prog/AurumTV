@@ -3,7 +3,6 @@
 <resources>
     <string name="section_playback">Playback engine</string>
     <string name="section_live">Live buffer &amp; stability</string>
-    <string name="section_network">Network</string>
     <string name="section_audio_subs">Audio &amp; subtitles</string>
     <string name="section_lists_parental">Lists &amp; parental control</string>
     <string name="section_interface">Interface</string>
@@ -12,49 +11,32 @@
     <string name="setting_engine">Playback engine</string>
     <string name="setting_hw_decode">Hardware decoding (HW)</string>
     <string name="setting_buffer">Buffer</string>
-    <string name="setting_auto_reconnect">Automatic reconnection</string>
-    <string name="setting_resume_network">Resume after network cut</string>
     <string name="setting_skip_intro">Auto-skip intro</string>
     <string name="setting_skip_credits">Auto-skip credits</string>
     <string name="setting_autoplay_next">Autoplay next episode</string>
     <string name="setting_background">Background playback</string>
     <string name="setting_pip">Automatic Picture-in-Picture</string>
     <string name="setting_sleep_timer">Sleep timer</string>
-    <string name="setting_volume_boost">Volume boost (up to 200%)</string>
     <string name="setting_equalizer">Equalizer (10 bands)</string>
     <string name="setting_chromecast">Chromecast</string>
-    <string name="summary_engine">ExoPlayer or VLC, chosen by you alone. Applies from the next playback.</string>
+    <string name="summary_engine">mpv (default), VLC or ExoPlayer, chosen by you alone. Applies from the next playback.</string>
     <string name="summary_hw_decode">Uses the device hardware decoder when available.</string>
     <string name="summary_buffer">Playback buffer size: bigger = more stable, slower to start.</string>
-    <string name="summary_auto_reconnect">Resumes playback on its own when the stream briefly drops.</string>
-    <string name="summary_resume_network">Resumes playback where it stopped after a network cut.</string>
     <string name="summary_skip_intro">Skips series opening credits automatically.</string>
     <string name="summary_skip_credits">Skips end credits automatically.</string>
     <string name="summary_autoplay_next">Starts the next episode on its own when an episode ends.</string>
     <string name="summary_background">Keeps playing when you leave the app.</string>
     <string name="summary_pip">Switches to a small window when you press Home during a video.</string>
     <string name="summary_sleep_timer">Stops playback after the chosen time — at the end of the current episode for films and series, never mid-episode.</string>
-    <string name="summary_volume_boost">Raises the volume beyond the system maximum (up to 200%).</string>
     <string name="summary_equalizer">Opens the 10-band equalizer to tune the sound.</string>
     <string name="summary_chromecast">Sends playback to a Chromecast device.</string>
 
     <string name="setting_live_latency">Live latency (target delay)</string>
-    <string name="setting_low_latency">Low-latency mode (sports)</string>
-    <string name="setting_live_catchup">Automatic live catch-up</string>
     <string name="setting_preload">Preload neighbour channels (fast zapping)</string>
     <string name="setting_timeshift">Timeshift (rewind live TV)</string>
-    <string name="setting_reconnect_attempts">Reconnection attempts</string>
-    <string name="setting_lower_quality">Lower quality after 3 cuts</string>
     <string name="summary_live_latency">Delay between the real live feed and what you see: shorter = closer to live, longer = more stable.</string>
-    <string name="summary_low_latency">Cuts the delay to the minimum for live sports; a little less stable if the network weakens.</string>
-    <string name="summary_live_catchup">Slightly speeds up playback (1.02–1.04×) to get back to the live edge when you fall behind.</string>
     <string name="summary_preload">Prepares the next and previous channels while you browse, for faster zapping.</string>
     <string name="summary_timeshift">Lets you go back during live TV (pause and −10 s) thanks to a 30-minute buffer.</string>
-    <string name="summary_reconnect_attempts">Number of silent tries before showing an error when the stream drops.</string>
-    <string name="summary_lower_quality">If the stream drops 3 times in a row, steps down one quality level to stabilise, then steps back up on its own. Off by default: maximum quality stays the rule.</string>
-
-    <string name="setting_dns">DNS</string>
-    <string name="summary_dns">DNS server used to resolve stream addresses.</string>
 
     <string name="setting_audio_delay">Audio delay</string>
     <string name="setting_dual_subtitles">Dual subtitles</string>
@@ -83,24 +65,20 @@
 
     <string name="setting_language">Language</string>
     <string name="setting_gold_theme">Full Gold theme</string>
-    <string name="setting_tmdb">TMDB metadata (posters and info)</string>
     <string name="summary_language">Français / English / العربية. The whole interface switches at once.</string>
     <string name="summary_gold_theme">The full gold AURUM TV identity across the whole interface.</string>
-    <string name="summary_tmdb">Fetches film/series posters and info from TMDB (needs your key). Opt-in, off by default.</string>
 
     <string name="setting_error_reports">Error reports</string>
     <string name="setting_check_updates">Check for updates at startup</string>
-    <string name="setting_stats">Playback stats (Stats for Nerds)</string>
     <string name="summary_error_reports">Sends an anonymous report on a crash (no personal data, no links).</string>
     <string name="summary_check_updates">Checks for a new version at startup (download from GitHub).</string>
-    <string name="summary_stats">Shows during playback: speed, buffer, dropped frames, resolution.</string>
 
     <string name="setting_unknown">Setting</string>
     <string name="summary_unknown"></string>
-    <string name="buffer_low">Low</string>
-    <string name="buffer_balanced">Balanced</string>
-    <string name="buffer_high">High</string>
-    <string name="buffer_max">Maximum</string>
+    <string name="buffer_petit">Small</string>
+    <string name="buffer_moyen">Medium</string>
+    <string name="buffer_grand">Large</string>
+    <string name="buffer_tres_grand">Very large</string>
     <string name="value_seconds">%1$s s</string>
     <string name="value_minutes">%1$s min</string>
     <string name="value_off">Off</string>
@@ -163,11 +141,11 @@
     <string name="update_error">Could not check for an update.</string>
     <string name="update_installed">Update installed.</string>
     <string name="update_install_failed">Update installation failed</string>
-    <string name="section_playback_desc">Two native engines — ExoPlayer and VLC. Your chosen engine is used alone, with no automatic fallback.</string>
+    <string name="section_playback_desc">Three native engines — mpv, VLC and ExoPlayer. Your chosen engine is used alone, with no automatic switching.</string>
     <string name="section_live_desc">Pre-loading the stream for smooth playback without interruptions.</string>
     <string name="section_interface_desc">Language and appearance — Gold theme applied to every screen.</string>
     <string name="section_lists_parental_desc">Playlists, refresh and parental code.</string>
-    <string name="section_network_desc">Connection used for streams — DNS and reconnection.</string>
     <string name="section_audio_subs_desc">Audio, subtitles and equalizer — applied to every playback.</string>
     <string name="section_updates_desc">App maintenance and automatic player checks.</string>
+    <string name="setting_enable">Enable</string>
 </resources>

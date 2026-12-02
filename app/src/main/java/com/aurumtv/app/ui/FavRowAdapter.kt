@@ -6,7 +6,6 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
-import coil.load
 import com.aurumtv.app.R
 import com.aurumtv.app.report.ErrorReporter
 
@@ -93,25 +92,8 @@ class FavRowAdapter(
             itemView.isActivated = highlighted
             itemView.isSelected = highlighted
             name.setRowFocused(highlighted || itemView.isFocused)
-            if (item.thumbUrl.isNullOrBlank()) {
-                thumb.setImageDrawable(null)
-                thumb.setBackgroundResource(R.drawable.bg_art)
-            } else {
-                thumb.load(item.thumbUrl) {
-                    placeholder(R.drawable.bg_art)
-                    error(R.drawable.bg_art)
-                    listener(onError = { _, result ->
-                        ErrorReporter.reportTechnical(
-                            itemView.context, ErrorReporter.TYPE_UI_ERROR,
-                            "favorites", "poster-load-error",
-                            mapOf(
-                                "kind" to item.kind,
-                                "errorClass" to result.throwable.javaClass.simpleName,
-                            ),
-                        )
-                    })
-                }
-            }
+            thumb.setImageDrawable(null)
+            thumb.setBackgroundResource(R.drawable.bg_art)
             name.text = item.name
             sub.text = item.sub
             sub.visibility = if (item.sub.isBlank()) View.GONE else View.VISIBLE

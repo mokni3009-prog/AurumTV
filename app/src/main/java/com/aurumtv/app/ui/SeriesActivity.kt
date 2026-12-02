@@ -10,7 +10,6 @@ import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import coil.load
 import com.aurumtv.app.R
 import com.aurumtv.app.data.ContentStore
 import com.aurumtv.app.data.EpisodeEntity
@@ -373,13 +372,8 @@ class SeriesActivity : ListScreenBase() {
 
     private fun showDetail(series: SeriesEntity) {
         detailPanel.visibility = View.VISIBLE
-        detailArt.load(series.posterUrl) {
-            placeholder(R.drawable.bg_art)
-            error(R.drawable.bg_art)
-            listener(onError = { _, result ->
-                reportPosterError("series", "SERIES", result.throwable.javaClass.simpleName)
-            })
-        }
+        detailArt.setImageDrawable(null)
+        detailArt.setBackgroundResource(R.drawable.bg_art)
         detailTitle.text = series.displayNameOverride ?: series.title
         val meta = listOfNotNull(series.year?.toString(), series.rating).joinToString(" · ")
         detailMeta.text = meta

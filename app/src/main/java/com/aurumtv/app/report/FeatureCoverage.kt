@@ -81,7 +81,7 @@ object FeatureCoverage {
         single("settings-screen", ErrorReporter.TYPE_SETTINGS_ERROR, ui = true),
     )
 
-    /** All 39 settings, generated from the registry (never duplicated). */
+    /** All 29 settings, generated from the registry (never duplicated). */
     val SETTINGS: List<FeatureEntry> = SettingsStore.ALL_SETTINGS.map { def ->
         grouped("setting-${def.id}", ErrorReporter.TYPE_SETTINGS_ERROR, ui = true)
     }
@@ -91,10 +91,6 @@ object FeatureCoverage {
         grouped("stability-%03d".format(n), ErrorReporter.TYPE_PLAYBACK_ERROR)
     }
 
-    /** 20 picture-quality specs (doc specs 176-195): grouped. */
-    val QUALITY: List<FeatureEntry> = (1..20).map { n ->
-        grouped("quality-%02d".format(n), ErrorReporter.TYPE_PLAYBACK_ERROR, ui = true)
-    }
 
     /** 14 live features; 13-14 absent by spec (recording / Catch-up). */
     val LIVE: List<FeatureEntry> = (1..14).map { n ->
@@ -125,13 +121,12 @@ object FeatureCoverage {
         single("anr", ErrorReporter.TYPE_ANR),
         single("native-crash", ErrorReporter.TYPE_CRASH),
         single("reporter-itself", ErrorReporter.TYPE_CRASH),
-        grouped("stalls", ErrorReporter.TYPE_PLAYBACK_ERROR),
         grouped("track-enumeration", ErrorReporter.TYPE_PLAYBACK_ERROR, ui = true),
         grouped("install-permission", ErrorReporter.TYPE_INSTALL_ERROR, ui = true),
         grouped("storage-full", ErrorReporter.TYPE_DATABASE_ERROR),
     )
 
-    val ALL: List<FeatureEntry> = FUNCTIONAL + ANTICIPATED + SETTINGS + STABILITY + QUALITY + LIVE
+    val ALL: List<FeatureEntry> = FUNCTIONAL + ANTICIPATED + SETTINGS + STABILITY + LIVE
 
     private val byId: Map<String, FeatureEntry> = ALL.associateBy { it.id }
 

@@ -9,7 +9,6 @@ request list. All of these are stable releases only (owner rule
 
 | Dependency | Why the UI needs it | Used by |
 |---|---|---|
-| `io.coil-kt:coil:2.7.0` | Async poster/logo loading off the UI thread (§43 speed: no image decoding while scrolling; `coil.load` in row/detail binding) | `SearchRowAdapter`, `FavRowAdapter`, `MoviesActivity`, `SeriesActivity`, `DetailActivity` |
 | `androidx.lifecycle:lifecycle-runtime-ktx:2.9.4` | `lifecycleScope` — every DB read in the UI runs on `Dispatchers.IO` through it | All activities, `ManagementPanel`, `AddListSheet` |
 | `androidx.appcompat:appcompat:1.7.1` | `AppCompatActivity` base | `AurumActivity` |
 | `androidx.recyclerview:recyclerview:1.3.2` | All lists (packages, channels, movies, series, favourites, search, settings rows, episodes, management rows) | All adapters + activities |
@@ -34,7 +33,6 @@ request list. All of these are stable releases only (owner rule
   used.
 - **No Media3 / ExoPlayer direct dependency in UI** — the player is
   consumed only through `PlayerController` (engines agent).
-- **No other image loader** — if Coil is rejected, posters fall back
   to the gradient placeholder (`R.drawable.bg_art`); no other loader
   is wired.
 

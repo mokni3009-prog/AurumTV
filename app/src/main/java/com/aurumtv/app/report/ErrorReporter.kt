@@ -100,7 +100,6 @@ object ErrorReporter {
     const val TYPE_FEATURE_ERROR = "feature-error"
     const val TYPE_UI_CAPTURE = "ui-capture"
     const val TYPE_STABILITY_STATUS = "stability-status"
-    const val TYPE_IMAGE_QUALITY = "image-quality"
 
     /** The 16 allow-listed phases (`local-database` §9). `setPhase` rejects anything else. */
     val PHASES = setOf(
@@ -743,10 +742,6 @@ object ErrorReporter {
             mapOf("chain" to chain, "singleEngine" to singleEngine.toString()))
     }
 
-    fun reportEngineHang(context: Context, engine: String, itemKind: String, where: String) {
-        report(context, TYPE_ENGINE_HANG, "$engine:$where",
-            mapOf("engine" to engine, "kind" to itemKind, "where" to where))
-    }
 
     fun reportCoordEngineNotActivated(context: Context, engine: String, action: String) {
         report(context, TYPE_COORD_ENGINE_NOT_ACTIVATED, engine,

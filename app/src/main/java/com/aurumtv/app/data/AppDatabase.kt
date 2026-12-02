@@ -692,38 +692,6 @@ interface CatalogDao {
     @Query("SELECT * FROM channels WHERE id = :id")
     suspend fun channelById(id: String): ChannelEntity?
 
-    /**
-     * L3 alternate source (owner decision 2026-12-02): same channel
-     * from another enabled, verified profile. tvg-id match wins;
-     * exact normalised name is the fallback. Locked/hidden packages
-     * and hidden channels are excluded unless the session is
-     * unlocked. URL/name values stay on-device; only the chosen URL
-     * is returned to the player, never to a report.
-     */
-    @Query(
-        "SELECT c.url FROM channels c " +
-            "JOIN profiles p ON p.id = c.profileId " +
-            "JOIN packages pk ON pk.id = c.packageId " +
-            "WHERE c.id != :currentId AND c.profileId != :currentProfileId " +
-            "AND c.url != :currentUrl AND p.enabled = 1 AND p.lastImportAt IS NOT NULL " +
-            "AND (:allowLocked = 1 OR pk.locked = 0) " +
-            "AND NOT EXISTS (SELECT 1 FROM hidden_items h WHERE h.profileId = c.profileId " +
-            "AND ((h.kind = 'PACKAGE' AND h.contentKey = pk.id) OR " +
-            "(h.kind = 'CHANNEL' AND h.contentKey = c.id))) " +
-            "AND ((:tvgId != '' AND lower(trim(c.tvgId)) = :tvgId) OR " +
-            "lower(trim(c.name)) = :name) " +
-            "ORDER BY CASE WHEN :tvgId != '' AND lower(trim(c.tvgId)) = :tvgId " +
-            "THEN 0 ELSE 1 END, p.createdAt ASC, c.sortOrder ASC, c.id ASC LIMIT 1",
-    )
-    suspend fun alternateChannelUrl(
-        currentId: String,
-        currentProfileId: String,
-        currentUrl: String,
-        tvgId: String,
-        name: String,
-        allowLocked: Boolean,
-    ): String?
-
     @Query("SELECT * FROM movies WHERE id = :id")
     suspend fun movieById(id: String): MovieEntity?
 
