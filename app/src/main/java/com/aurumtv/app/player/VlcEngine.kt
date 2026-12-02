@@ -115,7 +115,8 @@ class VlcEngine(context: Context) : IPlayerEngine {
             // Controller re-attaches a fresh surface via attachSurface().
             videoLayoutReady = false
             voutCount = 0
-            if (_state.value is EngineState.Playing) {
+            if (!released && pendingSurface?.isValid == true &&
+                _state.value is EngineState.Playing) {
                 ErrorReporter.reportTechnical(
                     appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
                     "player", "vlc-surface-destroyed",

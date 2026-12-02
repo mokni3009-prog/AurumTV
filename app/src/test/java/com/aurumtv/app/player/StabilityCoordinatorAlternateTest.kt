@@ -23,6 +23,35 @@ class StabilityCoordinatorAlternateTest {
     }
 
     @Test
+    fun `404 fails over to alternate profile but never retries same source`() {
+        val coordinator = StabilityCoordinator()
+        val item = PlaybackItem(
+            url = "https://example.invalid/a",
+            title = "t",
+            isLive = true,
+            alternateUrl = "https://example.invalid/b",
+        )
+        coordinator.beginPlayback(item, EngineMode.AUTO)
+        val decision = coordinator.reportError(
+            item, EngineMode.AUTO, EngineId.EXO, PlaybackError.Permanent4xx(404),
+        )
+        assertTrue(decision is StabilityCoordinator.LadderDecision.TryAlternate)
+    }
+
+    @Test
+    fun `404 without alternate fails clearly`() {
+        val coordinator = StabilityCoordinator()
+        val item = PlaybackItem(
+            url = "https://example.invalid/a", title = "t", isLive = true,
+        )
+        coordinator.beginPlayback(item, EngineMode.AUTO)
+        val decision = coordinator.reportError(
+            item, EngineMode.AUTO, EngineId.EXO, PlaybackError.Permanent4xx(404),
+        )
+        assertTrue(decision is StabilityCoordinator.LadderDecision.Fail)
+    }
+
+    @Test
     fun `884 never fails over`() {
         val coordinator = StabilityCoordinator()
         val item = PlaybackItem(

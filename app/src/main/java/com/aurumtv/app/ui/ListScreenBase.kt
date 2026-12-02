@@ -469,6 +469,7 @@ abstract class ListScreenBase : AurumActivity() {
         // exist yet when the page is first bound.
         fallback.post {
             val target = saved?.let { findById(it) }
+                ?: (fallback as? RecyclerView)?.getChildAt(0)
                 ?: fallback.takeIf { it !is RecyclerView }
             // Never focus the RecyclerView container itself: it is not
             // a row, carries no highlight, and produced false

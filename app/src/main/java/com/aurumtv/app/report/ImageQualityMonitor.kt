@@ -51,6 +51,8 @@ object ImageQualityMonitor {
         colorTransfer: Int,
     ) {
         val hdr = colorTransfer in setOf(6, 7) // ST2084 / HLG transfer
+        // A valid decoded format is proof of life, not an error.
+        if (width > 0 && height > 0) return
         val fingerprint = "$engine|$width|$height|${frameRate.toInt()}|$hdr"
         if (!reported.add(fingerprint)) return
         ErrorReporter.reportTechnical(

@@ -100,6 +100,8 @@ object ErrorReporter {
     const val TYPE_BOOTSTRAP_ERROR = "bootstrap-error"
     const val TYPE_FEATURE_ERROR = "feature-error"
     const val TYPE_UI_CAPTURE = "ui-capture"
+    const val TYPE_STABILITY_STATUS = "stability-status"
+    const val TYPE_IMAGE_QUALITY = "image-quality"
 
     /** The 16 allow-listed phases (`local-database` §9). `setPhase` rejects anything else. */
     val PHASES = setOf(
@@ -180,7 +182,8 @@ object ErrorReporter {
                             TYPE_CRASH,
                             t.javaClass.simpleName,
                             safeStackTrace(t),
-                            context = appContext
+                            context = appContext,
+                            useCachedScreenshot = true,
                         )
                         if (payload != null) enqueue(appContext, payload)
                     }
@@ -211,7 +214,10 @@ object ErrorReporter {
         message: String?,
         stack: String? = null,
         extra: Map<String, String> = emptyMap(),
-        context: Context? = null
+        context: Context? = null,
+        preCapturedScreenshot: DevErrorScreenshot.Capture? = null,
+        useCachedScreenshot: Boolean = false,
+        eventTimeMs: Long = System.currentTimeMillis(),
     ): String? {
         return try {
             // Scrub field-by-field BEFORE JSON assembly. Scrubbing a
@@ -231,7 +237,7 @@ object ErrorReporter {
             val versionName = BuildConfigVersion.name(context)
             val versionCode = BuildConfigVersion.code(context)
             val model = clean(Build.MODEL ?: "unknown", 80) ?: "unknown"
-            val timestamp = System.currentTimeMillis()
+            val timestamp = eventTimeMs
             json.put("app", "aurum-tv")
             json.put("package", "com.aurumtv.app")
             json.put("type", safeType)
@@ -254,13 +260,13 @@ object ErrorReporter {
             val extraJson = JSONObject()
             for ((k, v) in extra.entries.take(40)) {
                 if (!k.matches(Regex("[A-Za-z][A-Za-z0-9_]{0,40}"))) continue
-                val safeValue = clean(v, if (k == "checks") 6000 else 512) ?: return null
+                val safeValue = clean(v, if (k == "checks" || k.endsWith("Ids")) 6000 else 512) ?: return null
                 extraJson.put(k, safeValue)
             }
             json.put("extra", extraJson)
             val memory = memorySnapshot(context)
             json.put("memory", memory)
-            val screenshot = DevErrorScreenshot.capture()
+            val screenshot = preCapturedScreenshot ?: if (useCachedScreenshot) DevErrorScreenshot.capture() else null
             val contextJson = JSONObject()
             contextJson.put("app", "aurum-tv")
             contextJson.put("package", "com.aurumtv.app")
@@ -280,6 +286,7 @@ object ErrorReporter {
                 shotJson.put("capturedAt", screenshot.capturedAtMs)
                 shotJson.put("ageMs", (timestamp - screenshot.capturedAtMs).coerceAtLeast(0L))
                 shotJson.put("fromCache", screenshot.fromCache)
+                shotJson.put("activity", screenshot.activityName)
                 shotJson.put("dataBase64", screenshot.base64Jpeg)
                 json.put("screenshot", shotJson)
                 val shotMeta = JSONObject(shotJson.toString())
@@ -367,26 +374,44 @@ object ErrorReporter {
      * sender executor (ANR 2026-12-02: synchronous reporting blocked
      * main for 5 s). Crash path enqueues synchronously elsewhere.
      */
-    fun report(context: Context, type: String, message: String?, extra: Map<String, String> = emptyMap()) {
-        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
-            val appContext = context.applicationContext
-            sender.execute { report(appContext, type, message, extra) }
-            return
-        }
+    fun report(
+        context: Context,
+        type: String,
+        message: String?,
+        extra: Map<String, String> = emptyMap(),
+        preCapturedScreenshot: DevErrorScreenshot.Capture? = null,
+        attachScreenshot: Boolean = true,
+    ) {
+        // Dedup + screenshot binding at CALL time: the sender backlog
+        // must never decide which screen is attached. Draw the
+        // reporting activity on Main now; JPEG + fsync + network
+        // later on the sender. Wrong screen => no screenshot.
+        if (isDuplicate(type, message, extra)) return
+        val eventTimeMs = System.currentTimeMillis()
+        val snapshot = if (attachScreenshot && preCapturedScreenshot == null) {
+            DevErrorScreenshot.snapshot(context as? android.app.Activity)
+        } else null
         val appContext = context.applicationContext
-        try {
-            if (!isReportingEnabled(appContext)) {
-                LocalLog.write(appContext, "report-off", "$type: $message")
-                return
-            }
-            if (isDuplicate(type, message, extra)) return
-            val payload = buildPayload(type, message, null, extra, appContext) ?: run {
-                LocalLog.write(appContext, "report-dropped", "scrub refused type=$type")
-                return
-            }
-            enqueue(appContext, payload)
-            flushPendingReports(appContext)
-        } catch (_: Throwable) { }
+        sender.execute {
+            try {
+                if (!isReportingEnabled(appContext)) {
+                    snapshot?.let { DevErrorScreenshot.encode(it) }
+                    LocalLog.write(appContext, "report-off", "$type: $message")
+                    return@execute
+                }
+                val payload = buildPayload(
+                    type, message, null, extra, appContext,
+                    preCapturedScreenshot
+                        ?: snapshot?.let { DevErrorScreenshot.encode(it) },
+                    eventTimeMs = eventTimeMs,
+                ) ?: run {
+                    LocalLog.write(appContext, "report-dropped", "scrub refused type=$type")
+                    return@execute
+                }
+                enqueue(appContext, payload)
+                flushPendingReports(appContext)
+            } catch (_: Throwable) { }
+        }
     }
 
     /** Report with a scrubbed stack (ANR/native/UI diagnostics). */
@@ -396,20 +421,29 @@ object ErrorReporter {
         message: String?,
         stack: String?,
         extra: Map<String, String> = emptyMap(),
+        attachScreenshot: Boolean = true,
     ) {
-        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
-            val appContext = context.applicationContext
-            sender.execute { reportWithStack(appContext, type, message, stack, extra) }
-            return
-        }
+        if (isDuplicate(type, message, extra)) return
+        val eventTimeMs = System.currentTimeMillis()
+        val snapshot = if (attachScreenshot) {
+            DevErrorScreenshot.snapshot(context as? android.app.Activity)
+        } else null
         val appContext = context.applicationContext
-        try {
-            if (!isReportingEnabled(appContext)) return
-            if (isDuplicate(type, message, extra)) return
-            val payload = buildPayload(type, message, stack, extra, appContext) ?: return
-            enqueue(appContext, payload)
-            flushPendingReports(appContext)
-        } catch (_: Throwable) { }
+        sender.execute {
+            try {
+                if (!isReportingEnabled(appContext)) {
+                    snapshot?.let { DevErrorScreenshot.encode(it) }
+                    return@execute
+                }
+                val payload = buildPayload(
+                    type, message, stack, extra, appContext,
+                    snapshot?.let { DevErrorScreenshot.encode(it) },
+                    eventTimeMs = eventTimeMs,
+                ) ?: return@execute
+                enqueue(appContext, payload)
+                flushPendingReports(appContext)
+            } catch (_: Throwable) { }
+        }
     }
 
     /**
@@ -463,17 +497,17 @@ object ErrorReporter {
         area: String,
         operation: String,
         extra: Map<String, String> = emptyMap(),
+        preCapturedScreenshot: DevErrorScreenshot.Capture? = null,
+        attachScreenshot: Boolean = true,
     ) {
         val merged = LinkedHashMap<String, String>()
         merged["area"] = area
         merged["operation"] = operation
-        // Coverage inventory: every technical report carries the generic
-        // feature ID it belongs to (FeatureCoverage), when derivable.
         if ("featureId" !in extra) {
             featureIdFor(area, type)?.let { merged["featureId"] = it }
         }
         merged.putAll(extra)
-        report(context, type, "$area:$operation", merged)
+        report(context, type, "$area:$operation", merged, preCapturedScreenshot, attachScreenshot)
     }
 
     /** Map a report area/type to a FeatureCoverage generic feature ID. */

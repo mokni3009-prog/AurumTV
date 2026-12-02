@@ -7,6 +7,8 @@ import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
 import com.aurumtv.app.BuildConfig
+import java.lang.ref.WeakReference
+import java.util.concurrent.Executors
 
 /**
  * Dev-only automatic UI capture tour (owner order 2026-12-02): the app
@@ -38,8 +40,13 @@ object UiCaptureTour {
 
     private val handler by lazy { Handler(Looper.getMainLooper()) }
     private val capturedThisRun = HashSet<String>()
+    private val encodeExecutor = Executors.newSingleThreadExecutor()
     @Volatile private var tourRunning = false
     @Volatile private var tourDone = false
+    private var tourSteps: List<String> = emptyList()
+    private var tourIndex = 0
+    private var tourOrigin: WeakReference<Activity>? = null
+    private var tourToken = 0
 
     private fun screenId(activity: Activity): String = when (activity.javaClass.simpleName) {
         "SplashActivity" -> "splash"
@@ -62,8 +69,18 @@ object UiCaptureTour {
     fun onResumed(activity: Activity) {
         if (!BuildConfig.DEV_ERROR_SCREENSHOT) return
         val id = screenId(activity)
-        // Passive capture: once per screen per process run.
-        if (capturedThisRun.add(id)) {
+        val expected = tourSteps.getOrNull(tourIndex)
+        if (tourRunning && expected == activity.javaClass.simpleName) {
+            val token = ++tourToken
+            capturedThisRun.add(id)
+            handler.postDelayed({
+                if (token == tourToken && DevErrorScreenshot.isCurrent(activity)) {
+                    capture(activity, id) { advanceTour(activity) }
+                } else if (token == tourToken) {
+                    advanceTour(activity)
+                }
+            }, 900L)
+        } else if (capturedThisRun.add(id)) {
             handler.postDelayed({ capture(activity, id) }, 600L)
         }
         if (shouldStartTour(id, tourRunning, tourDone)) {
@@ -82,59 +99,106 @@ object UiCaptureTour {
     /** Capture a popup/dialog state under a generic ID. */
     fun capturePopup(activity: Activity, popupId: String) = capture(activity, popupId)
 
-    private fun capture(activity: Activity, screenId: String) {
-        if (activity.isFinishing || activity.isDestroyed) return
+    private fun capture(
+        activity: Activity,
+        screenId: String,
+        onDone: (() -> Unit)? = null,
+    ) {
+        if (activity.isFinishing || activity.isDestroyed ||
+            !DevErrorScreenshot.isCurrent(activity)
+        ) {
+            onDone?.invoke()
+            return
+        }
         val metrics = activity.resources.displayMetrics
         val orientation = if (
             activity.resources.configuration.orientation ==
             Configuration.ORIENTATION_LANDSCAPE
         ) "landscape" else "portrait"
-        ErrorReporter.reportTechnical(
-            activity, ErrorReporter.TYPE_UI_CAPTURE,
-            "ui-capture", screenId,
-            mapOf(
-                "screenId" to screenId,
-                "viewportWidthPx" to metrics.widthPixels.toString(),
-                "viewportHeightPx" to metrics.heightPixels.toString(),
-                "densityDpi" to metrics.densityDpi.toString(),
-                "orientation" to orientation,
-                "eventTimeMs" to System.currentTimeMillis().toString(),
-            ),
-        )
+        val width = metrics.widthPixels
+        val height = metrics.heightPixels
+        val density = metrics.densityDpi
+        // Draw THIS activity now; encode/report later. The sender
+        // backlog can no longer substitute Live TV for every screen.
+        val snapshot = DevErrorScreenshot.snapshot(activity)
+        if (snapshot == null) {
+            onDone?.invoke()
+            return
+        }
+        encodeExecutor.execute {
+            val shot = DevErrorScreenshot.encode(snapshot)
+            if (shot != null) {
+                ErrorReporter.reportTechnical(
+                    activity.applicationContext, ErrorReporter.TYPE_UI_CAPTURE,
+                    "ui-capture", screenId,
+                    mapOf(
+                        "screenId" to screenId,
+                        "viewportWidthPx" to width.toString(),
+                        "viewportHeightPx" to height.toString(),
+                        "densityDpi" to density.toString(),
+                        "orientation" to orientation,
+                        "eventTimeMs" to System.currentTimeMillis().toString(),
+                    ),
+                    shot,
+                )
+            }
+            if (onDone != null) handler.post { onDone() }
+        }
     }
 
     private fun runTour(start: Activity) {
-        val steps = listOf(
+        tourSteps = listOf(
             "SearchActivity", "MoviesActivity", "SeriesActivity",
             "FavoritesActivity", "SettingsActivity", "ProfileActivity",
         )
-        var delay = 0L
-        for (step in steps) {
-            delay += STEP_DELAY_MS
-            handler.postDelayed({
-                try {
-                    val intent = Intent().setClassName(
-                        start.packageName, "com.aurumtv.app.ui.$step",
-                    )
-                    start.startActivity(intent)
-                    start.overridePendingTransition(0, 0)
-                } catch (_: Throwable) {
-                    // Screen unreachable: passive capture still applies.
-                }
-            }, delay)
+        tourIndex = 0
+        tourOrigin = WeakReference(start)
+        launchTourStep(start)
+    }
+
+    private fun launchTourStep(from: Activity) {
+        val step = tourSteps.getOrNull(tourIndex)
+        if (step == null) {
+            finishTour(from)
+            return
         }
+        val token = ++tourToken
         handler.postDelayed({
-            try {
-                val intent = Intent().setClassName(
-                    start.packageName, "com.aurumtv.app.ui.LiveTvActivity",
-                ).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                    .putExtra("dev_capture_popups", true)
-                start.startActivity(intent)
-                start.overridePendingTransition(0, 0)
-            } catch (_: Throwable) {
-            }
-            tourRunning = false
-            tourDone = true
-        }, delay + STEP_DELAY_MS)
+            if (token == tourToken && tourRunning) advanceTour(from)
+        }, 4_000L)
+        try {
+            val intent = Intent().setClassName(
+                from.packageName, "com.aurumtv.app.ui.$step",
+            )
+            from.startActivity(intent)
+            from.overridePendingTransition(0, 0)
+        } catch (_: Throwable) {
+            advanceTour(from)
+        }
+    }
+
+    private fun advanceTour(from: Activity) {
+        if (!tourRunning) return
+        tourToken++
+        tourIndex++
+        if (tourIndex >= tourSteps.size) finishTour(from)
+        else launchTourStep(from)
+    }
+
+    private fun finishTour(from: Activity) {
+        tourToken++
+        try {
+            val intent = Intent().setClassName(
+                from.packageName, "com.aurumtv.app.ui.LiveTvActivity",
+            ).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra("dev_capture_popups", true)
+            from.startActivity(intent)
+            from.overridePendingTransition(0, 0)
+        } catch (_: Throwable) {
+        }
+        tourRunning = false
+        tourDone = true
+        tourSteps = emptyList()
+        tourOrigin = null
     }
 }

@@ -397,16 +397,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
                 reinterpretedOnce = true
                 currentMimeKind = reinterpreted
                 firstFrameRendered = false
-                ErrorReporter.reportTechnical(
-                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                    "player", "container-reinterpretation",
-                    mapOf(
-                        "engine" to "EXO",
-                        "errorCode" to error.errorCode.toString(),
-                        "to" to reinterpreted.name,
-                        "live" to item.isLive.toString(),
-                    ),
-                )
+                // Successful reinterpretation is recovery, not a defect report.
                 player?.setMediaItem(buildMediaItem(item, reinterpreted))
                 player?.prepare()
                 player?.play()

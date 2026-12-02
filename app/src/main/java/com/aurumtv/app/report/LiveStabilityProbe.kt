@@ -135,31 +135,10 @@ object LiveStabilityProbe {
                 core.record(n, Status.ARMED, engine, "armed", now)
             }
         }
-        // Per-engine coverage: partial rows reported once per engine.
-        val coverageEngine = when (engine) {
-            "EXO" -> EngineCoverage.Engine.EXO
-            "VLC" -> EngineCoverage.Engine.VLC
-            else -> null
-        }
-        if (coverageEngine != null) {
-            for (row in EngineCoverage.ROWS) {
-                val coverage = if (coverageEngine == EngineCoverage.Engine.EXO) {
-                    row.exo
-                } else row.vlc
-                if (coverage == EngineCoverage.Coverage.PARTIAL) {
-                    reportCoverageOnce(context, row.key, engine, now)
-                }
-            }
-        }
-        for (entry in StabilityDecisionRegistry.ALL_ENTRIES) {
-            val status = when (entry.mode) {
-                StabilityDecisionRegistry.Mode.APP_PARTIAL -> "partial"
-                StabilityDecisionRegistry.Mode.SERVER_CONTRACT -> "server-contract"
-                StabilityDecisionRegistry.Mode.CONFLICTING -> "conflicting"
-                else -> continue
-            }
-            reportStatusOnce(context, entry.technique, status, engine, now)
-        }
+        // Partial/server-contract/coverage states are known audit
+        // classifications, not observed failures. Reporting each one
+        // as playback-error (with a screenshot) flooded the queue and
+        // competed with startup; only markFailed() reports.
     }
 
     fun markActive(context: Context, technique: Int, engine: String) {
@@ -235,54 +214,6 @@ object LiveStabilityProbe {
     fun onAudioOnly(context: Context, engine: String) {
         markFailed(context, 122, engine, "no-rendered-video-frame")
         markFailed(context, 196, engine, "no-rendered-video-frame")
-    }
-
-    private val reportedStatuses = HashSet<String>()
-
-    @Synchronized
-    private fun reportStatusOnce(
-        context: Context,
-        technique: Int,
-        status: String,
-        engine: String,
-        nowMs: Long,
-    ) {
-        if (technique in OWNER_REJECTED) return
-        val fingerprint = "$technique|$status|$engine"
-        if (!reportedStatuses.add(fingerprint)) return
-        val id = "stability-%03d".format(technique)
-        ErrorReporter.reportTechnical(
-            context, ErrorReporter.TYPE_PLAYBACK_ERROR,
-            "playback", "stability-technique-status",
-            mapOf(
-                "featureId" to id,
-                "status" to status,
-                "engine" to engine,
-                "eventTimeMs" to nowMs.toString(),
-            ),
-        )
-    }
-
-    private val reportedCoverage = HashSet<String>()
-
-    @Synchronized
-    private fun reportCoverageOnce(
-        context: Context,
-        key: String,
-        engine: String,
-        nowMs: Long,
-    ) {
-        if (!reportedCoverage.add("$key|partial|$engine")) return
-        ErrorReporter.reportTechnical(
-            context, ErrorReporter.TYPE_PLAYBACK_ERROR,
-            "playback", "engine-coverage-status",
-            mapOf(
-                "featureId" to "coverage-$key",
-                "status" to "partial",
-                "engine" to engine,
-                "eventTimeMs" to nowMs.toString(),
-            ),
-        )
     }
 
     private fun reportFailure(

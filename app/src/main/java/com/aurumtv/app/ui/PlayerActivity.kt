@@ -486,6 +486,10 @@ class PlayerActivity : AurumActivity() {
         controlsVisible = true
         controlsRoot.visibility = View.VISIBLE
         hideHandler.removeCallbacks(hideRunnable)
+        val focused = currentFocus
+        if (focused == null || !focused.isShown || !focused.isEnabled) {
+            focusSoon(btnPlayPause)
+        }
         scheduleHide()
     }
 
@@ -497,6 +501,9 @@ class PlayerActivity : AurumActivity() {
             return
         }
         controlsVisible = false
+        // Move focus out before hiding: GONE on the focused control
+        // left the player with no focus (field reports 2026-12-02).
+        findViewById<View>(R.id.tapArea).requestFocus()
         controlsRoot.visibility = View.GONE
     }
 

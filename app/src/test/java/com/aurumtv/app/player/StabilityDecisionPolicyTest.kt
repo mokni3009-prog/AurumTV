@@ -41,6 +41,16 @@ class StabilityDecisionPolicyTest {
     }
 
     @Test
+    fun `first frame deadline extends only on recent progress`() {
+        assertEquals(10_000L, StabilityDecisionPolicy.firstFrameDeadlineMs(true, 9_000, -1))
+        assertEquals(10_000L, StabilityDecisionPolicy.firstFrameDeadlineMs(true, 10_000, -1))
+        assertEquals(15_000L, StabilityDecisionPolicy.firstFrameDeadlineMs(true, 10_000, 9_500))
+        assertEquals(20_000L, StabilityDecisionPolicy.firstFrameDeadlineMs(true, 18_000, 17_500))
+        assertEquals(15_000L, StabilityDecisionPolicy.firstFrameDeadlineMs(false, 15_000, -1))
+        assertEquals(30_000L, StabilityDecisionPolicy.firstFrameDeadlineMs(false, 28_000, 27_500))
+    }
+
+    @Test
     fun `vvc mime is recognised and not excluded`() {
         assertTrue(StabilityDecisionPolicy.isVvcMime("video/vvc"))
         assertTrue(StabilityDecisionPolicy.isVvcMime("video/h266"))

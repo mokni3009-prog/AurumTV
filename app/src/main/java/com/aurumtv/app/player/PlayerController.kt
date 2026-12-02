@@ -345,12 +345,7 @@ class PlayerController(
         // Per-engine monitor: report the actual engine, never AUTO.
         LiveStabilityProbe.onPlaybackStart(appContext, engine.id.name, item.isLive)
         engine.prepare(item, startPositionMs)
-        val timeoutMs = if (item.isLive) PREPARE_TIMEOUT_LIVE_MS else PREPARE_TIMEOUT_VOD_MS
-        val outcome = withTimeoutOrNull(timeoutMs) {
-            engine.state.first {
-                it is EngineState.Playing || it is EngineState.Error || it is EngineState.Ended
-            }
-        }
+        val outcome = waitForFirstFrame(engine, item)
         return when (outcome) {
             is EngineState.Playing -> AttemptOutcome.Playing
             is EngineState.Error -> AttemptOutcome.Failed(outcome.error)
@@ -375,6 +370,45 @@ class PlayerController(
             }
             else -> AttemptOutcome.Failed(PlaybackError.EngineCrash("unexpected-state"))
         }
+    }
+
+    private suspend fun waitForFirstFrame(
+        engine: IPlayerEngine,
+        item: PlaybackItem,
+    ): EngineState? {
+        val startedAt = System.currentTimeMillis()
+        var lastProgressElapsed = -1L
+        var fingerprint = progressFingerprint(engine)
+        while (true) {
+            val state = engine.state.value
+            if (state is EngineState.Playing || state is EngineState.Error ||
+                state is EngineState.Ended
+            ) return state
+            val elapsed = System.currentTimeMillis() - startedAt
+            val deadline = StabilityDecisionPolicy.firstFrameDeadlineMs(
+                item.isLive, elapsed, lastProgressElapsed,
+            )
+            if (elapsed >= deadline) return null
+            delay(250L)
+            val next = progressFingerprint(engine)
+            if (next != fingerprint) {
+                fingerprint = next
+                lastProgressElapsed = System.currentTimeMillis() - startedAt
+            }
+        }
+    }
+
+    private fun progressFingerprint(engine: IPlayerEngine): String {
+        val stats = when (engine) {
+            is ExoEngine -> runCatching { engine.statsSnapshot() }.getOrNull()
+            is VlcEngine -> runCatching { engine.statsSnapshot() }.getOrNull()
+            else -> null
+        }
+        return listOf(
+            engine.positionMs(), engine.durationMs(),
+            stats?.bufferedMs ?: -1L,
+            stats?.width ?: -1, stats?.height ?: -1,
+        ).joinToString("|")
     }
 
     /**

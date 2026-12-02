@@ -7,6 +7,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -29,9 +31,7 @@ import java.io.ByteArrayOutputStream
 import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.WeakHashMap
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.Executors
 
 /**
  * TEMPORARY development-only automatic screenshot for error reports.
@@ -60,11 +60,25 @@ object DevErrorScreenshot {
         val redactedRegionCount: Int,
         val capturedAtMs: Long,
         val fromCache: Boolean,
+        val activityName: String = "unknown",
+    )
+
+    /** Bitmap drawn on Main at report-call time; JPEG encoded later off Main. */
+    class Snapshot internal constructor(
+        internal val bitmap: Bitmap,
+        val width: Int,
+        val height: Int,
+        val redactedInputCount: Int,
+        val redactedRegionCount: Int,
+        val capturedAtMs: Long,
+        val activityName: String,
     )
 
     private const val MAX_WIDTH = 960
     private const val MAX_JPEG_BYTES = 160 * 1024
-    private const val CAPTURE_WAIT_MS = 700L
+    private val encodeExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "aurum-screenshot-encode").apply { isDaemon = true }
+    }
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val dialogRoots = Collections.synchronizedList(mutableListOf<WeakReference<View>>())
@@ -135,44 +149,85 @@ object DevErrorScreenshot {
         )
     }
 
-    /** Capture now; falls back to the last rendered app frame. */
+    fun isCurrent(activity: Activity): Boolean =
+        currentActivity?.get() === activity && !activity.isFinishing && !activity.isDestroyed
+
+    /**
+     * Pure binding rule (unit-tested): a screenshot may only be
+     * attached when it was drawn from the reporting activity itself
+     * while that activity was current. Anything else attaches none
+     * rather than a later/wrong screen.
+     */
+    internal fun shouldAttach(
+        reportingActivity: String?,
+        capturedActivity: String?,
+        wasCurrentAtCall: Boolean,
+    ): Boolean = wasCurrentAtCall && capturedActivity != null &&
+        (reportingActivity == null || reportingActivity == capturedActivity)
+
+    /**
+     * Snapshot the reporting activity NOW (Main thread only: view
+     * drawing). JPEG/base64 happen later in [encode] off Main, so
+     * the sender backlog can never change which screen is attached.
+     * Returns null off Main or when [activity] is not the current
+     * activity — no screenshot is better than a wrong screen.
+     */
+    fun snapshot(activity: Activity?): Snapshot? {
+        if (!BuildConfig.DEV_ERROR_SCREENSHOT) return null
+        if (Looper.myLooper() != Looper.getMainLooper()) return null
+        val target = activity ?: currentActivity?.get() ?: return null
+        if (!shouldAttach(
+                activity?.javaClass?.simpleName,
+                target.javaClass.simpleName,
+                isCurrent(target),
+            )
+        ) return null
+        return drawSnapshot(target)
+    }
+
+    /** Encode a snapshot off Main; recycles the bitmap either way. */
+    fun encode(snapshot: Snapshot): Capture? {
+        return try {
+            val jpeg = compress(snapshot.bitmap) ?: return null
+            Capture(
+                base64Jpeg = Base64.encodeToString(jpeg, Base64.NO_WRAP),
+                width = snapshot.width,
+                height = snapshot.height,
+                jpegBytes = jpeg.size,
+                redactedInputCount = snapshot.redactedInputCount,
+                redactedRegionCount = snapshot.redactedRegionCount,
+                capturedAtMs = snapshot.capturedAtMs,
+                fromCache = false,
+                activityName = snapshot.activityName,
+            )
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { snapshot.bitmap.recycle() }
+        }
+    }
+
+    /**
+     * Crash/ANR path only: the last frame drawn before death, bound
+     * to its activity. Never posts to a possibly-dead Main thread
+     * and never draws whatever screen happens to be current later.
+     */
     fun capture(): Capture? {
         if (!BuildConfig.DEV_ERROR_SCREENSHOT) return null
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            return captureOnMain(fromCache = false) ?: cached?.copy(fromCache = true)
-        }
-        val result = AtomicReference<Capture?>()
-        val latch = CountDownLatch(1)
-        mainHandler.post {
-            try {
-                result.set(captureOnMain(fromCache = false))
-            } catch (_: Throwable) {
-                result.set(null)
-            } finally {
-                latch.countDown()
-            }
-        }
-        val completed = try {
-            latch.await(CAPTURE_WAIT_MS, TimeUnit.MILLISECONDS)
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-            false
-        }
-        return if (completed) {
-            result.get() ?: cached?.copy(fromCache = true)
-        } else {
-            cached?.copy(fromCache = true)
-        }
+        return cached?.copy(fromCache = true)
     }
 
     private fun refreshCache() {
         if (!BuildConfig.DEV_ERROR_SCREENSHOT) return
-        captureOnMain(fromCache = false)
+        // Draw on Main (resume/pause), encode on the encode thread:
+        // JPEG on Main was part of the ANR/backlog problem.
+        val snap = snapshot(currentActivity?.get()) ?: return
+        encodeExecutor.execute {
+            encode(snap)?.let { cached = it }
+        }
     }
 
-    private fun captureOnMain(fromCache: Boolean): Capture? {
-        val activity = currentActivity?.get() ?: return null
-        if (activity.isFinishing || activity.isDestroyed) return null
+    private fun drawSnapshot(activity: Activity): Snapshot? {
         val activityRoot = activity.window?.decorView ?: return null
         if (activityRoot.width <= 0 || activityRoot.height <= 0) return null
 
@@ -180,7 +235,10 @@ object DevErrorScreenshot {
         synchronized(dialogRoots) {
             dialogRoots.removeAll { it.get() == null }
             roots += dialogRoots.mapNotNull { it.get() }
-                .filter { it !== activityRoot && it.width > 0 && it.height > 0 && it.isShown }
+                .filter {
+                    it !== activityRoot && it.width > 0 && it.height > 0 && it.isShown &&
+                        ownsView(activity, it)
+                }
         }
 
         val scale = minOf(1f, MAX_WIDTH.toFloat() / activityRoot.width.toFloat())
@@ -229,21 +287,25 @@ object DevErrorScreenshot {
             canvas.restoreToCount(save)
         }
 
-        val jpeg = compress(bitmap)
-        bitmap.recycle()
-        if (jpeg == null) return null
-        val capture = Capture(
-            base64Jpeg = Base64.encodeToString(jpeg, Base64.NO_WRAP),
+        return Snapshot(
+            bitmap = bitmap,
             width = outWidth,
             height = outHeight,
-            jpegBytes = jpeg.size,
             redactedInputCount = redactedInputs,
             redactedRegionCount = redactedRegions,
             capturedAtMs = System.currentTimeMillis(),
-            fromCache = fromCache,
+            activityName = activity.javaClass.simpleName,
         )
-        cached = capture
-        return capture
+    }
+
+    /** Dialog decor belongs to [activity] via its context chain. */
+    private fun ownsView(activity: Activity, view: View): Boolean {
+        var context: Context? = view.context
+        while (context != null) {
+            if (context === activity) return true
+            context = (context as? ContextWrapper)?.baseContext
+        }
+        return false
     }
 
     private data class SensitiveRegion(val view: View, val isInput: Boolean)

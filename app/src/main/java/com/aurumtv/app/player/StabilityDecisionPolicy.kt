@@ -63,6 +63,26 @@ internal object StabilityDecisionPolicy {
         lowMemory: Boolean,
     ): Boolean = bufferedMs >= 8_000L && !metered && !lowMemory
 
+    /**
+     * First-frame deadline: base 10 s live / 15 s VOD. Extend in
+     * 5 s steps only while download/buffer/position progress was
+     * observed recently, bounded at 20 s live / 30 s VOD so a slow
+     * but progressing source is not killed and a dead one is not
+     * waited on indefinitely.
+     */
+    fun firstFrameDeadlineMs(
+        isLive: Boolean,
+        elapsedMs: Long,
+        lastProgressElapsedMs: Long,
+    ): Long {
+        val base = if (isLive) 10_000L else 15_000L
+        val max = if (isLive) 20_000L else 30_000L
+        if (elapsedMs < base) return base
+        val progressing = lastProgressElapsedMs >= 0L &&
+            elapsedMs - lastProgressElapsedMs <= 5_000L
+        return if (progressing) minOf(max, elapsedMs + 5_000L) else elapsedMs
+    }
+
     /** VVC/H.266 is never filtered out (decision 26). */
     fun isVvcMime(mimeType: String?): Boolean {
         val mime = mimeType?.lowercase().orEmpty()

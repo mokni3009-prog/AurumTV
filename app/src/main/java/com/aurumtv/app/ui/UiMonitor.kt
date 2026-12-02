@@ -21,7 +21,7 @@ object UiMonitor {
 
     private val dedup = UiAnomalyDedup()
     @Volatile private var lastScreen: String? = null
-    @Volatile private var pendingBackFrom: String? = null
+    @Volatile private var pendingBackFrom: java.lang.ref.WeakReference<Activity>? = null
     private val installed = java.util.Collections.newSetFromMap(
         java.util.WeakHashMap<Activity, Boolean>(),
     )
@@ -93,7 +93,7 @@ object UiMonitor {
 
     /** BACK pressed: next resume must be an allowed return. */
     fun onBackPressed(activity: Activity) {
-        pendingBackFrom = activity.javaClass.simpleName
+        pendingBackFrom = java.lang.ref.WeakReference(activity)
     }
 
     /**
@@ -103,8 +103,11 @@ object UiMonitor {
      */
     fun onResumed(activity: Activity) {
         val to = activity.javaClass.simpleName
-        val backFrom = pendingBackFrom
-        if (backFrom != null) {
+        val backActivity = pendingBackFrom?.get()
+        val backFrom = backActivity?.javaClass?.simpleName
+        // BACK that only closed a layer leaves its activity resumed;
+        // it must not poison the next unrelated transition.
+        if (backFrom != null && backActivity.isFinishing) {
             pendingBackFrom = null
             if (!UiMovementMonitor.isBackReturnAllowed(backFrom, to)) {
                 report(
@@ -115,14 +118,18 @@ object UiMonitor {
                     null,
                 )
             }
-        } else if (!UiMovementMonitor.isTransitionAllowed(lastScreen, to)) {
-            report(
-                activity,
-                UiMovementMonitor.navigation(
-                    "transition", "allowed-transition-from-${lastScreen ?: "none"}", to,
-                ),
-                null,
-            )
+        } else {
+            pendingBackFrom = null
+            if (!UiMovementMonitor.isTransitionAllowed(lastScreen, to)) {
+                report(
+                    activity,
+                    UiMovementMonitor.navigation(
+                        "transition",
+                        "allowed-transition-from-${lastScreen ?: "none"}", to,
+                    ),
+                    null,
+                )
+            }
         }
         lastScreen = to
     }
