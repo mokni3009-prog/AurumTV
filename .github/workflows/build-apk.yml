@@ -1,4 +1,4 @@
-# AURUM TV — build the signed release APK (BUILD-ONLY MODE for now)
+# AURUM TV — build and publish the signed release APK
 #
 # Written fresh for the greenfield AURUM TV project. No code is copied from
 # any other project.
@@ -12,11 +12,8 @@
 #   3. Upload both files as workflow artifacts (this is how the APK is
 #      retrieved for verification — screenshots / FTL).
 #
-# TEMPORARY (owner order 2026-12-01 22:59): the GitHub release step is
-# DISABLED. This workflow builds the APK for verification ONLY — no
-# release is created or updated until the owner approves it after the
-# 100% UI-fidelity verification. To re-enable the release, remove the
-# `if: false` on the "Create or update GitHub release v1.0.0" step.
+# Owner order 2026-12-02: publish the APK on GitHub Releases so the
+# direct download link is available.
 #
 # Secrets required (repository secrets, never printed or committed):
 #   RELEASE_KEYSTORE_BASE64    — base64 of the release keystore file
@@ -97,9 +94,6 @@ jobs:
           ls -l AurumTV-v1.0.0-universal.apk AurumTV-v1.0.0-universal.apk.sha256
 
       - name: Create or update GitHub release v1.0.0
-        # DISABLED by owner order (2026-12-01 22:59): build-only mode.
-        # No release until the owner approves it after 100% UI verification.
-        if: false
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
