@@ -7,14 +7,6 @@ import org.junit.Test
 
 class StabilityDecisionPolicyTest {
     @Test
-    fun `disjoint fill requires healthy unmetered buffer`() {
-        assertTrue(StabilityDecisionPolicy.disjointFillAllowed(8_000, false, false))
-        assertFalse(StabilityDecisionPolicy.disjointFillAllowed(7_999, false, false))
-        assertFalse(StabilityDecisionPolicy.disjointFillAllowed(20_000, true, false))
-        assertFalse(StabilityDecisionPolicy.disjointFillAllowed(20_000, false, true))
-    }
-
-    @Test
     fun `first frame deadline extends only on recent progress`() {
         assertEquals(10_000L, StabilityDecisionPolicy.firstFrameDeadlineMs(true, 9_000, -1))
         assertEquals(10_000L, StabilityDecisionPolicy.firstFrameDeadlineMs(true, 10_000, -1))

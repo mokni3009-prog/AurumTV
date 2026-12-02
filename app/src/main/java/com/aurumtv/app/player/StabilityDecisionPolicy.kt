@@ -12,11 +12,11 @@ internal object StabilityDecisionPolicy {
         lastProgressElapsedMs: Long,
     ): Long {
         val base = if (isLive) 10_000L else 15_000L
-        return if (lastProgressElapsedMs >= 0L) {
-            maxOf(base, lastProgressElapsedMs + base)
-        } else {
-            base
-        }
+        if (lastProgressElapsedMs < 0L || elapsedMs < base) return base
+        // Recent progress extends the deadline in bounded 5 s steps.
+        if (elapsedMs - lastProgressElapsedMs > 1_000L) return base
+        val steps = maxOf(1L, (elapsedMs - base + 4_999L) / 5_000L)
+        return base + steps * 5_000L
     }
 
 
