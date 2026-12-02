@@ -34,7 +34,10 @@ class ListRowAdapter(
 
     private var items: List<RowItem> = emptyList()
     private val highlight = SingleHighlightState()
-    private val safeNotify = SafeHighlightNotifier({ positionOf(it) }, { notifyItemChanged(it) })
+    private val safeNotify = SafeHighlightNotifier(
+        { positionOf(it) },
+        { notifyItemChanged(it, PAYLOAD_HIGHLIGHT) },
+    )
 
     /** Host hook: this list claimed the single highlight — clear siblings. */
     override var onHighlighted: (() -> Unit)? = null
@@ -45,7 +48,7 @@ class ListRowAdapter(
         setHasStableIds(true)
     }
 
-    override fun getItemId(position: Int): Long = items[position].stableId.hashCode().toLong()
+    override fun getItemId(position: Int): Long = stableRowId(items[position].stableId)
 
     fun setItems(newItems: List<RowItem>) {
         safeNotify.runDataSetUpdate {
@@ -55,6 +58,17 @@ class ListRowAdapter(
     }
 
     fun itemAt(position: Int): RowItem? = items.getOrNull(position)
+
+    /**
+     * The row currently bound at [position], or null when this holder is
+     * stale after a dataset replacement (package switch clears the
+     * channel list while an old row can still receive focus/click).
+     * Stale callbacks must not reach the host: the captured id is no
+     * longer in the host's content list (field report
+     * channel-focus-missing-row, 2026-12-02).
+     */
+    private fun currentRow(item: RowItem, position: Int): RowItem? =
+        items.getOrNull(position)?.takeIf { it.stableId == item.stableId }
 
     fun positionOf(stableId: String): Int = items.indexOfFirst { it.stableId == stableId }
 
@@ -95,63 +109,117 @@ class ListRowAdapter(
         holder.bind(item, position)
     }
 
+    override fun onBindViewHolder(
+        holder: Holder,
+        position: Int,
+        payloads: MutableList<Any>,
+    ) {
+        if (payloads.contains(PAYLOAD_HIGHLIGHT)) {
+            // Partial bind: highlight visuals only. A full rebind of
+            // the focused row can drop TV focus mid-layout/scroll.
+            holder.bindHighlight(items[position])
+        } else {
+            super.onBindViewHolder(holder, position, payloads)
+        }
+    }
+
     inner class Holder(view: View) : RecyclerView.ViewHolder(view) {
         private val name: MarqueeTextView = view.findViewById(R.id.rowName)
         private val lock: ImageView = view.findViewById(R.id.rowLock)
         private val star: TextView = view.findViewById(R.id.rowStar)
 
-        fun bind(item: RowItem, position: Int) {
+        fun bindHighlight(item: RowItem) {
             val highlighted = highlight.isHighlighted(item.stableId)
             itemView.isActivated = highlighted
             itemView.isSelected = highlighted
-            name.text = item.name
             name.setRowFocused(highlighted || itemView.isFocused)
-            itemView.alpha = if (item.dimmed) 0.45f else 1f
-            lock.visibility = if (item.isLocked) View.VISIBLE else View.GONE
             if (item.showStar) {
-                star.visibility = View.VISIBLE
-                star.text = if (item.isFavorite) "★" else "☆"
                 star.setTextColor(
                     ContextCompat.getColor(
                         itemView.context,
                         when { highlighted -> R.color.aurum_on_gold; item.isFavorite -> R.color.aurum_gold; else -> R.color.aurum_ink_faint },
                     ),
                 )
+            }
+        }
+
+        fun bind(item: RowItem, position: Int) {
+            name.text = item.name
+            itemView.alpha = if (item.dimmed) 0.45f else 1f
+            lock.visibility = if (item.isLocked) View.VISIBLE else View.GONE
+            if (item.showStar) {
+                star.visibility = View.VISIBLE
+                star.text = if (item.isFavorite) "★" else "☆"
             } else {
                 star.visibility = View.GONE
             }
+            bindHighlight(item)
             itemView.setOnFocusChangeListener { view, focused ->
                 FocusFx.apply(view, focused)
                 if (focused) {
-                    setHighlighted(item.stableId)
-                    name.setRowFocused(true)
-                    onFocus?.invoke(item, bindingAdapterPosition)
+                    val current = currentRow(item, bindingAdapterPosition)
+                    if (current != null) {
+                        setHighlighted(current.stableId)
+                        name.setRowFocused(true)
+                        onFocus?.invoke(current, bindingAdapterPosition)
+                    }
                 } else if (!highlight.isHighlighted(item.stableId)) {
                     name.setRowFocused(false)
                 }
             }
             itemView.setOnClickListener {
+                val current = currentRow(item, bindingAdapterPosition)
+                    ?: return@setOnClickListener
                 // Touch does not move Android focus by itself: claim the
                 // single highlight explicitly, then take focus so the
                 // D-pad continues from the tapped row.
-                setHighlighted(item.stableId)
+                setHighlighted(current.stableId)
                 itemView.requestFocus()
                 // Second click on the same row opens it, however long
                 // after the first selection click (owner defect
                 // 2026-12-02: a human second tap is rarely <300 ms,
                 // so the old double-tap window never opened content).
-                if (lastClickId == item.stableId && onDoubleClick != null) {
+                if (lastClickId == current.stableId && onDoubleClick != null) {
                     lastClickId = null
-                    onDoubleClick.invoke(item, bindingAdapterPosition)
+                    onDoubleClick.invoke(current, bindingAdapterPosition)
                 } else {
-                    lastClickId = item.stableId
-                    onClick?.invoke(item, bindingAdapterPosition)
+                    lastClickId = current.stableId
+                    onClick?.invoke(current, bindingAdapterPosition)
                 }
             }
             if (onLongPress != null) {
-                LongPressHelper.attach(itemView) { onLongPress.invoke(item, bindingAdapterPosition) }
-                onRegisterLongPress?.invoke(itemView) { onLongPress.invoke(item, bindingAdapterPosition); true }
+                LongPressHelper.attach(itemView) {
+                    currentRow(item, bindingAdapterPosition)?.let { current ->
+                        onLongPress.invoke(current, bindingAdapterPosition)
+                    }
+                }
+                onRegisterLongPress?.invoke(itemView) {
+                    val current = currentRow(item, bindingAdapterPosition)
+                    if (current != null) {
+                        onLongPress.invoke(current, bindingAdapterPosition)
+                        true
+                    } else {
+                        false
+                    }
+                }
             }
         }
     }
+}
+
+/** Payload for highlight-only partial binds (never a full rebind). */
+private const val PAYLOAD_HIGHLIGHT = "aurum-highlight"
+
+/**
+ * 64-bit FNV-1a stable row id. String.hashCode() is 32-bit and
+ * collides across large playlists, which breaks RecyclerView stable
+ * identity (wrong holder/focus recovery).
+ */
+internal fun stableRowId(stableId: String): Long {
+    var hash = -3750763034362895579L // FNV offset basis
+    for (byte in stableId.toByteArray(Charsets.UTF_8)) {
+        hash = hash xor (byte.toLong() and 0xFF)
+        hash *= 1099511628211L // FNV prime
+    }
+    return hash
 }

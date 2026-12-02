@@ -74,6 +74,14 @@ object WatchdogSupervisor {
 
     fun snapshot(): Map<String, Long> = counters.mapValues { it.value.get() }
 
+    /**
+     * Only foreground critical pressure is reportable. UI_HIDDEN and
+     * BACKGROUND (the only levels delivered since Android 14) are
+     * normal lifecycle signals, never playback errors.
+     */
+    internal fun isReportableTrimLevel(level: Int): Boolean =
+        level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+
     // ---- W6 wiring (thermal/memory) ----
 
     private val initialized = AtomicBoolean(false)
@@ -90,6 +98,16 @@ object WatchdogSupervisor {
         try {
             val callbacks = object : ComponentCallbacks2 {
                 override fun onTrimMemory(level: Int) {
+                    // onTrimMemory is a lifecycle/pressure signal,
+                    // not an error: UI_HIDDEN/BACKGROUND are normal
+                    // (field reports 2026-12-02). There are no app
+                    // bitmap/catalog caches to trim; never touch the
+                    // active player. Only foreground critical pressure
+                    // is reportable W6 evidence.
+                    if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+                        record(W6)
+                    }
+                    if (!isReportableTrimLevel(level)) return
                     record(W6)
                     reportCounts(appContext, "watchdog-trim-memory", level)
                 }

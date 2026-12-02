@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -70,7 +71,10 @@ class VlcEngine(context: Context) : IPlayerEngine {
     // deliberately NOT cancelled in release(): the engine scope is
     // cancelled there, and a release() launched on it would be cancelled
     // before the native player is freed (leaked native player).
-    private val teardownScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val teardownScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO.limitedParallelism(1),
+    )
     private val eventChannel = Channel<MediaPlayer.Event>(Channel.UNLIMITED)
     private var eventJob: Job? = null
 
@@ -120,6 +124,10 @@ class VlcEngine(context: Context) : IPlayerEngine {
 
     override fun prepare(item: PlaybackItem, startPositionMs: Long) {
         check(!released) { "VlcEngine used after release()" }
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { if (!released) prepare(item, startPositionMs) }
+            return
+        }
         currentItem = item
         playingSignalled = false
         pendingSeekMs = if (item.isLive) 0L else startPositionMs
@@ -164,23 +172,25 @@ class VlcEngine(context: Context) : IPlayerEngine {
     }
 
     override fun play() {
-        player?.play()
+        runOnMain { if (!released) player?.play() }
     }
 
     override fun pause() {
-        player?.pause()
+        runOnMain { if (!released) player?.pause() }
     }
 
     override fun seekTo(positionMs: Long) {
-        if (currentItem?.isLive == true) return // live-only: no DVR window
-        player?.setTime(positionMs.coerceAtLeast(0))
+        runOnMain {
+            if (released || currentItem?.isLive == true) return@runOnMain
+            player?.setTime(positionMs.coerceAtLeast(0))
+        }
     }
 
     override fun setVolumeGain(percent: Int) {
         // VLC's own volume scale, 0..200 (android-volume-boost §2.3).
         // VERIFY AT USE: if the linked libVLC clamps at 100, the boost
         // above 100% is fake on this path and must be reported, not hidden.
-        player?.setVolume(percent.coerceIn(0, 200))
+        runOnMain { if (!released) player?.setVolume(percent.coerceIn(0, 200)) }
     }
 
     override fun positionMs(): Long = lastTimeMs
@@ -246,12 +256,12 @@ class VlcEngine(context: Context) : IPlayerEngine {
 
     override fun selectAudioTrack(id: String) {
         val trackId = id.toIntOrNull() ?: return
-        player?.setAudioTrack(trackId)
+        runOnMain { if (!released) player?.setAudioTrack(trackId) }
     }
 
     override fun selectSubtitleTrack(id: String?) {
         // libVLC: spu track -1 = subtitles off.
-        player?.setSpuTrack(id?.toIntOrNull() ?: -1)
+        runOnMain { if (!released) player?.setSpuTrack(id?.toIntOrNull() ?: -1) }
     }
 
     /** libVLC exposes no Android audio session id — honest 0, no fake EQ attach. */
@@ -299,17 +309,22 @@ class VlcEngine(context: Context) : IPlayerEngine {
         vout.attachViews()
     }
 
-    /** Fixed release order (skill §3): stop → detachViews → release. */
+    /**
+     * Serialized lifecycle: clear listener + detach views on Main
+     * (IVLCVout is main-thread), then native stop/release on the
+     * single-thread teardown dispatcher — never on Main (nativeStop
+     * ANR), never parallel with another teardown, and never awaited.
+     */
     private fun stopPlayer() {
         val mp = player ?: return
         player = null
-        // stop()/release() may block on native teardown (ANR report
-        // 2026-12-02 after prepare-timeout): whole sequence off Main,
-        // on the teardown scope (never cancelled mid-release).
-        teardownScope.launch {
-            runCatching { mp.stop() }
+        runCatching { mp.setEventListener(null) }
+        runOnMain {
             runCatching { mp.vlcVout.detachViews() }
             runCatching { mp.vlcVout.removeCallback(voutCallback) }
+        }
+        teardownScope.launch {
+            runCatching { mp.stop() }
             runCatching { mp.release() }
         }
     }
@@ -356,7 +371,18 @@ class VlcEngine(context: Context) : IPlayerEngine {
                     _state.value = EngineState.Paused
                 }
                 MediaPlayer.Event.Stopped -> {
-                    _state.value = EngineState.Idle
+                    // Fail fast: stopped before Playing is a failed
+                    // attempt, not a reason to burn the whole deadline.
+                    _state.value = if (!playingSignalled &&
+                        (_state.value is EngineState.Preparing ||
+                            _state.value is EngineState.Buffering)
+                    ) {
+                        EngineState.Error(
+                            PlaybackError.EngineCrash("vlc-stopped-before-playing"),
+                        )
+                    } else {
+                        EngineState.Idle
+                    }
                 }
                 MediaPlayer.Event.EndReached -> {
                     // For live, end-of-media is a source failure, not "finished".

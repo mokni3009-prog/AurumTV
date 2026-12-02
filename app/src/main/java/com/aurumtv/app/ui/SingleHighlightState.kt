@@ -89,7 +89,9 @@ class SafeHighlightNotifier(
      */
     fun runDataSetUpdate(update: () -> Unit) {
         if (recyclerView?.isComputingLayout == true) {
-            post(Runnable { update() })
+            // Re-check when the posted update runs: layout may still
+            // be computing, and notifying then is the same crash.
+            post(Runnable { runDataSetUpdate(update) })
         } else {
             update()
         }

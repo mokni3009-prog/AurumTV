@@ -388,7 +388,11 @@ abstract class ListScreenBase : AurumActivity() {
         val bar = sidebar
         if (sidebarCollapsesInLists && bar != null && !bar.isCollapsed()) return
         val saved = FocusMemory.recall(screenKey)
-        val target = saved?.let { findById(it) } ?: fallback
-        focusSoon(target)
+        // Resolve by stable id after layout: the row holder may not
+        // exist yet when the page is first bound.
+        fallback.post {
+            val target = saved?.let { findById(it) } ?: fallback
+            target.requestFocus()
+        }
     }
 }

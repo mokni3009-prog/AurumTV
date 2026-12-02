@@ -2,6 +2,8 @@ package com.aurumtv.app.player
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.view.Surface
 import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.AudioAttributes
@@ -68,10 +70,12 @@ import com.aurumtv.app.settings.SettingsStore
  * - `media3-lifecycle-state` — the player is acquired lazily on first
  *   `prepare` and released exactly once in [release]; no call after it.
  *
- * Threading: built and driven on the Main thread (the Controller's thread).
- * Listener callbacks arrive on Main; they only update state — they never
- * call back into the player from inside an error path that re-enters
- * preparation (the Controller owns recovery).
+ * Threading: ExoPlayer is confined to its application (Main) thread.
+ * Every public entry point enforces that confinement itself: mutations
+ * are posted to Main when called elsewhere, and synchronous getters
+ * return the last Main-thread snapshot instead of touching the player
+ * off-thread (field crash 2026-12-02: watchdog sampled currentPosition
+ * from Dispatchers.Default). Listener callbacks arrive on Main.
  */
 class ExoEngine(context: Context) : IPlayerEngine {
 
@@ -89,10 +93,53 @@ class ExoEngine(context: Context) : IPlayerEngine {
     private var currentItem: PlaybackItem? = null
     private var firstFrameRendered: Boolean = false
     private var liveWindowRecoveredOnce: Boolean = false
+    @Volatile
     private var released: Boolean = false
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    // Last values read on the application thread. Synchronous getters
+    // called off Main return these snapshots; they never touch ExoPlayer.
+    @Volatile private var cachedPositionMs: Long = 0L
+    @Volatile private var cachedDurationMs: Long = 0L
+    @Volatile private var cachedAudioSessionId: Int = 0
+    @Volatile private var cachedAudioTracks: List<EngineTrack> = emptyList()
+    @Volatile private var cachedSubtitleTracks: List<EngineTrack> = emptyList()
+    @Volatile private var cachedSnapshotAtMs: Long = 0L
+    @Volatile private var generation: Long = 0L
+
+    private fun isMainThread(): Boolean =
+        Looper.myLooper() == Looper.getMainLooper()
+
+    /**
+     * Run [block] on ExoPlayer's application thread, preserving call
+     * order. A block posted before a new prepare/release is stale and
+     * must not act on the next item/player generation.
+     */
+    private fun runOnMain(block: () -> Unit) {
+        if (isMainThread()) {
+            block()
+        } else {
+            val postedGeneration = generation
+            mainHandler.post {
+                if (!released && postedGeneration == generation) block()
+            }
+        }
+    }
+
+    /** Refresh synchronous-getter snapshots. Main thread only. */
+    private fun refreshSnapshots() {
+        val exo = player ?: return
+        cachedPositionMs = exo.currentPosition
+        val duration = exo.duration
+        cachedDurationMs = if (duration == C.TIME_UNSET) 0L else duration
+        cachedAudioSessionId = exo.audioSessionId
+        cachedSnapshotAtMs = android.os.SystemClock.elapsedRealtime()
+    }
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
+            refreshSnapshots()
             val p = player ?: return
             when (playbackState) {
                 Player.STATE_BUFFERING -> _state.value = EngineState.Buffering
@@ -109,6 +156,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            refreshSnapshots()
             val p = player ?: return
             if (!isPlaying) {
                 if (_state.value is EngineState.Playing) {
@@ -122,6 +170,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
         }
 
         override fun onRenderedFirstFrame() {
+            refreshSnapshots()
             firstFrameRendered = true
             val p = player ?: return
             if (p.playbackState == Player.STATE_READY && p.isPlaying) {
@@ -130,6 +179,9 @@ class ExoEngine(context: Context) : IPlayerEngine {
         }
 
         override fun onTracksChanged(tracks: Tracks) {
+            refreshSnapshots()
+            cachedAudioTracks = tracksOfType(C.TRACK_TYPE_AUDIO)
+            cachedSubtitleTracks = tracksOfType(C.TRACK_TYPE_TEXT)
             val p = player ?: return
             if (p.playbackState != Player.STATE_READY) return
             val videoGroups = tracks.groups.count { it.type == C.TRACK_TYPE_VIDEO }
@@ -181,13 +233,25 @@ class ExoEngine(context: Context) : IPlayerEngine {
     }
 
     override fun attachSurface(surface: Surface?) {
-        pendingSurface = surface
-        player?.setVideoSurface(surface)
+        runOnMain {
+            if (released) return@runOnMain
+            pendingSurface = surface
+            player?.setVideoSurface(surface)
+        }
     }
 
     override fun prepare(item: PlaybackItem, startPositionMs: Long) {
         check(!released) { "ExoEngine used after release()" }
+        if (!isMainThread()) {
+            mainHandler.post { if (!released) prepare(item, startPositionMs) }
+            return
+        }
+        generation++
         currentItem = item
+        cachedPositionMs = if (item.isLive) 0L else startPositionMs.coerceAtLeast(0)
+        cachedDurationMs = 0L
+        cachedAudioTracks = emptyList()
+        cachedSubtitleTracks = emptyList()
         firstFrameRendered = false
         liveWindowRecoveredOnce = false
         _state.value = EngineState.Preparing
@@ -201,37 +265,51 @@ class ExoEngine(context: Context) : IPlayerEngine {
         }
         exo.playWhenReady = true
         exo.play()
+        refreshSnapshots()
     }
 
     override fun play() {
-        player?.play()
+        runOnMain { if (!released) player?.play() }
     }
 
     override fun pause() {
-        player?.pause()
+        runOnMain {
+            if (!released) {
+                refreshSnapshots()
+                player?.pause()
+            }
+        }
     }
 
     override fun seekTo(positionMs: Long) {
         // Live-only streams have no DVR window: seeking is a no-op there
         // (media3-live-only-streaming). The Controller never calls this
         // for live items; guard anyway.
-        if (currentItem?.isLive == true) return
-        player?.seekTo(positionMs.coerceAtLeast(0))
+        runOnMain {
+            if (released || currentItem?.isLive == true) return@runOnMain
+            player?.seekTo(positionMs.coerceAtLeast(0))
+            cachedPositionMs = positionMs.coerceAtLeast(0)
+        }
     }
 
     override fun setVolumeGain(percent: Int) {
         val p = percent.coerceIn(0, 200)
         // Split range (android-volume-boost §2): 0–100% is player volume,
         // 100–200% is the internal gain stage. Never player.volume > 1.0f.
-        player?.volume = min(p, 100) / 100f
         gainProcessor.gain = maxOf(p, 100) / 100f
+        runOnMain { if (!released) player?.volume = min(p, 100) / 100f }
     }
 
-    override fun positionMs(): Long = player?.currentPosition ?: 0L
+    override fun positionMs(): Long {
+        if (!isMainThread()) return cachedPositionMs
+        refreshSnapshots()
+        return cachedPositionMs
+    }
 
     override fun durationMs(): Long {
-        val d = player?.duration ?: C.TIME_UNSET
-        return if (d == C.TIME_UNSET) 0L else d
+        if (!isMainThread()) return cachedDurationMs
+        refreshSnapshots()
+        return cachedDurationMs
     }
 
     /**
@@ -240,15 +318,27 @@ class ExoEngine(context: Context) : IPlayerEngine {
      * the video surface. Detaching clears any cues still on screen.
      */
     fun setSubtitleView(view: SubtitleView?) {
-        if (subtitleView !== view) subtitleView?.setCues(emptyList())
-        subtitleView = view
+        runOnMain {
+            if (subtitleView !== view) subtitleView?.setCues(emptyList())
+            subtitleView = view
+        }
     }
 
-    override fun audioTracks(): List<EngineTrack> = tracksOfType(C.TRACK_TYPE_AUDIO)
+    override fun audioTracks(): List<EngineTrack> {
+        if (!isMainThread()) return cachedAudioTracks
+        return tracksOfType(C.TRACK_TYPE_AUDIO).also { cachedAudioTracks = it }
+    }
 
-    override fun subtitleTracks(): List<EngineTrack> = tracksOfType(C.TRACK_TYPE_TEXT)
+    override fun subtitleTracks(): List<EngineTrack> {
+        if (!isMainThread()) return cachedSubtitleTracks
+        return tracksOfType(C.TRACK_TYPE_TEXT).also { cachedSubtitleTracks = it }
+    }
 
     override fun selectAudioTrack(id: String) {
+        if (!isMainThread()) {
+            mainHandler.post { if (!released) selectAudioTrack(id) }
+            return
+        }
         val exo = player ?: return
         val (group, trackIndex) = resolveTrack(id, C.TRACK_TYPE_AUDIO) ?: return
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
@@ -258,6 +348,10 @@ class ExoEngine(context: Context) : IPlayerEngine {
     }
 
     override fun selectSubtitleTrack(id: String?) {
+        if (!isMainThread()) {
+            mainHandler.post { if (!released) selectSubtitleTrack(id) }
+            return
+        }
         val exo = player ?: return
         if (id == null) {
             exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
@@ -274,7 +368,11 @@ class ExoEngine(context: Context) : IPlayerEngine {
             .build()
     }
 
-    override fun audioSessionId(): Int = player?.audioSessionId ?: 0
+    override fun audioSessionId(): Int {
+        if (!isMainThread()) return cachedAudioSessionId
+        refreshSnapshots()
+        return cachedAudioSessionId
+    }
 
     /**
      * Enumerate the current item's tracks of [type]. The id encodes the
@@ -323,6 +421,15 @@ class ExoEngine(context: Context) : IPlayerEngine {
     override fun release() {
         if (released) return
         released = true
+        generation++
+        if (!isMainThread()) {
+            mainHandler.post { releaseOnMain() }
+            return
+        }
+        releaseOnMain()
+    }
+
+    private fun releaseOnMain() {
         // No stale cues left on screen when the ladder moves to VLC
         // (which renders its own subtitles natively).
         subtitleView?.setCues(emptyList())
@@ -330,6 +437,9 @@ class ExoEngine(context: Context) : IPlayerEngine {
         player?.removeListener(listener)
         player?.release()
         player = null
+        cachedAudioSessionId = 0
+        cachedAudioTracks = emptyList()
+        cachedSubtitleTracks = emptyList()
         _state.value = EngineState.Released
     }
 
@@ -406,15 +516,13 @@ class ExoEngine(context: Context) : IPlayerEngine {
     }
 
     private fun buildMediaItem(item: PlaybackItem): MediaItem {
-        val uri = Uri.parse(item.url)
-        val builder = MediaItem.Builder().setUri(uri)
-        // MIME from content, not from the extension alone: playlists serve
-        // HLS under extension-less URLs (get.php?...).
-        val lower = item.url.lowercase()
-        when {
-            lower.contains("m3u8") ->
-                builder.setMimeType(MimeTypes.APPLICATION_M3U8)
-            lower.contains(".mpd") -> builder.setMimeType(MimeTypes.APPLICATION_MPD)
+        val builder = MediaItem.Builder().setUri(Uri.parse(item.url))
+        // Explicit MIME routes extension-less live URLs (get.php?...)
+        // to HlsMediaSource instead of progressive extraction (3003).
+        when (playbackMimeKind(item.url, item.isLive)) {
+            PlaybackMimeKind.HLS -> builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            PlaybackMimeKind.DASH -> builder.setMimeType(MimeTypes.APPLICATION_MPD)
+            PlaybackMimeKind.UNKNOWN -> Unit
         }
         return builder.build()
     }

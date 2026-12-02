@@ -53,10 +53,12 @@ import kotlin.coroutines.resume
  * - `media3-lifecycle-state` — acquire/release exactly once per host
  *   lifecycle: after [release] this controller is dead.
  *
- * Threading: everything except the watchdog sampler runs on the Main
+ * Threading: everything, including the watchdog sampler, runs on the Main
  * dispatcher (engine callbacks arrive on Main; ExoPlayer and libVLC are
- * both driven from Main). The sampler runs on [defaultDispatcher] and
- * reports back to Main. Audio focus, MediaSession and notification are
+ * both driven from Main). The sampler only delays between samples; it
+ * never blocks Main, and sampling ExoPlayer off its application thread
+ * crashes with IllegalStateException (field reports 2026-12-02). Audio
+ * focus, MediaSession and notification are
  * owned by the host (Activity/service), not here — that is what lets a
  * second lightweight PlayerController instance be the preview player
  * without ever stealing focus from the main player.
@@ -82,7 +84,6 @@ sealed interface PlayerState {
 class PlayerController(
     context: Context,
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
-    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
     private val appContext: Context = context.applicationContext
 
@@ -635,7 +636,7 @@ class PlayerController(
                 }
             }
         }
-        watchdogJob = scope.launch(defaultDispatcher) {
+        watchdogJob = scope.launch(mainDispatcher) {
             val detector = StallDetector()
             var healthyMs = 0L
             var lastPositionMs = -1L
@@ -685,9 +686,7 @@ class PlayerController(
                                 if (healthyMs >= HEALTHY_RESET_MS) {
                                     healthyMs = 0L
                                     detector.reset()
-                                    scope.launch {
-                                        coordinator.reportPlaying(item, engineId)
-                                    }
+                                    coordinator.reportPlaying(item, engineId)
                                 }
                             } else {
                                 healthyMs = 0L
