@@ -99,7 +99,7 @@ The Settings host recreates after a language change
 
 | Setting (id) | Getter | Consumer |
 |---|---|---|
-| `engine` | `engineMode` | PlayerController / EngineRouter (3 modes: auto/exo/vlc). Applies from the next playback; never mid-playback. |
+| `engine` | `engineMode` | PlayerController (ExoPlayer/VLC only, default ExoPlayer, no AUTO; VLC choice written synchronously and initial Settings focus lands on the selected engine). Applies from the next playback; never mid-playback. |
 | `hw_decode` | `hwDecode` | Player engines (HW decode on/off). |
 | `buffer_size` | `bufferProfile` | Player buffer profile (low/balanced/high/max). |
 | `auto_reconnect`, `resume_after_network_cut`, `reconnect_attempts` | … | StabilityCoordinator / L1 retry (three-layer-recovery). |

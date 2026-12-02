@@ -98,8 +98,17 @@ class SettingsFragment : Fragment() {
         val span = if (resources.configuration.screenWidthDp < 820) 1 else 2
         list.layoutManager = GridLayoutManager(requireContext(), span)
         list.adapter = adapter
-        // Initial focus: first control of the first card (ExoPlayer).
+        // Initial focus: the SELECTED engine button. Focusing the first
+        // button unconditionally made ExoPlayer look selected again
+        // (full-gold focus) even when VLC was stored and activated.
         list.post {
+            fun findByTag(v: View, tag: String): View? {
+                if (v.tag == tag && v.isFocusable && v.isShown) return v
+                if (v is ViewGroup) for (i in 0 until v.childCount) {
+                    findByTag(v.getChildAt(i), tag)?.let { return it }
+                }
+                return null
+            }
             fun firstFocusable(v: View): View? {
                 if (v.isFocusable && v.isShown) return v
                 if (v is ViewGroup) for (i in 0 until v.childCount) {
@@ -107,7 +116,11 @@ class SettingsFragment : Fragment() {
                 }
                 return null
             }
-            list.getChildAt(0)?.let { firstFocusable(it)?.requestFocus() }
+            val firstCard = list.getChildAt(0)
+            val target = firstCard?.let {
+                findByTag(it, "engine:${store.engineMode}")
+            } ?: firstCard?.let { firstFocusable(it) }
+            target?.requestFocus()
         }
     }
 
@@ -489,6 +502,7 @@ class SettingsFragment : Fragment() {
                             ViewGroup.LayoutParams.WRAP_CONTENT,
                         )
                         isActivated = store.getString(def.id) == option
+                        tag = "${def.id}:$option"
                     }
                     claimOnFocus(button, "${def.id}:$option")
                     button.setOnClickListener {

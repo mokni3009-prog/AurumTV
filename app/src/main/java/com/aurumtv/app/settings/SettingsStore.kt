@@ -159,6 +159,9 @@ class SettingsStore(context: Context) {
         /** AUTO removed: only explicit VLC survives; auto/missing/invalid -> ExoPlayer. */
         fun normalizeEngine(value: String?): String =
             if (value == "vlc") "vlc" else "exo"
+
+        /** Settings read-back for the stored engine choice. */
+        fun readBackEngine(stored: String?): String = normalizeEngine(stored)
     }
 
     init {
@@ -169,9 +172,9 @@ class SettingsStore(context: Context) {
         } catch (_: Throwable) { }
         // One-time/idempotent AUTO migration. Preserve explicit VLC.
         val storedEngine = try { prefs.getString("engine", null) } catch (_: Throwable) { null }
-        val normalizedEngine = normalizeEngine(storedEngine)
+        val normalizedEngine = readBackEngine(storedEngine)
         if (storedEngine != normalizedEngine) {
-            try { prefs.edit().putString("engine", normalizedEngine).apply() } catch (_: Throwable) { }
+            try { prefs.edit().putString("engine", normalizedEngine).commit() } catch (_: Throwable) { }
         }
         check(ALL_SETTINGS.size == EXPECTED_COUNT) {
             "Settings registry must hold exactly 39 settings, holds ${ALL_SETTINGS.size}"
@@ -187,7 +190,7 @@ class SettingsStore(context: Context) {
         val def = ALL_SETTINGS.firstOrNull { it.id == id } ?: return ""
         return try {
             val stored = prefs.getString(id, def.defaultValue) ?: def.defaultValue
-            if (id == "engine") normalizeEngine(stored)
+            if (id == "engine") readBackEngine(stored)
             else if (def.type == SettingType.SEGMENTED && stored !in def.options) def.defaultValue
             else stored
         } catch (throwable: Throwable) {
@@ -231,7 +234,13 @@ class SettingsStore(context: Context) {
             return false
         }
         try {
-            prefs.edit().putString(id, value).apply()
+            val editor = prefs.edit().putString(id, value)
+            // Engine choice must survive leaving Settings, playback and
+            // an immediate process death/restart: write it synchronously.
+            val written = if (id == "engine") editor.commit() else {
+                editor.apply(); true
+            }
+            if (!written) return false
         } catch (throwable: Throwable) {
             ErrorReporter.reportThrowable(
                 appContext, ErrorReporter.TYPE_SETTINGS_ERROR,

@@ -70,6 +70,20 @@ class SettingsLogicTest {
     }
 
     @Test
+    fun `stored vlc survives normalization and settings read-back`() {
+        assertEquals("vlc", SettingsStore.normalizeEngine("vlc"))
+        assertEquals("vlc", SettingsStore.readBackEngine("vlc"))
+        assertEquals(
+            com.aurumtv.app.player.EngineMode.VLC,
+            com.aurumtv.app.player.EngineMode.fromSetting(
+                SettingsStore.readBackEngine("vlc"),
+            ),
+        )
+        assertEquals("exo", SettingsStore.readBackEngine(null))
+        assertEquals("exo", SettingsStore.readBackEngine("auto"))
+    }
+
+    @Test
     fun `engine normalization removes auto and preserves vlc`() {
         assertEquals("vlc", SettingsStore.normalizeEngine("vlc"))
         assertEquals("exo", SettingsStore.normalizeEngine("exo"))
