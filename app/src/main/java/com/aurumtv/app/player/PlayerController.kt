@@ -72,6 +72,13 @@ data class PlaybackItem @JvmOverloads constructor(
     val isLive: Boolean,
     /** Optional L3 failover source; null keeps every existing caller unchanged. */
     val alternateUrl: String? = null,
+    /**
+     * Lazy L3 source resolver (same channel, another enabled
+     * profile). Invoked at most once, only after a non-permanent
+     * failure, so primary playback is never delayed by the lookup.
+     * The returned URL stays on-device and is never reported.
+     */
+    val alternateUrlProvider: (suspend () -> String?)? = null,
 )
 
 sealed interface PlayerState {
@@ -356,6 +363,7 @@ class PlayerController(
         var currentEngineId = engineId
         // activeItem changes only on L3 failover (alternateUrl consumed).
         var activeItem = item
+        var alternateResolutionAttempted = false
         var outcome: AttemptOutcome = if (firstError != null) {
             AttemptOutcome.Failed(firstError)
         } else {
@@ -389,6 +397,25 @@ class PlayerController(
                             activeItem, currentEngine, currentEngineId, outcome.error,
                         )
                         continue
+                    }
+                    if (activeItem.alternateUrl.isNullOrBlank() &&
+                        activeItem.alternateUrlProvider != null &&
+                        !alternateResolutionAttempted &&
+                        !outcome.error.isPermanent
+                    ) {
+                        alternateResolutionAttempted = true
+                        val resolved = try {
+                            withTimeoutOrNull(3_000L) {
+                                activeItem.alternateUrlProvider.invoke()
+                            }
+                        } catch (t: Throwable) {
+                            if (t is kotlinx.coroutines.CancellationException) throw t
+                            null
+                        }
+                        if (!resolved.isNullOrBlank() && resolved != activeItem.url) {
+                            activeItem = activeItem.copy(alternateUrl = resolved)
+                            currentItem = activeItem
+                        }
                     }
                     when (val decision = coordinator.reportError(
                         activeItem, engineMode, currentEngineId, outcome.error,
@@ -442,6 +469,7 @@ class PlayerController(
                             }
                             val alternateItem = activeItem.copy(
                                 url = alternateUrl, alternateUrl = null,
+                                alternateUrlProvider = null,
                             )
                             ErrorReporter.reportTechnical(
                                 appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,

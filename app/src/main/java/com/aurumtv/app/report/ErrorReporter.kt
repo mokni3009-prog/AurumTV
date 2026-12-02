@@ -271,6 +271,8 @@ object ErrorReporter {
                 shotJson.put("height", screenshot.height)
                 shotJson.put("bytes", screenshot.jpegBytes)
                 shotJson.put("redactedInputCount", screenshot.redactedInputCount)
+                shotJson.put("redactedRegionCount", screenshot.redactedRegionCount)
+                shotJson.put("redactionMode", "all-text-data-v2")
                 shotJson.put("capturedAt", screenshot.capturedAtMs)
                 shotJson.put("ageMs", (timestamp - screenshot.capturedAtMs).coerceAtLeast(0L))
                 shotJson.put("fromCache", screenshot.fromCache)

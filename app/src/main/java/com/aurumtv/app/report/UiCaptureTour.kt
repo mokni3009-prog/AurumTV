@@ -15,7 +15,7 @@ import com.aurumtv.app.BuildConfig
  * the interactive prototype screen by screen.
  *
  * Privacy: same exception as [DevErrorScreenshot] — app windows only,
- * every input field opaque-redacted before compression, report text
+ * every text/data region opaque-redacted before compression, report text
  * carries only a generic screen ID + viewport metadata. No URLs,
  * credentials, names, search text or input contents.
  *

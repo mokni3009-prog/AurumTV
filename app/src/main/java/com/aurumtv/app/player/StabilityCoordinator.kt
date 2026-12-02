@@ -158,7 +158,10 @@ class StabilityCoordinator(
         }
         if (error is PlaybackError.SourceDead) {
             recordSourceFailure(key)
-            return LadderDecision.Fail(USER_MESSAGE_SOURCE_DEAD)
+            // A dead source is exactly what L3 exists for: one
+            // failover to the same channel from another enabled
+            // profile when available (owner decision 2026-12-02).
+            return failOrAlternate(item, error, USER_MESSAGE_SOURCE_DEAD)
         }
 
         // Wall-time cap: ~30 s of recovery for one item, then FAILED
@@ -222,7 +225,6 @@ class StabilityCoordinator(
     ): LadderDecision {
         val alternate = item.alternateUrl
         if (!error.isPermanent &&
-            error !is PlaybackError.SourceDead &&
             !alternate.isNullOrBlank() &&
             alternate != item.url &&
             !session.alternateUsed

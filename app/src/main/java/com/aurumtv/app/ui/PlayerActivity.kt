@@ -171,7 +171,8 @@ class PlayerActivity : AurumActivity() {
         contentId = intent.getStringExtra(NavArgs.EXTRA_CHANNEL_ID).orEmpty()
         profileId = intent.getStringExtra(NavArgs.EXTRA_PROFILE_ID).orEmpty()
         resumePositionMs = intent.getLongExtra(NavArgs.EXTRA_POSITION_MS, 0L)
-        // Optional L3 failover source; no caller supplies it yet.
+        // Optional explicit L3 source; otherwise resolved lazily
+        // from another enabled profile at failure time.
         alternateUrl = intent.getStringExtra(EXTRA_ALTERNATE_URL)
             ?.takeIf { it.isNotBlank() }
 
@@ -308,7 +309,27 @@ class PlayerActivity : AurumActivity() {
         chosenSubId = null
         subOffChosen = false
         syncTrackButtons()
-        controller.play(PlaybackItem(url, title, isLive, alternateUrl))
+        val channelIdForAlternate = contentId
+        controller.play(
+            PlaybackItem(
+                url = url,
+                title = title,
+                isLive = isLive,
+                alternateUrl = alternateUrl,
+                alternateUrlProvider = if (isLive && channelIdForAlternate.isNotBlank()) {
+                    {
+                        withContext(Dispatchers.IO) {
+                            UiData.content(this@PlayerActivity).alternateChannelUrl(
+                                channelIdForAlternate,
+                                com.aurumtv.app.settings.KidsLock.isSessionUnlocked(),
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
+            ),
+        )
         syncPlaybackService()
         tickerJob?.cancel()
         tickerJob = lifecycleScope.launch {

@@ -203,6 +203,19 @@ class ContentStore(private val db: AppDatabase) {
         catalog.countEpisodesBySeries(seriesId).coerceAtMost(MAX_EPISODES_PER_SERIES)
 
     suspend fun channelById(id: String): ChannelEntity? = catalog.channelById(id)
+
+    /** Same channel from another enabled profile, for L3 failover. */
+    suspend fun alternateChannelUrl(channelId: String, allowLocked: Boolean): String? {
+        val current = catalog.channelById(channelId) ?: return null
+        return catalog.alternateChannelUrl(
+            currentId = current.id,
+            currentProfileId = current.profileId,
+            currentUrl = current.url,
+            tvgId = current.tvgId?.trim()?.lowercase().orEmpty(),
+            name = current.name.trim().lowercase(),
+            allowLocked = allowLocked,
+        )?.takeIf { it.isNotBlank() && it != current.url }
+    }
     suspend fun movieById(id: String): MovieEntity? = catalog.movieById(id)
     suspend fun seriesById(id: String): SeriesEntity? = catalog.seriesById(id)
 

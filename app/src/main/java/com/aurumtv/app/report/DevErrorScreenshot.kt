@@ -12,8 +12,14 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import android.view.View
+import android.graphics.drawable.BitmapDrawable
+import android.view.SurfaceView
+import android.view.TextureView
 import android.view.ViewGroup
+import android.webkit.WebView
 import android.widget.EditText
+import android.widget.ImageView
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.Fragment
@@ -33,9 +39,12 @@ import java.util.concurrent.atomic.AtomicReference
  * Owner decision 2026-12-02: capture the current app interface
  * automatically at error time, with no button or prompt. Only app
  * windows are drawn (activity + DialogFragment windows), never the
- * keyboard or another app. Every EditText/input region is painted
- * opaque before compression, so typed URLs, account data and search
- * text cannot appear. Other UI remains visible by owner decision.
+ * keyboard or another app. Owner decision 2026-12-02 15:09: every
+ * text/data-bearing region is painted opaque before compression —
+ * all TextViews (names, descriptions, dates, counts, buttons),
+ * inputs, images/posters/logos, video surfaces, subtitles and
+ * custom leaf widgets. Layout, colours and shapes remain for
+ * prototype comparison; user text/data does not.
  *
  * Removal: set BuildConfig.DEV_ERROR_SCREENSHOT=false for an instant
  * disable, or delete this file plus its ErrorReporter call.
@@ -48,6 +57,7 @@ object DevErrorScreenshot {
         val height: Int,
         val jpegBytes: Int,
         val redactedInputCount: Int,
+        val redactedRegionCount: Int,
         val capturedAtMs: Long,
         val fromCache: Boolean,
     )
@@ -181,7 +191,8 @@ object DevErrorScreenshot {
         canvas.drawColor(Color.BLACK)
 
         val activityLocation = IntArray(2).also { activityRoot.getLocationOnScreen(it) }
-        var redacted = 0
+        var redactedInputs = 0
+        var redactedRegions = 0
         val paint = Paint().apply {
             color = Color.BLACK
             style = Paint.Style.FILL
@@ -203,16 +214,17 @@ object DevErrorScreenshot {
             // Redact after drawing this window and before any later
             // window is composited. Coordinates are in root space
             // because the canvas transform is still active.
-            for (field in collectInputFields(root)) {
-                val fieldLocation = IntArray(2).also { field.getLocationOnScreen(it) }
+            for (region in collectSensitiveRegions(root)) {
+                val viewLocation = IntArray(2).also { region.view.getLocationOnScreen(it) }
                 val rect = Rect(
-                    fieldLocation[0] - location[0] - 4,
-                    fieldLocation[1] - location[1] - 4,
-                    fieldLocation[0] - location[0] + field.width + 4,
-                    fieldLocation[1] - location[1] + field.height + 4,
+                    viewLocation[0] - location[0] - 2,
+                    viewLocation[1] - location[1] - 2,
+                    viewLocation[0] - location[0] + region.view.width + 2,
+                    viewLocation[1] - location[1] + region.view.height + 2,
                 )
                 canvas.drawRect(rect, paint)
-                redacted++
+                redactedRegions++
+                if (region.isInput) redactedInputs++
             }
             canvas.restoreToCount(save)
         }
@@ -225,7 +237,8 @@ object DevErrorScreenshot {
             width = outWidth,
             height = outHeight,
             jpegBytes = jpeg.size,
-            redactedInputCount = redacted,
+            redactedInputCount = redactedInputs,
+            redactedRegionCount = redactedRegions,
             capturedAtMs = System.currentTimeMillis(),
             fromCache = fromCache,
         )
@@ -233,16 +246,41 @@ object DevErrorScreenshot {
         return capture
     }
 
-    private fun collectInputFields(root: View): List<View> {
-        val out = mutableListOf<View>()
+    private data class SensitiveRegion(val view: View, val isInput: Boolean)
+
+    /**
+     * Every region that can carry user text/data. TextView covers
+     * EditText/Button/CheckBox/Switch and all names/descriptions/
+     * dates/counts. ImageView covers posters/logos/icons. Surface/
+     * Texture/WebView cover video and embedded content. Any other
+     * leaf widget (SeekBar, ProgressBar, equalizer/custom views)
+     * is covered too: its value/shape can encode user data. Plain
+     * layout groups are traversed so backgrounds, focus highlights
+     * and geometry stay visible; a bitmap background/foreground on
+     * any view is covered because it may be artwork with text.
+     */
+    private fun collectSensitiveRegions(root: View): List<SensitiveRegion> {
+        val out = mutableListOf<SensitiveRegion>()
         fun visit(view: View) {
-            if (view.visibility != View.VISIBLE) return
-            if (view is EditText || view.javaClass.name.contains("EditText")) {
-                out += view
+            if (view.visibility != View.VISIBLE || view.alpha <= 0f ||
+                view.width <= 0 || view.height <= 0 || !view.isShown
+            ) return
+            val className = view.javaClass.name
+            val isInput = view is EditText || className.contains("EditText")
+            val sensitiveLeaf = isInput || view is TextView || view is ImageView ||
+                view is SurfaceView || view is TextureView || view is WebView ||
+                className.contains("SubtitleView")
+            val bitmapArtwork = view.background is BitmapDrawable ||
+                view.foreground is BitmapDrawable
+            if (sensitiveLeaf || bitmapArtwork) {
+                out += SensitiveRegion(view, isInput)
                 return
             }
             if (view is ViewGroup) {
                 for (index in 0 until view.childCount) visit(view.getChildAt(index))
+            } else if (view.javaClass != View::class.java) {
+                // Custom/widget leaf: never trust it to be text-free.
+                out += SensitiveRegion(view, isInput = false)
             }
         }
         visit(root)

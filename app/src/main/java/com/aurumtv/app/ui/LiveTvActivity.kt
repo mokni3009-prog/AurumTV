@@ -374,6 +374,14 @@ class LiveTvActivity : ListScreenBase() {
                 url = channel.url,
                 title = channel.displayNameOverride ?: channel.name,
                 isLive = true,
+                alternateUrlProvider = {
+                    withContext(Dispatchers.IO) {
+                        UiData.content(this@LiveTvActivity).alternateChannelUrl(
+                            channel.id,
+                            com.aurumtv.app.settings.KidsLock.isSessionUnlocked(),
+                        )
+                    }
+                },
             ),
         )
     }
