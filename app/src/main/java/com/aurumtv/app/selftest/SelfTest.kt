@@ -324,7 +324,7 @@ object SelfTest {
 
     init {
         check(CATALOGUE.size == 35) { "Self-test catalogue must hold exactly 35 checks" }
-        check(CATALOGUE.map { it.id }.toSet().size == 38) { "Check ids must be unique" }
+        check(CATALOGUE.map { it.id }.toSet().size == 35) { "Check ids must be unique" }
     }
 
     // ------------------------------------------------------------------
