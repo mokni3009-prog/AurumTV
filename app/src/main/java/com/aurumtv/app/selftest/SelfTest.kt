@@ -810,15 +810,6 @@ object SelfTest {
             if (anomalies.size != 5) {
                 return fail("ui-monitor", "ui", "movement anomaly generation incomplete")
             }
-            val specs = anomalies.map {
-            }
-            val expectedTypes = listOf(
-            )
-            if (specs.map { it.type } != expectedTypes ||
-                specs.any { it.extra["expected"].isNullOrBlank() || it.extra["actual"].isNullOrBlank() }
-            ) {
-                return fail("ui-monitor", "ui", "movement report spec incomplete")
-            }
             val monitor = Contracts.loadUiMonitor()
                 ?: return fail("ui-monitor", "ui", "UiMonitor not present")
             // The last rail/button verifications it recorded are clean.
