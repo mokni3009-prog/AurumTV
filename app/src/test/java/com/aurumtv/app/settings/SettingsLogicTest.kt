@@ -19,9 +19,9 @@ class SettingsLogicTest {
 
     // --- Settings registry: exactly 27 ---
     @Test
-    fun `registry holds exactly 27 settings`() {
-        assertEquals(27, SettingsStore.ALL_SETTINGS.size)
-        assertEquals(27, SettingsStore.ALL_SETTINGS.map { it.id }.toSet().size)
+    fun `registry holds exactly 26 settings`() {
+        assertEquals(26, SettingsStore.ALL_SETTINGS.size)
+        assertEquals(26, SettingsStore.ALL_SETTINGS.map { it.id }.toSet().size)
     }
 
     @Test
@@ -86,25 +86,6 @@ class SettingsLogicTest {
         )
     }
 
-    @Test
-    fun `buffer size options petit moyen grand tres grand`() {
-        assertEquals(
-            listOf("petit", "moyen", "grand", "tres_grand"),
-            SettingsStore.BUFFER_OPTIONS,
-        )
-        assertEquals(
-            "moyen",
-            SettingsStore.ALL_SETTINGS.first { it.id == "buffer_size" }.defaultValue,
-        )
-        assertEquals("petit", SettingsStore.normalizeBuffer("petit"))
-        assertEquals("moyen", SettingsStore.normalizeBuffer("moyen"))
-        assertEquals("grand", SettingsStore.normalizeBuffer("grand"))
-        assertEquals("tres_grand", SettingsStore.normalizeBuffer("tres_grand"))
-        assertEquals("petit", SettingsStore.normalizeBuffer("low"))
-        assertEquals("moyen", SettingsStore.normalizeBuffer("balanced"))
-        assertEquals("grand", SettingsStore.normalizeBuffer("high"))
-        assertEquals("moyen", SettingsStore.normalizeBuffer(null))
-    }
 
     // --- Version comparison (github-self-update §2) ---
     @Test
@@ -190,7 +171,7 @@ class SettingsLogicTest {
     fun `self-test catalogue holds 35 checks with unique ids`() {
         assertEquals(35, SelfTest.checkCount)
         assertEquals(35, SelfTest.checkIds.toSet().size)
-        assertTrue(SelfTest.checkIds.contains("settings-27"))
+        assertTrue(SelfTest.checkIds.contains("settings-26"))
         assertTrue(SelfTest.checkIds.contains("sleep-timer"))
     }
 }

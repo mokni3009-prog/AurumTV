@@ -229,15 +229,7 @@ class PlayerController(
         preloadJob = scope.launch(Dispatchers.IO) {
             StabilityNetworkSupport.prefetchAdjacent(
                 appContext, urls, userAgent,
-                bufferedMs = when (
-                    com.aurumtv.app.settings.SettingsStore(appContext)
-                        .bufferProfile
-                ) {
-                    "petit" -> 4_000L
-                    "grand" -> 20_000L
-                    "tres_grand" -> 30_000L
-                    else -> 10_000L
-                },
+                bufferedMs = AutoBuffer.targetMs(appContext, isLive = true) / 3,
                 engine = engine,
             )
         }

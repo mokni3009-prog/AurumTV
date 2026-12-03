@@ -10,7 +10,6 @@
 
     <string name="setting_engine">محرك التشغيل</string>
     <string name="setting_hw_decode">فك التشفير العتادي (HW)</string>
-    <string name="setting_buffer">المخزن المؤقت</string>
     <string name="setting_skip_intro">تخطي المقدمة تلقائيًا</string>
     <string name="setting_skip_credits">تخطي شارة النهاية تلقائيًا</string>
     <string name="setting_autoplay_next">تشغيل الحلقة التالية تلقائيًا</string>
@@ -21,7 +20,6 @@
     <string name="setting_chromecast">كروم كاست</string>
     <string name="summary_engine">mpv (الافتراضي) أو VLC أو ExoPlayer، تختارو وحدك. يسري من التشغيل التالي.</string>
     <string name="summary_hw_decode">يستعمل فك التشفير العتادي للجهاز عندما يكون متاحًا.</string>
-    <string name="summary_buffer">حجم مخزن التشغيل: أكبر = أثبت، وأبطأ في البدء.</string>
     <string name="summary_skip_intro">يتخطى شارة بداية المسلسلات تلقائيًا.</string>
     <string name="summary_skip_credits">يتخطى شارة النهاية تلقائيًا.</string>
     <string name="summary_autoplay_next">يشغل الحلقة التالية وحده عند نهاية الحلقة.</string>
@@ -71,10 +69,6 @@
 
     <string name="setting_unknown">إعداد</string>
     <string name="summary_unknown"></string>
-    <string name="buffer_petit">صغير</string>
-    <string name="buffer_moyen">متوسط</string>
-    <string name="buffer_grand">كبير</string>
-    <string name="buffer_tres_grand">كبير جدًا</string>
     <string name="value_seconds">%1$s ث</string>
     <string name="value_minutes">%1$s د</string>
     <string name="value_off">مطفأ</string>

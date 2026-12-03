@@ -308,7 +308,7 @@ object SelfTest {
         spec("list-loading", "data") { env -> checkListLoading(env) },
         spec("search-fav-manage", "data") { env -> checkSearchFavManage(env) },
         // G. Settings & identity
-        spec("settings-27", "settings") { env -> checkSettings27(env) },
+        spec("settings-26", "settings") { env -> checkSettings26(env) },
         spec("settings-parental", "settings") { env -> checkSettingsParental(env) },
         spec("ua", "settings") { env -> checkUserAgent(env) },
         spec("language", "settings") { env -> checkLanguage(env) },
@@ -996,7 +996,7 @@ object SelfTest {
         }
     }
 
-    private fun checkSettings27(env: Env): Check {
+    private fun checkSettings26(env: Env): Check {
         return try {
             val failures = mutableListOf<String>()
             if (SettingsStore.ALL_SETTINGS.size != SettingsStore.EXPECTED_COUNT) {
@@ -1010,10 +1010,10 @@ object SelfTest {
                     failures += "${def.id}: default '${def.defaultValue}' not in options"
                 }
             }
-            if (failures.isEmpty()) pass("settings-27", "settings", "exactly 27 settings")
-            else fail("settings-27", "settings", failures.joinToString("; "))
+            if (failures.isEmpty()) pass("settings-26", "settings", "exactly 27 settings")
+            else fail("settings-26", "settings", failures.joinToString("; "))
         } catch (t: Throwable) {
-            fail("settings-27", "settings", t.javaClass.simpleName)
+            fail("settings-26", "settings", t.javaClass.simpleName)
         }
     }
 

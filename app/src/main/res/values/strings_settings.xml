@@ -12,7 +12,6 @@
     <!-- 1. Lecture — titles -->
     <string name="setting_engine">Moteur de lecture</string>
     <string name="setting_hw_decode">Décodage matériel (HW)</string>
-    <string name="setting_buffer">Tampon</string>
     <string name="setting_skip_intro">Saut automatique de l’intro</string>
     <string name="setting_skip_credits">Saut automatique du générique</string>
     <string name="setting_autoplay_next">Lecture automatique de l’épisode suivant</string>
@@ -24,7 +23,6 @@
     <!-- 1. Lecture — summaries -->
     <string name="summary_engine">mpv (par défaut), VLC ou ExoPlayer, choisi par vous seul. Le changement s’applique à la prochaine lecture.</string>
     <string name="summary_hw_decode">Utilise le décodeur matériel de l’appareil quand il est disponible.</string>
-    <string name="summary_buffer">Taille du tampon de lecture : plus grand = plus stable, plus lent à démarrer.</string>
     <string name="summary_skip_intro">Saute automatiquement le générique d’ouverture des séries.</string>
     <string name="summary_skip_credits">Saute automatiquement le générique de fin.</string>
     <string name="summary_autoplay_next">Lance l’épisode suivant tout seul à la fin de l’épisode.</string>
@@ -90,10 +88,6 @@
     <string name="summary_unknown"></string>
 
     <!-- Segmented value labels -->
-    <string name="buffer_petit">Petit</string>
-    <string name="buffer_moyen">Moyen</string>
-    <string name="buffer_grand">Grand</string>
-    <string name="buffer_tres_grand">Très grand</string>
     <string name="value_seconds">%1$s s</string>
     <string name="value_minutes">%1$s min</string>
     <string name="value_off">Désactivé</string>

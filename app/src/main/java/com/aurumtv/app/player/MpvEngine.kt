@@ -113,6 +113,7 @@ class MpvEngine(context: Context) : IPlayerEngine {
     @Volatile private var pendingSeekMs: Long = 0L
     @Volatile private var volumePercent: Int = 100
     @Volatile private var cacheBufferingPercent: Long = -1L
+    @Volatile private var currentCacheSecs: Double = 0.0
     @Volatile private var videoWidth: Int = -1
     @Volatile private var videoHeight: Int = -1
     @Volatile private var hwdecCurrent: String = ""
@@ -265,6 +266,7 @@ class MpvEngine(context: Context) : IPlayerEngine {
                 }
                 "paused-for-cache" -> {
                     pausedForCache = value
+                    if (value) growCacheAutomatically()
                     if (value && _state.value is EngineState.Playing) {
                         _state.value = EngineState.Buffering
                     }
@@ -386,6 +388,7 @@ class MpvEngine(context: Context) : IPlayerEngine {
                     .effectiveUserAgent(item.userAgent),
             )
             val (cacheSecs, maxBytes) = cacheProfile(settings)
+            currentCacheSecs = cacheSecs
             instance.setPropertyDouble("cache-secs", cacheSecs)
             // Re-apply readahead on every prepare: it was init-only,
             // so a reused core could starve after loadfile replace
@@ -819,14 +822,27 @@ class MpvEngine(context: Context) : IPlayerEngine {
      * Buffer profile → (cache-secs, demuxer-max-bytes), mirroring
      * the ExoPlayer durations; live latency raises the floor.
      */
-    private fun cacheProfile(settings: SettingsStore): Pair<Double, Long> {
-        val (secs, bytes) = when (settings.bufferProfile) {
-            "petit" -> 15.0 to 64L * MIB
-            "grand" -> 90.0 to 384L * MIB
-            "tres_grand" -> 120.0 to 512L * MIB
-            else -> 50.0 to 192L * MIB
+    /** Automatic buffer growth on cache starvation, bounded. */
+    private fun growCacheAutomatically() {
+        val grown = AutoBuffer.grownCacheSecs(currentCacheSecs)
+        if (grown <= currentCacheSecs) return
+        currentCacheSecs = grown
+        val instance = mpv ?: return
+        scope.launch {
+            runCatching {
+                instance.setPropertyDouble("cache-secs", grown)
+                instance.setPropertyDouble("demuxer-readahead-secs", grown)
+            }
         }
-        return maxOf(secs, settings.liveLatencySeconds.toDouble()) to bytes
+    }
+
+    private fun cacheProfile(settings: SettingsStore): Pair<Double, Long> {
+        // Automatic buffer: device-synced target, live-latency floor.
+        val secs = AutoBuffer.targetMs(
+            appContext, currentItem?.isLive == true,
+        ) / 1_000.0
+        return maxOf(secs, settings.liveLatencySeconds.toDouble()) to
+            AutoBuffer.mpvMaxBytes(appContext)
     }
 
     private fun formatSeconds(seconds: Double): String =

@@ -60,7 +60,6 @@ class SettingsStore(context: Context) {
 
         // --- Segmented option values ---
         val ENGINE_OPTIONS = listOf("mpv", "vlc", "exo")
-        val BUFFER_OPTIONS = listOf("petit", "moyen", "grand", "tres_grand")
         val LATENCY_OPTIONS = listOf("5", "10", "15")
         val SLEEP_OPTIONS = listOf("off", "30", "60", "90", "120")
         val DELAY_OPTIONS = listOf("-500", "-250", "0", "250", "500")
@@ -76,7 +75,6 @@ class SettingsStore(context: Context) {
             // 1. Lecture (11)
             SettingDef("engine", SECTION_PLAYBACK, SettingType.SEGMENTED, ENGINE_OPTIONS, "mpv"),
             SettingDef("hw_decode", SECTION_PLAYBACK, SettingType.TOGGLE, defaultValue = "true"),
-            SettingDef("buffer_size", SECTION_PLAYBACK, SettingType.SEGMENTED, BUFFER_OPTIONS, "moyen"),
             SettingDef("skip_intro", SECTION_PLAYBACK, SettingType.TOGGLE, defaultValue = "true"),
             SettingDef("skip_credits", SECTION_PLAYBACK, SettingType.TOGGLE, defaultValue = "true"),
             SettingDef("autoplay_next_episode", SECTION_PLAYBACK, SettingType.TOGGLE, defaultValue = "true"),
@@ -108,8 +106,8 @@ class SettingsStore(context: Context) {
             SettingDef("check_updates_startup", SECTION_UPDATES, SettingType.TOGGLE, defaultValue = "true")
         )
 
-        /** The registry must hold exactly 27 — asserted here and by the self-test. */
-        const val EXPECTED_COUNT = 27
+        /** The registry must hold exactly 26 — asserted here and by the self-test. */
+        const val EXPECTED_COUNT = 26
 
         /**
          * Owner rule 2026-12-02: every approved stability feature is
@@ -135,12 +133,6 @@ class SettingsStore(context: Context) {
             if (value == "vlc" || value == "exo") value else "mpv"
 
         /** Buffer size (owner 2026-12-02): petit/moyen/grand/tres_grand. */
-        fun normalizeBuffer(value: String?): String = when (value) {
-            "petit", "low" -> "petit"
-            "grand", "high" -> "grand"
-            "tres_grand", "max" -> "tres_grand"
-            else -> "moyen"
-        }
 
         /** Settings read-back for the stored engine choice. */
         fun readBackEngine(stored: String?): String = normalizeEngine(stored)
@@ -155,7 +147,7 @@ class SettingsStore(context: Context) {
             try { prefs.edit().putString("engine", normalizedEngine).commit() } catch (_: Throwable) { }
         }
         check(ALL_SETTINGS.size == EXPECTED_COUNT) {
-            "Settings registry must hold exactly 27 settings, holds ${ALL_SETTINGS.size}"
+            "Settings registry must hold exactly 26 settings, holds ${ALL_SETTINGS.size}"
         }
         check(ALL_SETTINGS.map { it.id }.toSet().size == EXPECTED_COUNT) {
             "Settings ids must be unique"
@@ -256,7 +248,6 @@ class SettingsStore(context: Context) {
     // --- Typed getters (consumers listed in DEPS.md) ---
     val engineMode: String get() = getString("engine")
     val hwDecode: Boolean get() = getBoolean("hw_decode")
-    val bufferProfile: String get() = normalizeBuffer(getString("buffer_size"))
     val skipIntro: Boolean get() = getBoolean("skip_intro")
     val skipCredits: Boolean get() = getBoolean("skip_credits")
     val autoplayNextEpisode: Boolean get() = getBoolean("autoplay_next_episode")

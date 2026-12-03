@@ -367,7 +367,6 @@ class SettingsFragment : Fragment() {
                 "pip_auto", "chromecast",
             ),
             SettingsStore.SECTION_LIVE to listOf(
-                "buffer_size",
                 "live_latency", "preload_neighbors", "timeshift",
             ),
             SettingsStore.SECTION_INTERFACE to listOf(
@@ -717,7 +716,6 @@ private fun sectionDescRes(section: Int): Int = when (section) {
 private fun settingTitleRes(id: String): Int = when (id) {
     "engine" -> R.string.setting_engine
     "hw_decode" -> R.string.setting_hw_decode
-    "buffer_size" -> R.string.setting_buffer
     "skip_intro" -> R.string.setting_skip_intro
     "skip_credits" -> R.string.setting_skip_credits
     "autoplay_next_episode" -> R.string.setting_autoplay_next
@@ -749,7 +747,6 @@ private fun settingTitleRes(id: String): Int = when (id) {
 private fun settingSummaryRes(id: String): Int = when (id) {
     "engine" -> R.string.summary_engine
     "hw_decode" -> R.string.summary_hw_decode
-    "buffer_size" -> R.string.summary_buffer
     "skip_intro" -> R.string.summary_skip_intro
     "skip_credits" -> R.string.summary_skip_credits
     "autoplay_next_episode" -> R.string.summary_autoplay_next
@@ -780,12 +777,6 @@ private fun settingSummaryRes(id: String): Int = when (id) {
 /** Display label for a segmented value. */
 private fun segmentedValueLabel(context: Context, id: String, value: String): String = when (id) {
     "engine" -> when (value) { "vlc" -> "VLC"; "exo" -> "ExoPlayer"; else -> "mpv" }
-    "buffer_size" -> when (value) {
-        "petit" -> context.getString(R.string.buffer_petit)
-        "grand" -> context.getString(R.string.buffer_grand)
-        "tres_grand" -> context.getString(R.string.buffer_tres_grand)
-        else -> context.getString(R.string.buffer_moyen)
-    }
     "live_latency" -> context.getString(R.string.value_seconds, value)
     "sleep_timer" -> if (value == "off") context.getString(R.string.value_off)
         else context.getString(R.string.value_minutes, value)

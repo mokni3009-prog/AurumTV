@@ -215,12 +215,7 @@ class VlcEngine(context: Context) : IPlayerEngine {
         // CMCD feature is retained as partial pending the owner's
         // intermediary choice; no session identifier is sent direct.
         val vlcSettings = SettingsStore(appContext)
-        cachingMs = when (vlcSettings.bufferProfile) {
-            "petit" -> 500
-            "grand" -> 3_000
-            "tres_grand" -> 5_000
-            else -> 1_500
-        }
+        cachingMs = AutoBuffer.vlcCachingMs(appContext, item.isLive)
         media.addOption(":network-caching=$cachingMs")
         // Native playback as-is; late frames are dropped rather
         // than letting audio/video drift accumulate.

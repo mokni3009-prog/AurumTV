@@ -617,13 +617,11 @@ class ExoEngine(context: Context) : IPlayerEngine {
     private fun buildPlayer(): ExoPlayer {
         val settings = SettingsStore(appContext)
         val renderersFactory = AurumRenderersFactory(appContext)
-        // buffer_size setting -> LoadControl durations (techniques 9/11).
-        val (minBuffer, maxBuffer) = when (settings.bufferProfile) {
-            "petit" -> 5_000 to 15_000
-            "grand" -> 30_000 to 90_000
-            "tres_grand" -> 45_000 to 120_000
-            else -> 15_000 to 50_000
-        }
+        // Automatic buffer (owner 2026-12-03): device-synced
+        // LoadControl durations, no manual size, no ABR.
+        val target = AutoBuffer.targetMs(appContext, isLive = true).toInt()
+        val minBuffer = target
+        val maxBuffer = target * 2
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(minBuffer, maxBuffer, 1_000, 2_000)
             .apply {

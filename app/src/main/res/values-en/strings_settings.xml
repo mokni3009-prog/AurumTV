@@ -10,7 +10,6 @@
 
     <string name="setting_engine">Playback engine</string>
     <string name="setting_hw_decode">Hardware decoding (HW)</string>
-    <string name="setting_buffer">Buffer</string>
     <string name="setting_skip_intro">Auto-skip intro</string>
     <string name="setting_skip_credits">Auto-skip credits</string>
     <string name="setting_autoplay_next">Autoplay next episode</string>
@@ -21,7 +20,6 @@
     <string name="setting_chromecast">Chromecast</string>
     <string name="summary_engine">mpv (default), VLC or ExoPlayer, chosen by you alone. Applies from the next playback.</string>
     <string name="summary_hw_decode">Uses the device hardware decoder when available.</string>
-    <string name="summary_buffer">Playback buffer size: bigger = more stable, slower to start.</string>
     <string name="summary_skip_intro">Skips series opening credits automatically.</string>
     <string name="summary_skip_credits">Skips end credits automatically.</string>
     <string name="summary_autoplay_next">Starts the next episode on its own when an episode ends.</string>
@@ -71,10 +69,6 @@
 
     <string name="setting_unknown">Setting</string>
     <string name="summary_unknown"></string>
-    <string name="buffer_petit">Small</string>
-    <string name="buffer_moyen">Medium</string>
-    <string name="buffer_grand">Large</string>
-    <string name="buffer_tres_grand">Very large</string>
     <string name="value_seconds">%1$s s</string>
     <string name="value_minutes">%1$s min</string>
     <string name="value_off">Off</string>
