@@ -99,7 +99,7 @@ class PlayerActivity : AurumActivity() {
     private var contentId: String = ""
     private var profileId: String = ""
     private var playlistUserAgent: String? = null
-    private var playlistStreamFormat: String = "asis"
+    private var playlistStreamFormat: String = "m3u8"
     private var playlistOptionsJob: Job? = null
     private var sleepReceiverRegistered = false
     private val sleepTimerReceiver = object : BroadcastReceiver() {
@@ -314,7 +314,7 @@ class PlayerActivity : AurumActivity() {
                 }.getOrNull()
             }
             playlistUserAgent = profile?.userAgent
-            playlistStreamFormat = profile?.streamFormat ?: "asis"
+            playlistStreamFormat = profile?.streamFormat ?: "m3u8"
         }
         // Initial focus: play/pause (task rule).
         focusSoon(btnPlayPause)

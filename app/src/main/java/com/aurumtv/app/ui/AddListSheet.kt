@@ -36,7 +36,7 @@ class AddListSheet : DialogFragment() {
     private var initialUrl: String = ""
     private var initialType: SourceType = SourceType.LINK_M3U
     private var initialUserAgent: String = ""
-    private var initialStreamFormat: String = "asis"
+    private var initialStreamFormat: String = "m3u8"
 
     companion object {
         fun newAdd(): AddListSheet = AddListSheet().apply { mode = Mode.ADD }
@@ -47,7 +47,7 @@ class AddListSheet : DialogFragment() {
             url: String,
             type: SourceType,
             userAgent: String? = null,
-            streamFormat: String = "asis",
+            streamFormat: String = "m3u8",
         ): AddListSheet = AddListSheet().apply {
             mode = Mode.EDIT
             this.profileId = profileId

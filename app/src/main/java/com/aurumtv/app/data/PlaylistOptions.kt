@@ -2,15 +2,18 @@ package com.aurumtv.app.data
 
 /**
  * Per-playlist options (owner 2026-12-02): User-Agent and stream
- * format chosen from the playlist itself. Defaults preserve current
- * behaviour exactly: VLC User-Agent, links used as-is. Values stay
- * on device; never logged or reported.
+ * format chosen from the playlist itself. Defaults: VLC User-Agent
+ * and m3u8 stream format (owner 2026-12-03 — every player takes
+ * m3u8 links from the server automatically where the format is
+ * selectable). Values stay on device; never logged or reported.
  */
 object PlaylistOptions {
     val FORMAT_OPTIONS = listOf("asis", "m3u8", "ts")
 
+    const val DEFAULT_FORMAT = "m3u8"
+
     fun normalizeFormat(value: String?): String =
-        if (value in FORMAT_OPTIONS) value!! else "asis"
+        if (value in FORMAT_OPTIONS) value!! else DEFAULT_FORMAT
 
     fun effectiveUserAgent(custom: String?): String =
         custom?.trim()?.takeIf { it.isNotEmpty() }

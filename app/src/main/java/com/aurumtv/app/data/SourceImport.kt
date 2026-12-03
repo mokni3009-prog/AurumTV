@@ -457,7 +457,12 @@ class SourceImport(
             onProgress(ImportProgress(stage = ImportStage.CONNECTING))
             val connectStartedAt = SystemClock.elapsedRealtime()
             // ONE request only — no rapid retries (the server rate-limits).
-            val request = Request.Builder().url(profile.sourceRef).get().build()
+            // Ask the server for m3u8 links by default (owner 2026-12-03):
+            // only known selectable patterns are rewritten, the stored
+            // source reference itself stays verbatim.
+            val request = Request.Builder()
+                .url(PlaylistOptions.applyFormat(profile.sourceRef, profile.streamFormat))
+                .get().build()
             val call = client.newCall(request)
             activeCall.set(call)
             val response = try {

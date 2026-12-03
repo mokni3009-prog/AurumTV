@@ -267,8 +267,8 @@ data class ProfileEntity(
     val lastFailureAt: Long? = null,
     /** Per-playlist User-Agent (owner 2026-12-02); null = VLC default. Never logged/reported. */
     val userAgent: String? = null,
-    /** Per-playlist stream format: asis (default) / m3u8 / ts. */
-    val streamFormat: String = "asis",
+    /** Per-playlist stream format: m3u8 (default, owner 2026-12-03) / asis / ts. */
+    val streamFormat: String = "m3u8",
 )
 
 /** Bouquets / groups. Counted and loaded explicitly (rule 12-أ). */
@@ -1025,7 +1025,7 @@ object AurumFolders {
         WatchHistoryEntity::class,
         ImportStateEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1055,6 +1055,18 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v4: m3u8 stream format becomes the default (owner 2026-12-03).
+         *  Existing playlists on the old as-is default move to m3u8;
+         *  an explicit ts choice is kept, and as-is stays selectable. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "UPDATE profiles SET streamFormat = 'm3u8' " +
+                        "WHERE streamFormat NOT IN ('m3u8', 'ts')",
+                )
+            }
+        }
+
         const val DATABASE_NAME: String = "aurum-tv.db"
 
         @Volatile
@@ -1075,7 +1087,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     DATABASE_NAME,
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .addCallback(object : Callback() {
                         override fun onOpen(db: SupportSQLiteDatabase) {
                             super.onOpen(db)

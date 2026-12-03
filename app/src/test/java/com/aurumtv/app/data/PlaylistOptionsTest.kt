@@ -8,8 +8,24 @@ class PlaylistOptionsTest {
     @Test fun `asis keeps link verbatim`() {
         val url = "http://example.com/live/1.ts?output=ts"
         assertEquals(url, PlaylistOptions.applyFormat(url, "asis"))
-        assertEquals(url, PlaylistOptions.applyFormat(url, null))
-        assertEquals(url, PlaylistOptions.applyFormat(url, "invalid"))
+    }
+    @Test fun `m3u8 is the default format`() {
+        // Owner 2026-12-03: unset/invalid format means m3u8 automatically.
+        assertEquals("m3u8", PlaylistOptions.normalizeFormat(null))
+        assertEquals("m3u8", PlaylistOptions.normalizeFormat("invalid"))
+        assertEquals(
+            "http://example.com/get.php?output=m3u8",
+            PlaylistOptions.applyFormat("http://example.com/get.php?output=ts", null),
+        )
+        assertEquals(
+            "http://example.com/live/1.m3u8",
+            PlaylistOptions.applyFormat("http://example.com/live/1.ts", null),
+        )
+        // No selectable pattern: link stays exactly as-is.
+        assertEquals(
+            "http://example.com/live/1",
+            PlaylistOptions.applyFormat("http://example.com/live/1", null),
+        )
     }
     @Test fun `format rewrites output parameter`() {
         assertEquals(

@@ -72,7 +72,7 @@ class ProfileManager(private val db: AppDatabase) {
         val sourceType: SourceType,
         val sourceRef: String, // URL or SAF URI, verbatim
         val userAgent: String? = null, // per-playlist; null = VLC default
-        val streamFormat: String = "asis",
+        val streamFormat: String = "m3u8",
     )
 
     private val profileDao get() = db.profileDao()
