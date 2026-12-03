@@ -103,6 +103,7 @@ class VlcEngine(context: Context) : IPlayerEngine {
     private var attachGeneration: Int = 0
     @Volatile private var intentionalDetach: Boolean = false
     @Volatile private var voutReattachAttempted: Boolean = false
+    @Volatile private var voutReattachScheduled: Boolean = false
 
     private val voutCallback = object : IVLCVout.Callback {
         override fun onSurfacesCreated(vout: IVLCVout) {
@@ -196,6 +197,7 @@ class VlcEngine(context: Context) : IPlayerEngine {
         voutCount = 0
         videoLayoutReady = false
         voutReattachAttempted = false
+        voutReattachScheduled = false
         timeAdvanced = false
         pendingSeekMs = if (item.isLive) 0L else startPositionMs
         lastTimeMs = 0L
@@ -562,20 +564,32 @@ class VlcEngine(context: Context) : IPlayerEngine {
                 voutCount = voutCount,
                 videoLayoutReady = videoLayoutReady,
                 surfaceValid = pendingSurface?.isValid == true,
-                alreadyReattached = voutReattachAttempted,
+                alreadyReattached = voutReattachAttempted ||
+                    voutReattachScheduled,
                 released = released,
             )
         ) return
-        voutReattachAttempted = true
         val mp = player ?: return
+        voutReattachScheduled = true
         val attachGen = attachGeneration
-        runOnMain {
-            if (released || attachGen != attachGeneration || player !== mp) {
-                return@runOnMain
+        // Bounded grace period (Groq, field 2026-12-03): an immediate
+        // detach/attach on Playing can abort native vout creation.
+        // Working channels never reach here (vout/layout present);
+        // if the picture arrives during the grace period, or the
+        // attempt is superseded, nothing is detached and the one
+        // bounded attempt is not consumed.
+        mainHandler.postDelayed({
+            voutReattachScheduled = false
+            if (released || attachGen != attachGeneration ||
+                player !== mp || pendingSurface?.isValid != true ||
+                voutCount > 0 || videoLayoutReady
+            ) {
+                return@postDelayed
             }
+            voutReattachAttempted = true
             runCatching { mp.vlcVout.detachViews() }
             attachVout(mp)
-        }
+        }, VOUT_REATTACH_GRACE_MS)
     }
 
     /**
@@ -599,6 +613,10 @@ class VlcEngine(context: Context) : IPlayerEngine {
         if (videoReady) {
             _state.value = EngineState.Playing
         }
+    }
+
+    private companion object {
+        const val VOUT_REATTACH_GRACE_MS: Long = 250L
     }
 
     private fun runOnMain(action: () -> Unit) {

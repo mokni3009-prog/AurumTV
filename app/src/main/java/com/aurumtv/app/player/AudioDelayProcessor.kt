@@ -27,6 +27,12 @@ class AudioDelayProcessor(
     override fun onConfigure(
         inputAudioFormat: AudioProcessor.AudioFormat,
     ): AudioProcessor.AudioFormat {
+        // Zero delay (the default) must be a true bypass: an active
+        // processor in the sink chain is a pre-load failure point
+        // for every channel (field 2026-12-03).
+        if (delayMsProvider().coerceIn(-500, 500) == 0) {
+            return AudioProcessor.AudioFormat.NOT_SET
+        }
         val bytesPerSample = when (inputAudioFormat.encoding) {
             C.ENCODING_PCM_8BIT -> 1
             C.ENCODING_PCM_16BIT -> 2
@@ -88,6 +94,10 @@ class AudioDelayProcessor(
     }
 
     override fun onQueueEndOfStream() {
+        if (bytesPerFrame <= 0) {
+            replaceOutputBuffer(0).flip()
+            return
+        }
         val outputSize = queuedBytes - queuedBytes % bytesPerFrame
         val output = replaceOutputBuffer(outputSize)
         var remaining = outputSize

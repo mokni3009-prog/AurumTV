@@ -117,6 +117,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
     @Volatile private var lastLoadErrorHttpCode: Int = -1
     @Volatile private var lastLoadErrorCount: Int = 0
     @Volatile private var lastPlayerErrorCode: Int = -1
+    @Volatile private var lastPlayerErrorCause: String = "none"
     @Volatile
     private var released: Boolean = false
 
@@ -338,6 +339,10 @@ class ExoEngine(context: Context) : IPlayerEngine {
 
         override fun onPlayerError(error: PlaybackException) {
             lastPlayerErrorCode = error.errorCode
+            // Generic cause class only — never the message (may
+            // carry a URL). Distinguishes unspecified errors.
+            lastPlayerErrorCause =
+                error.cause?.javaClass?.simpleName ?: "none"
             _state.value = EngineState.Error(classify(error))
         }
     }
@@ -594,6 +599,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
             "lastLoadErrorHttpCode" to lastLoadErrorHttpCode.toString(),
             "lastLoadErrorCount" to lastLoadErrorCount.toString(),
             "lastPlayerErrorCode" to lastPlayerErrorCode.toString(),
+            "lastPlayerErrorCause" to lastPlayerErrorCause,
             "videoCodec" to lastVideoCodec,
             "width" to lastVideoWidth.toString(),
             "height" to lastVideoHeight.toString(),
@@ -920,7 +926,11 @@ private class AurumMediaSourceFactory(
         .setLoadErrorHandlingPolicy(policy)
     private val hlsFactory = HlsMediaSource.Factory(dataSourceFactory)
         .setLoadErrorHandlingPolicy(policy)
-        .setAllowChunklessPreparation(true)
+        // Chunkless preparation left live HLS with no tracks, no
+        // buffered data and ERROR_CODE_UNSPECIFIED on every channel
+        // (field 2026-12-03); normal preparation loads chunks and
+        // exposes real tracks before READY.
+        .setAllowChunklessPreparation(false)
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource =
         if (mediaItem.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8) {

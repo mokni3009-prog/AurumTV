@@ -409,6 +409,11 @@ class MpvEngine(context: Context) : IPlayerEngine {
             )
             val (cacheSecs, maxBytes) = cacheProfile(settings)
             instance.setPropertyDouble("cache-secs", cacheSecs)
+            // Re-apply readahead on every prepare: it was init-only,
+            // so a reused core could starve after loadfile replace
+            // (field 2026-12-03: mpv opens but stutters). Same value
+            // as the user's buffer profile; no extra connection.
+            instance.setPropertyDouble("demuxer-readahead-secs", cacheSecs)
             instance.setPropertyLongCompat("demuxer-max-bytes", maxBytes)
             // Timeshift toggle truly gates the seek-back buffer;
             // when on, capped at 200 MB (owner 2026-12-02).
