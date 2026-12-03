@@ -13,10 +13,10 @@ import kotlin.math.min
  * - No automatic engine switching (owner 2026-12-02): the switching
  *   executor code is deleted; user alone chooses mpv (default),
  *   VLC or ExoPlayer. ONLY that engine runs, for every protocol.
- * - No automatic retry in the selected engine and no second source
- *   for the same channel (owner 2026-12-02): that code is deleted.
- *   Every error ends in [RecoveryDecision.Fail] with the clear
- *   message; only a user action starts playback again.
+ * - Automatic retry returned (owner 2026-12-03) in the SAME selected
+ *   engine only, controller-level via AutomaticRetryPolicy. No second
+ *   source. This coordinator still gives the final Fail verdict after
+ *   the retry budget or for a non-retryable error.
  * - HTTP 884: zero retries at every layer, AND it counts as a source
  *   failure for the circuit breaker (coach decision 2026-12-01).
  * - Per-source circuit breaker (persisted when [prefs] is supplied):
@@ -71,9 +71,9 @@ class StabilityCoordinator(
         currentEngine: EngineId,
         error: PlaybackError,
     ): RecoveryDecision {
+        // Final verdict only (retry budget spent or non-retryable):
         // 884 / permanent refusals and dead sources count as source
-        // failures for the circuit breaker. Every error then stops
-        // here: no automatic retry, no second source, no switching.
+        // failures for the circuit breaker. No second source/switching.
         if (error is PlaybackError.ProviderRefusal884 ||
             error is PlaybackError.Drm ||
             error is PlaybackError.Permanent4xx ||
@@ -167,7 +167,8 @@ class StabilityCoordinator(
             is PlaybackError.SourceDead -> USER_MESSAGE_SOURCE_DEAD
             is PlaybackError.Decoder -> USER_MESSAGE_UNSUPPORTED_FORMAT
             is PlaybackError.TransientNetwork,
-            is PlaybackError.RateLimit429 -> USER_MESSAGE_NETWORK
+            is PlaybackError.RateLimit429,
+            is PlaybackError.Server5xx -> USER_MESSAGE_NETWORK
             is PlaybackError.Drm -> USER_MESSAGE_DRM
             else -> USER_MESSAGE_GENERIC
         }

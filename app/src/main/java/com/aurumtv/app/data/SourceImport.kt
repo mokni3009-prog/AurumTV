@@ -35,7 +35,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.aurumtv.app.report.ErrorReporter
 import okhttp3.Call
-import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -87,12 +86,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
  * ONE place (the interceptor in [HttpClients.appClient]) so a new call
  * site cannot forget it. Never an empty UA, never the app's own UA.
  *
- * DNS (rule 12-ج, android-dns-doh): Google (8.8.8.8/8.8.4.4) default,
- * Cloudflare (1.1.1.1/1.0.0.1) option, via DNS-over-HTTPS with pinned
- * bootstrap hosts — MANDATORY, no silent fallback to system DNS.
- * Honest limit (documented, not hidden): the VLC engine resolves
- * via system DNS — the chosen DNS covers the ExoPlayer path and the
- * app's own HTTP client only.
+ * DNS: normal device networking/DNS only. DoH/QUIC were deleted
+ * by the owner (2026-12-02) and their code stays deleted.
  *
  * Privacy (ABSOLUTE): this file never logs a URL, a MAC or a
  * subscription detail. Error paths carry only the error TYPE and the

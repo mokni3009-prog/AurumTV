@@ -28,7 +28,8 @@ enum class EngineId { MPV, VLC, EXO }
 /**
  * Unified playback error, classified at the engine boundary.
  * [isPermanent] marks a refusal that also counts for the breaker.
- * No error is retried automatically (owner 2026-12-02).
+ * Automatic retry (owner 2026-12-03) is controller-level, same
+ * selected engine only; 884/885 and permanent refusals never retry.
  */
 sealed class PlaybackError(val debugDetail: String) {
     /** Transient network trouble. */
@@ -51,6 +52,8 @@ sealed class PlaybackError(val debugDetail: String) {
     class Permanent4xx(val httpCode: Int, detail: String = "") : PlaybackError(detail)
     /** HTTP 429 rate limit. */
     class RateLimit429(detail: String = "") : PlaybackError(detail)
+    /** HTTP 5xx server error: transient, retryable in same engine. */
+    class Server5xx(val httpCode: Int, detail: String = "") : PlaybackError(detail)
     /** DRM-protected content no external engine can read: stop and explain. */
     class Drm(detail: String = "") : PlaybackError(detail)
     /** Selected engine not available in this build. */

@@ -692,10 +692,13 @@ class ExoEngine(context: Context) : IPlayerEngine {
     /** Classify a Media3 error at the engine boundary (three-layer-recovery §2). */
     private fun classify(error: PlaybackException): PlaybackError {
         val httpCode = httpCodeOf(error)
-        if (httpCode == HTTP_PROVIDER_REFUSAL_884) return PlaybackError.ProviderRefusal884()
+        if (httpCode == HTTP_PROVIDER_REFUSAL_884 || httpCode == HTTP_PROVIDER_REFUSAL_885) return PlaybackError.ProviderRefusal884()
         if (httpCode == 429) return PlaybackError.RateLimit429()
         if (httpCode != null && httpCode in 400..499) {
             return PlaybackError.Permanent4xx(httpCode)
+        }
+        if (httpCode != null && httpCode in 500..599) {
+            return PlaybackError.Server5xx(httpCode)
         }
         return when (error.errorCode) {
             PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW ->
@@ -734,6 +737,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
 
     companion object {
         internal const val HTTP_PROVIDER_REFUSAL_884 = 884
+        internal const val HTTP_PROVIDER_REFUSAL_885 = 885
 
         @Volatile
         private var sharedTimeshiftCache: SimpleCache? = null
@@ -780,8 +784,9 @@ private class AurumLoadErrorHandlingPolicy(
                 httpCodeOf(loadErrorInfo.exception), loadErrorInfo.errorCount,
             )
         }
-        // No automatic retry (owner 2026-12-02): every load error is
-        // terminal in the selected engine, 884 included.
+        // No ExoPlayer-internal retry: automatic retry lives once at
+        // controller level in the same selected engine (owner
+        // 2026-12-03), so layers cannot multiply attempts.
         return C.TIME_UNSET
     }
 }

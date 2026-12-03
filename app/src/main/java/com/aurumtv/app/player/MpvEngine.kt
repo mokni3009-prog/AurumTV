@@ -402,13 +402,19 @@ class MpvEngine(context: Context) : IPlayerEngine {
             instance.setPropertyString(
                 "hwdec", if (settings.hwDecode) "mediacodec" else "no",
             )
-            instance.setPropertyString("user-agent", VLC_USER_AGENT)
+            instance.setPropertyString(
+                "user-agent",
+                com.aurumtv.app.data.PlaylistOptions
+                    .effectiveUserAgent(item.userAgent),
+            )
             val (cacheSecs, maxBytes) = cacheProfile(settings)
             instance.setPropertyDouble("cache-secs", cacheSecs)
             instance.setPropertyLongCompat("demuxer-max-bytes", maxBytes)
-            // Active Timeshift: seek-back buffer capped at 200 MB.
+            // Timeshift toggle truly gates the seek-back buffer;
+            // when on, capped at 200 MB (owner 2026-12-02).
             instance.setPropertyLongCompat(
-                "demuxer-max-back-bytes", DEMUXER_MAX_BACK_BYTES,
+                "demuxer-max-back-bytes",
+                if (settings.timeshiftEnabled) DEMUXER_MAX_BACK_BYTES else 0L,
             )
             instance.setPropertyDouble(
                 "audio-delay", settings.audioDelayMs / 1_000.0,

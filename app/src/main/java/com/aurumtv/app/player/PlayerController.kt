@@ -12,7 +12,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,9 +35,9 @@ import com.aurumtv.app.report.LiveStabilityProbe
  *   pinned mode never switches); snapshot (position/volume) re-applied to
  *   the next engine; live resumes from the live edge, VOD from the saved
  *   position.
- * - Failure verdict — [StabilityCoordinator] ends every error in Fail
- *   in the selected engine: no automatic retry, no second source,
- *   no engine switching (owner 2026-12-02).
+ * - Failure verdict — automatic retry in the SAME selected engine
+ *   (owner 2026-12-03, AutomaticRetryPolicy); no second source, no
+ *   engine switching. [StabilityCoordinator] gives the final Fail.
  * - Timeshift is ACTIVE (owner 2026-12-02, 200 MB internal cap):
  *   live seek goes to the selected engine's timeshift window;
  *   resume still starts from the live edge.
@@ -121,6 +123,8 @@ class PlayerController(
 
     private var playbackNetworkCallback: ConnectivityManager.NetworkCallback? = null
     private var networkLostDuringPlayback: Boolean = false
+    /** Completed on network return to fast-track one pending retry. */
+    private var retryWakeup: CompletableDeferred<Unit>? = null
 
     fun attachSurface(surface: Surface) {
         if (!surface.isValid) {
@@ -230,13 +234,17 @@ class PlayerController(
      * channels; metered/low-memory gate inside the support object.
      * URLs are never reported.
      */
-    fun preloadAdjacent(urls: List<String>) {
+    fun preloadAdjacent(urls: List<String>, userAgent: String? = null) {
         if (urls.isEmpty() || previewMode) return
+        // Settings toggle truly gates the effect (owner feature 12).
+        if (!com.aurumtv.app.settings.SettingsStore(appContext)
+                .preloadNeighbors
+        ) return
         preloadJob?.cancel()
         val engine = engineMode.name.lowercase()
         preloadJob = scope.launch(Dispatchers.IO) {
             StabilityNetworkSupport.prefetchAdjacent(
-                appContext, urls,
+                appContext, urls, userAgent,
                 bufferedMs = when (
                     com.aurumtv.app.settings.SettingsStore(appContext)
                         .bufferProfile
@@ -438,12 +446,16 @@ class PlayerController(
         "${engine.positionMs()}|${engine.durationMs()}"
 
     /**
-     * One attempt on the selected [engine]. On failure the coordinator
-     * verdict is Fail with the clear message — no automatic retry,
-     * no second source, no engine switching. When [firstError] is
-     * given (mid-playback failure reported by the observer), the
-     * verdict is taken for that error instead of a
-     * fresh attempt.
+     * Attempts on the selected [engine] with automatic retry in the
+     * SAME engine (owner 2026-12-03): bounded budget/backoff from
+     * [AutomaticRetryPolicy], retryable classes only, 884/885 and
+     * permanent refusals never retry, no second source/switching.
+     * When [firstError] is given (mid-playback failure), that failure
+     * is attempt 1 and retries re-prepare the same item/engine; VOD
+     * resumes at the saved position, live at the live edge.
+     * Cancellation: play()/release() cancel the owning job, so zap,
+     * Back and preview stop abort a pending retry; a user pause
+     * during backoff also stops it. Final failure reports once.
      */
     private suspend fun driveAttempts(
         item: PlaybackItem,
@@ -451,10 +463,34 @@ class PlayerController(
         engineId: EngineId,
         firstError: PlaybackError? = null,
     ) {
-        val outcome: AttemptOutcome = if (firstError != null) {
+        var outcome: AttemptOutcome = if (firstError != null) {
             AttemptOutcome.Failed(firstError)
         } else {
             attemptOn(engine, item, resumePositionFor(item))
+        }
+        var attempt = 1
+        var retryWindowStartMs: Long? = null
+        while (outcome is AttemptOutcome.Failed &&
+            AutomaticRetryPolicy.isRetryable(outcome.error) &&
+            !pausedByUser && activeEngine === engine
+        ) {
+            val now = System.currentTimeMillis()
+            val windowStart = retryWindowStartMs ?: now.also {
+                retryWindowStartMs = it
+            }
+            val delayMs = AutomaticRetryPolicy.delayBeforeRetryMs(
+                retryIndex = attempt,
+                elapsedRetryWindowMs = now - windowStart,
+            ) ?: break
+            _state.value = PlayerState.Buffering
+            // Single pending retry; network return fast-tracks it once.
+            val wakeup = CompletableDeferred<Unit>()
+            retryWakeup = wakeup
+            withTimeoutOrNull(delayMs) { wakeup.await() }
+            retryWakeup = null
+            if (pausedByUser || activeEngine !== engine) break
+            attempt++
+            outcome = attemptOn(engine, item, resumePositionFor(item))
         }
         when (outcome) {
             is AttemptOutcome.Playing -> {
@@ -462,7 +498,7 @@ class PlayerController(
                     .remove("dead_${StabilityCoordinator.sourceKey(item.url)}")
                     .apply()
                 coordinator.reportPlaying(item, engineId)
-                preloadAdjacent(item.adjacentUrls)
+                preloadAdjacent(item.adjacentUrls, item.userAgent)
                 startObserver(engine, item, engineId)
             }
             is AttemptOutcome.Ended -> {
@@ -477,8 +513,6 @@ class PlayerController(
                 if (outcome.error is PlaybackError.SourceDead) {
                     maybeDeleteDeadSource(item)
                 }
-                // Give-up probe for the selected engine only; no
-                // engine switching exists.
                 LiveStabilityProbe.onGiveUp(appContext, engineId.name)
                 ErrorReporter.reportEngineGiveUp(
                     appContext,
@@ -488,8 +522,6 @@ class PlayerController(
                     true,
                 )
                 if (!previewMode) ErrorReporter.clearPlaybackMarker(appContext)
-                // Final failure: free the surface/audio now so a
-                // dead engine never holds them past the message.
                 releaseActiveEngine()
                 _state.value = PlayerState.Error(
                     (decision as? StabilityCoordinator.RecoveryDecision.Fail)
@@ -502,8 +534,8 @@ class PlayerController(
     /**
      * Techniques 62/168: observe network loss/return during playback.
      * Loss only marks Buffering (last frame stays) and reports; the
-     * return is reported only — it never re-prepares automatically
-     * (no automatic retry, owner 2026-12-02).
+     * return fast-tracks ONE already-pending same-engine retry
+     * (owner 2026-12-03) and otherwise only reports.
      */
     private fun registerPlaybackNetworkCallback() {
         if (playbackNetworkCallback != null) return
@@ -535,6 +567,7 @@ class PlayerController(
                         "playback", "network-returned",
                         mapOf("engine" to engine.id.name),
                     )
+                    retryWakeup?.complete(Unit)
                 }
             }
         }
@@ -600,6 +633,7 @@ class PlayerController(
             .takeIf { it.matches(Regex("[A-Za-z0-9._-]{1,64}")) }
             ?: "generic"
         val httpStatus = (error as? PlaybackError.Permanent4xx)?.httpCode
+            ?: (error as? PlaybackError.Server5xx)?.httpCode
             ?: if (error is PlaybackError.ProviderRefusal884) 884
             else if (error is PlaybackError.RateLimit429) 429
             else null
@@ -632,6 +666,7 @@ class PlayerController(
     private fun handleEngineError(item: PlaybackItem, engineId: EngineId, error: PlaybackError) {
         if (recoveryJob?.isActive == true) return
         val engine = activeEngine ?: return
+        if (!item.isLive) savedPositionMs = engine.positionMs()
         recoveryJob = scope.launch {
             observerJob?.cancel()
                 driveAttempts(item, engine, engineId, firstError = error)

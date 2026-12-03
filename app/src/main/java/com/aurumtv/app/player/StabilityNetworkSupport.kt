@@ -18,7 +18,7 @@ import okhttp3.Request
  * segment prefetch are kept and ACTIVE in this build. They run only
  * on an unmetered network and only when the device is not in a
  * low-memory state (#63). Requests use normal device networking/DNS
- * and carry the VLC User-Agent. One attempt only: no automatic
+ * and carry the per-playlist User-Agent (VLC default). One attempt only: no automatic
  * retry, and HTTP 884/885 is a refusal, never a usable edge.
  *
  * Privacy: stream URLs are used solely to make the request the
@@ -50,11 +50,13 @@ internal object StabilityNetworkSupport {
             .retryOnConnectionFailure(false)
             .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
             .addInterceptor { chain ->
+                val request = chain.request()
                 chain.proceed(
-                    chain.request().newBuilder()
+                    request.newBuilder()
                         .header(
                             "User-Agent",
-                            com.aurumtv.app.VlcUserAgent.value,
+                            request.header("User-Agent")
+                                ?: com.aurumtv.app.VlcUserAgent.value,
                         )
                         .header("Accept", "*/*")
                         .build(),
@@ -103,12 +105,16 @@ internal object StabilityNetworkSupport {
         url: String,
         capBytes: Int,
         rangeBytes: Int? = null,
+        userAgent: String? = null,
     ): FetchResult? {
         val httpUrl = url.toHttpUrlOrNull() ?: return null
         if (httpUrl.scheme != "http" && httpUrl.scheme != "https") return null
         val request = Request.Builder()
             .url(httpUrl)
             .apply {
+                if (!userAgent.isNullOrBlank()) {
+                    header("User-Agent", userAgent)
+                }
                 if (rangeBytes != null) {
                     header("Range", "bytes=0-${rangeBytes - 1}")
                 }
@@ -162,6 +168,7 @@ internal object StabilityNetworkSupport {
     fun prefetchAdjacent(
         context: Context,
         urls: List<String>,
+        userAgent: String?,
         bufferedMs: Long,
         engine: String,
     ) {
@@ -190,7 +197,7 @@ internal object StabilityNetworkSupport {
 
         for ((index, url) in targets.withIndex()) {
             if (Thread.currentThread().isInterrupted) break
-            val first = fetch(url, MANIFEST_CAP_BYTES) ?: continue
+            val first = fetch(url, MANIFEST_CAP_BYTES, userAgent = userAgent) ?: continue
             probeResults += StabilityMissingPolicy.ProbeResult(
                 index, first.httpCode, first.elapsedMs,
             )
@@ -212,7 +219,7 @@ internal object StabilityNetworkSupport {
             val variantUri = StabilityMissingPolicy.hlsVariantUri(playlist)
             if (variantUri != null) {
                 val variantUrl = resolve(url, variantUri) ?: continue
-                val variant = fetch(variantUrl, MANIFEST_CAP_BYTES) ?: continue
+                val variant = fetch(variantUrl, MANIFEST_CAP_BYTES, userAgent = userAgent) ?: continue
                 if (!variant.usable) continue
                 mediaPlaylist = variant.body.toString(Charsets.UTF_8)
                 mediaBaseUrl = variantUrl
@@ -225,6 +232,7 @@ internal object StabilityNetworkSupport {
                 val segment = fetch(
                     segmentUrl, SEGMENT_CAP_BYTES,
                     rangeBytes = SEGMENT_CAP_BYTES,
+                    userAgent = userAgent,
                 )
                 if (segment != null && segment.usable) {
                     anySegmentPrefetched = true

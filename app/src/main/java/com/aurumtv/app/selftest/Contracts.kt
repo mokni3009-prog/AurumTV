@@ -18,7 +18,7 @@ import com.aurumtv.app.settings.SettingsStore
  *   `onRecovered()`, `RecoveryState` (Idle / Loading / Playing /
  *   Recovering(layer, attempt, error) / Failed), error taxonomy
  *   (TRANSIENT_NETWORK, …, PROVIDER_REFUSAL_884); every error ends in
- *   Fail — no automatic retry, no second source, 884=0 retries.
+ *   final Fail after same-engine retry budget, no second source, 884=0 retries.
  * - `m3u-parser` §1: `parse(text): ParseResult` (entries + malformedLines),
  *   `M3uEntry(kind)` with ContentKind CHANNEL / FILM / SERIES.
  *

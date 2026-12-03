@@ -325,7 +325,10 @@ class PlayerActivity : AurumActivity() {
                 ) {
                     StabilityMissingPolicy.adjacentIndices(
                         currentIndex, packageChannels.size,
-                    ).map { packageChannels[it].url }
+                    ).map {
+                        com.aurumtv.app.data.PlaylistOptions
+                            .applyFormat(packageChannels[it].url, playlistStreamFormat)
+                    }
                 } else {
                     emptyList()
                 },

@@ -256,6 +256,7 @@ class VlcEngine(context: Context) : IPlayerEngine {
                 val timeshiftDir = java.io.File(
                     appContext.cacheDir, "timeshift-vlc",
                 ).apply { mkdirs() }
+                pruneTimeshiftDir(timeshiftDir)
                 media.addOption(
                     ":input-timeshift-path=${timeshiftDir.absolutePath}",
                 )
@@ -268,6 +269,11 @@ class VlcEngine(context: Context) : IPlayerEngine {
         mp.media = media
         media.release() // the player holds its own reference now
         mp.play()
+        // Audio sync + subtitle offset (libVLC delays are microseconds).
+        runCatching {
+            mp.setAudioDelay(vlcSettings.audioDelayMs * 1_000L)
+            mp.setSpuDelay(vlcSettings.subtitleOffsetMs * 1_000L)
+        }
     }
 
     override fun play() {
@@ -295,6 +301,21 @@ class VlcEngine(context: Context) : IPlayerEngine {
 
     override fun durationMs(): Long = durationMs
 
+
+    /** Enforce the 200 MB Timeshift cap on libVLC chunk files. */
+    private fun pruneTimeshiftDir(dir: java.io.File) {
+        runCatching {
+            val cap = 200L * 1024L * 1024L
+            val files = dir.listFiles()?.filter { it.isFile }
+                ?.sortedBy { it.lastModified() } ?: return
+            var total = files.sumOf { it.length() }
+            for (file in files) {
+                if (total <= cap) break
+                val length = file.length()
+                if (file.delete()) total -= length
+            }
+        }
+    }
 
     override fun audioTracks(): List<EngineTrack> {
         val mp = player ?: return emptyList()

@@ -1155,8 +1155,9 @@ object SelfTest {
     private fun checkMatrix(env: Env): Check {
         return try {
             // Coverage matrix: every error kind in MPV/VLC/EXO ends in
-            // Fail on the first verdict — no automatic retry, no
-            // second source, zero switches.
+            // final Fail from the coordinator (after same-engine
+            // retry budget for retryable kinds) — no second source,
+            // zero switches.
             Contracts.loadCoordinator(env.context)
                 ?: return fail("matrix", "stability", "StabilityCoordinator not present")
             val failures = mutableListOf<String>()
@@ -1180,7 +1181,7 @@ object SelfTest {
                     }
                     val verdict = Contracts.coordinatorReportError(c, url, mode, first, kind)
                     if (verdict?.kind != "Fail") {
-                        failures += "$mode/$kind -> ${verdict?.kind} (expected Fail, no retry)"
+                        failures += "$mode/$kind -> ${verdict?.kind} (expected final Fail)"
                     }
                 }
             }
@@ -1303,8 +1304,8 @@ object SelfTest {
 
     private fun checkRecoveryBudgets(env: Env): Check {
         return try {
-            // No automatic retry and no second source (owner
-            // 2026-12-02): the first verdict for every error is Fail
+            // Same-engine automatic retry (owner 2026-12-03), no
+            // second source: coordinator verdict is the FINAL Fail
             // in the selected engine; 884 = ZERO retries everywhere
             // (and 884 counts as a source failure for the breaker).
             Contracts.loadCoordinator(env.context)
@@ -1318,7 +1319,7 @@ object SelfTest {
                 Contracts.coordinatorBegin(c, url, "EXO")
                 val r1 = Contracts.coordinatorReportError(c, url, "EXO", "EXO", "TransientNetwork")
                 if (r1?.kind != "Fail") {
-                    failures += "TransientNetwork -> ${r1?.kind} (expected Fail, no retry)"
+                    failures += "TransientNetwork -> ${r1?.kind} (expected final Fail)"
                 }
                 val c429 = fresh()
                     ?: return fail("recovery-budgets", "stability", "StabilityCoordinator not present")
@@ -1326,7 +1327,7 @@ object SelfTest {
                 Contracts.coordinatorBegin(c429, url429, "EXO")
                 val v429 = Contracts.coordinatorReportError(c429, url429, "EXO", "EXO", "RateLimit429")
                 if (v429?.kind != "Fail") {
-                    failures += "429 -> ${v429?.kind} (expected Fail, no retry)"
+                    failures += "429 -> ${v429?.kind} (expected final Fail)"
                 }
             }
             // Decoder: Fail in selected engine, zero switches.
@@ -1360,7 +1361,7 @@ object SelfTest {
                 val again = Contracts.coordinatorBegin(c, url, "EXO")
                 if (again != null) failures += "884 x3 did not trip the breaker (beginPlayback still returns $again)"
             }
-            if (failures.isEmpty()) pass("recovery-budgets", "stability", "no automatic retry, selected-engine only, 884=0")
+            if (failures.isEmpty()) pass("recovery-budgets", "stability", "same-engine automatic retry, selected-engine only, 884=0")
             else fail("recovery-budgets", "stability", failures.joinToString("; "))
         } catch (t: Throwable) {
             fail("recovery-budgets", "stability", t.javaClass.simpleName)

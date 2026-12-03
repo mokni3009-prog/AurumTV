@@ -130,7 +130,7 @@ code compiles standalone. When a contract is unmet, the check FAILS
 with a precise detail (skill P-08). The PRIMARY driver is the real,
 landed `StabilityCoordinator` (`com.aurumtv.app.player`):
 
-- Coordinator: no automatic engine switching, no automatic retry,
+- Coordinator: no automatic engine switching, same-engine automatic retry,
   no second source (code deleted 2026-12-02); user-selected
   mpv/VLC/EXO only.
   `beginPlayback(item, mode): EngineId?`,
