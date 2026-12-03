@@ -1271,6 +1271,15 @@ object HttpClients {
     fun appClient(
         context: Context,
         userAgent: String = VLC_USER_AGENT,
+    ): OkHttpClient = appClient(context) { userAgent }
+
+    /**
+     * Same client with the User-Agent resolved per request, so a
+     * reused player never sends the previous playlist's User-Agent.
+     */
+    fun appClient(
+        context: Context,
+        userAgentProvider: () -> String,
     ): OkHttpClient =
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
@@ -1281,7 +1290,7 @@ object HttpClients {
             .addInterceptor { chain ->
                 chain.proceed(
                     chain.request().newBuilder()
-                        .header("User-Agent", userAgent)
+                        .header("User-Agent", userAgentProvider())
                         .header("Accept", "*/*")
                         .build(),
                 )
@@ -1293,8 +1302,14 @@ object HttpClients {
     fun playbackClient(
         context: Context,
         userAgent: String = VLC_USER_AGENT,
+    ): OkHttpClient = playbackClient(context) { userAgent }
+
+    /** Playback client with per-request User-Agent resolution. */
+    fun playbackClient(
+        context: Context,
+        userAgentProvider: () -> String,
     ): OkHttpClient =
-        appClient(context, userAgent).newBuilder()
+        appClient(context, userAgentProvider).newBuilder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))

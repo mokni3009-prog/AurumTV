@@ -42,7 +42,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.hls.HlsDataSourceFactory
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.hls.playlist.HlsPlaylistTracker
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -165,6 +167,10 @@ class ExoEngine(context: Context) : IPlayerEngine {
     private val pendingCueRunnables = mutableListOf<Runnable>()
     @Volatile private var cachedSnapshotAtMs: Long = 0L
     @Volatile private var generation: Long = 0L
+
+    // Scopes live disk-cache keys to this engine session (see
+    // ExoDataSourceRouting); random, carries no user data.
+    private val cacheSessionId: String = java.util.UUID.randomUUID().toString()
 
     private fun isMainThread(): Boolean =
         Looper.myLooper() == Looper.getMainLooper()
@@ -385,6 +391,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
         lastLoadErrorHttpCode = -1
         lastLoadErrorCount = 0
         lastPlayerErrorCode = -1
+        lastPlayerErrorCause = "none"
         _state.value = EngineState.Preparing
         val exo = player ?: buildPlayer().also { player = it }
         if (pendingSurface?.isValid != true) {
@@ -646,7 +653,10 @@ class ExoEngine(context: Context) : IPlayerEngine {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setMediaSourceFactory(
                 AurumMediaSourceFactory(
-                    dataSourceFactory(), { currentMimeKind },
+                    upstreamDataSourceFactory(),
+                    cachedDataSourceFactory(),
+                    { currentItem?.isLive == true },
+                    { currentMimeKind },
                 ) { errorClass, httpCode, count ->
                     lastLoadErrorClass = errorClass
                     lastLoadErrorHttpCode = httpCode ?: -1
@@ -678,31 +688,43 @@ class ExoEngine(context: Context) : IPlayerEngine {
     }
 
 
-    private fun dataSourceFactory(): DataSource.Factory {
-        // HTTP(S) through OkHttp on the app client: device DNS
-        // resolves playback hosts, the client
-        // interceptor stamps the VLC User-Agent, and timeouts/redirects
-        // come from the client. DefaultDataSource still handles
-        // file/content URIs around it.
+    // One upstream factory/client per engine. The User-Agent is
+    // resolved per request from the current item, so a reused player
+    // never sends a previous playlist's User-Agent.
+    private val upstreamFactory: DataSource.Factory by lazy {
         val httpFactory: HttpDataSource.Factory = OkHttpDataSource.Factory(
-            HttpClients.playbackClient(
-                appContext,
+            HttpClients.playbackClient(appContext) {
                 com.aurumtv.app.data.PlaylistOptions
-                    .effectiveUserAgent(currentItem?.userAgent),
-            ),
+                    .effectiveUserAgent(currentItem?.userAgent)
+            },
         )
-        val upstream = DefaultDataSource.Factory(appContext, httpFactory)
-        if (!SettingsStore(appContext).timeshiftEnabled) return upstream
-        // Techniques 16/96/97/102: LRU disk cache for timeshift with
-        // hashed keys. The raw URL (which may carry account data) is
-        // never used as a cache key or stored in the cache index.
+        DefaultDataSource.Factory(appContext, httpFactory)
+    }
+
+    private fun upstreamDataSourceFactory(): DataSource.Factory =
+        upstreamFactory
+
+    /**
+     * Timeshift LRU disk cache (200 MB cap), or null when Timeshift is
+     * off. Routing (ExoDataSourceRouting) keeps live manifests out of
+     * this cache; live segment keys are session/generation scoped and
+     * hashed — the raw URL is never a cache key or stored in the index.
+     */
+    private fun cachedDataSourceFactory(): DataSource.Factory? {
+        if (!SettingsStore(appContext).timeshiftEnabled) return null
         return CacheDataSource.Factory()
             .setCache(timeshiftCache(appContext))
-            .setUpstreamDataSourceFactory(upstream)
+            .setUpstreamDataSourceFactory(upstreamFactory)
             .setCacheKeyFactory { dataSpec ->
                 val raw = dataSpec.key ?: dataSpec.uri.toString()
+                val material = exoCacheKeyMaterial(
+                    raw,
+                    isLive = currentItem?.isLive == true,
+                    sessionId = cacheSessionId,
+                    generation = generation,
+                )
                 MessageDigest.getInstance("SHA-256")
-                    .digest(raw.toByteArray(Charsets.UTF_8))
+                    .digest(material.toByteArray(Charsets.UTF_8))
                     .joinToString("") { "%02x".format(it) }
             }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
@@ -744,6 +766,19 @@ class ExoEngine(context: Context) : IPlayerEngine {
         }
         if (httpCode != null && httpCode in 500..599) {
             return PlaybackError.Server5xx(httpCode)
+        }
+        // A stuck/reset live playlist surfaces as unspecified (1000)
+        // with no load error; it is transient, so the controller's
+        // same-engine automatic retry may re-prepare. 884/885 above
+        // still never retry.
+        var cause: Throwable? = error
+        while (cause != null) {
+            if (cause is HlsPlaylistTracker.PlaylistStuckException ||
+                cause is HlsPlaylistTracker.PlaylistResetException
+            ) {
+                return PlaybackError.TransientNetwork()
+            }
+            cause = cause.cause
         }
         return when (error.errorCode) {
             PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW ->
@@ -878,20 +913,56 @@ private class AurumRenderersFactory(
 }
 
 /**
- * HLS uses chunkless preparation (techniques 46/98); every other
- * container keeps Media3's default factory (DASH/progressive/RAW).
- * Same data source + no-retry load-error policy on both paths.
- * Normal engine key handling as-is; no added DRM/key code.
+ * HLS normal preparation; every other container keeps Media3's
+ * default factory (DASH/progressive/RAW). Same no-retry load-error
+ * policy on both paths. Normal engine key handling as-is; no added
+ * DRM/key code.
+ *
+ * Disk-cache routing (ExoDataSourceRouting): live HLS manifests and
+ * non-HLS live streams always go upstream — caching a live manifest
+ * froze its sliding window and left ExoPlayer with no tracks/buffer
+ * (field 2026-12-03, errorCode 1000, no load error). HLS segments
+ * and VOD may use the Timeshift cache.
  */
 private class AurumMediaSourceFactory(
-    dataSourceFactory: DataSource.Factory,
+    upstreamFactory: DataSource.Factory,
+    cachedFactory: DataSource.Factory?,
+    isLive: () -> Boolean,
     mimeKind: () -> PlaybackMimeKind = { PlaybackMimeKind.HLS },
     onLoadError: (String, Int?, Int) -> Unit = { _, _, _ -> },
 ) : MediaSource.Factory {
     private val policy = AurumLoadErrorHandlingPolicy(mimeKind, onLoadError)
-    private val defaultFactory = DefaultMediaSourceFactory(dataSourceFactory)
-        .setLoadErrorHandlingPolicy(policy)
-    private val hlsFactory = HlsMediaSource.Factory(dataSourceFactory)
+    private val defaultFactory = DefaultMediaSourceFactory(
+        DataSource.Factory {
+            when (
+                exoDataSourceRoute(
+                    isManifest = false,
+                    isLive = isLive(),
+                    isHls = false,
+                    cacheEnabled = cachedFactory != null,
+                )
+            ) {
+                ExoDataSourceRoute.CACHE -> cachedFactory!!.createDataSource()
+                ExoDataSourceRoute.UPSTREAM -> upstreamFactory.createDataSource()
+            }
+        },
+    ).setLoadErrorHandlingPolicy(policy)
+    private val hlsFactory = HlsMediaSource.Factory(
+        HlsDataSourceFactory { dataType ->
+            when (
+                exoDataSourceRoute(
+                    isManifest = dataType == C.DATA_TYPE_MANIFEST ||
+                        dataType == C.DATA_TYPE_STEERING_MANIFEST,
+                    isLive = isLive(),
+                    isHls = true,
+                    cacheEnabled = cachedFactory != null,
+                )
+            ) {
+                ExoDataSourceRoute.CACHE -> cachedFactory!!.createDataSource()
+                ExoDataSourceRoute.UPSTREAM -> upstreamFactory.createDataSource()
+            }
+        },
+    )
         .setLoadErrorHandlingPolicy(policy)
         // Chunkless preparation left live HLS with no tracks, no
         // buffered data and ERROR_CODE_UNSPECIFIED on every channel
