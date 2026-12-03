@@ -12,7 +12,6 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.aurumtv.app.R
-import com.aurumtv.app.report.ErrorReporter
 
 /**
  * Foreground service (type mediaPlayback) that keeps the process alive
@@ -40,11 +39,6 @@ class PlaybackService : Service() {
                 startForeground(NOTIFICATION_ID, notification)
             }
         } catch (throwable: Throwable) {
-            ErrorReporter.reportTechnical(
-                this, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                "playback", "foreground-service-start-failed",
-                mapOf("errorClass" to throwable.javaClass.simpleName),
-            )
             stopSelf()
         }
         return START_NOT_STICKY
@@ -76,11 +70,6 @@ class PlaybackService : Service() {
                     appContext, Intent(appContext, PlaybackService::class.java),
                 )
             } catch (throwable: Throwable) {
-                ErrorReporter.reportTechnical(
-                    context.applicationContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                    "playback", "foreground-service-start-failed",
-                    mapOf("errorClass" to throwable.javaClass.simpleName),
-                )
             }
         }
 

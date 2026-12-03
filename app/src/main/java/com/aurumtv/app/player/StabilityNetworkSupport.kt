@@ -4,7 +4,6 @@ import android.app.ActivityManager
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import com.aurumtv.app.report.LiveStabilityProbe
 import java.util.concurrent.TimeUnit
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -147,13 +146,11 @@ internal object StabilityNetworkSupport {
 
     private fun markCdnActive(context: Context, engine: String) {
         for (technique in CDN_TECHNIQUES) {
-            LiveStabilityProbe.markActive(context, technique, engine)
         }
     }
 
     private fun markCdnVerified(context: Context, engine: String) {
         for (technique in CDN_TECHNIQUES) {
-            LiveStabilityProbe.markVerified(context, technique, engine)
         }
     }
 
@@ -178,7 +175,6 @@ internal object StabilityNetworkSupport {
                 isMetered(context), isLowMemory(context),
             )
         ) {
-            LiveStabilityProbe.markVerified(context, 63, engine)
             return
         }
         val segmentCount = StabilityMissingPolicy.segmentPrefetchCount(
@@ -187,7 +183,6 @@ internal object StabilityNetworkSupport {
         if (segmentCount <= 0) return
 
         for (technique in listOf(14, 15, 63, 147)) {
-            LiveStabilityProbe.markActive(context, technique, engine)
         }
         markCdnActive(context, engine)
 
@@ -244,13 +239,9 @@ internal object StabilityNetworkSupport {
             markCdnVerified(context, engine)
         }
         if (anyTargetFetched) {
-            LiveStabilityProbe.markVerified(context, 14, engine)
-            LiveStabilityProbe.markVerified(context, 147, engine)
         }
         if (anySegmentPrefetched) {
-            LiveStabilityProbe.markVerified(context, 15, engine)
         }
-        LiveStabilityProbe.markVerified(context, 63, engine)
     }
 
     private fun resolve(baseUrl: String, uri: String): String? =

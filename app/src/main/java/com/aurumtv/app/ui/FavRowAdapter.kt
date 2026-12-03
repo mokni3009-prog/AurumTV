@@ -7,7 +7,6 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.aurumtv.app.R
-import com.aurumtv.app.report.ErrorReporter
 
 /**
  * Favorite row (prototype .fav-thumb): thumb + name + sub + remove star.

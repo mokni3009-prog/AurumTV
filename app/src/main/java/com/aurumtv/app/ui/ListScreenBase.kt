@@ -10,7 +10,6 @@ import androidx.recyclerview.widget.RecyclerView
 import com.aurumtv.app.R
 import com.aurumtv.app.data.ContentStore
 import com.aurumtv.app.data.M3uParser
-import com.aurumtv.app.report.ErrorReporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -101,12 +100,6 @@ abstract class ListScreenBase : AurumActivity() {
                 onSuccess = { onResult(it) },
                 onFailure = { throwable ->
                     if (throwable !is kotlinx.coroutines.CancellationException) {
-                        ErrorReporter.reportThrowable(
-                            this@ListScreenBase,
-                            ErrorReporter.TYPE_CONTENT_LOAD_ERROR,
-                            area, operation, throwable,
-                            mapOf("screen" to javaClass.simpleName),
-                        )
                         onError?.invoke(throwable)
                     }
                 },
@@ -125,12 +118,6 @@ abstract class ListScreenBase : AurumActivity() {
                 block()
             } catch (throwable: Throwable) {
                 if (throwable !is kotlinx.coroutines.CancellationException) {
-                    ErrorReporter.reportThrowable(
-                        this@ListScreenBase,
-                        ErrorReporter.TYPE_DATABASE_ERROR,
-                        area, operation, throwable,
-                        mapOf("screen" to javaClass.simpleName),
-                    )
                 }
             }
         }
@@ -145,28 +132,10 @@ abstract class ListScreenBase : AurumActivity() {
                 operation.contains("open") || operation.contains("preview") -> "list"
             else -> "ui"
         }
-        ErrorReporter.reportUiMovement(
-            context = this,
-            screen = javaClass.simpleName,
-            area = area,
-            operation = operation,
-            action = extra["action"] ?: operation,
-            expected = extra["expected"] ?: "valid-outcome",
-            actual = extra["actual"] ?: operation,
-        )
     }
 
     private fun reportMovement(anomaly: UiMovementMonitor.Anomaly?) {
         anomaly ?: return
-        ErrorReporter.reportUiMovement(
-            context = this,
-            screen = javaClass.simpleName,
-            area = anomaly.area,
-            operation = anomaly.operation,
-            action = anomaly.action,
-            expected = anomaly.expected,
-            actual = anomaly.actual,
-        )
     }
 
     private fun verifySidebar(action: String, expectedCollapsed: Boolean) {
@@ -203,20 +172,6 @@ abstract class ListScreenBase : AurumActivity() {
             (contentCount > 0 && !selectedPresent) ||
             wrongPackageCount > 0
         if (!anomaly) return
-        ErrorReporter.reportTechnical(
-            this, ErrorReporter.TYPE_UI_ERROR, screen, "content-display-anomaly",
-            mapOf(
-                "kind" to kind,
-                "packageCount" to packageCount.toString(),
-                "contentCount" to contentCount.toString(),
-                "adapterCount" to adapterCount.toString(),
-                "emptyVisible" to emptyVisible.toString(),
-                "detailVisible" to detailVisible.toString(),
-                "selectedPresent" to selectedPresent.toString(),
-                "page" to page.toString(),
-                "wrongPackageCount" to wrongPackageCount.toString(),
-            ),
-        )
     }
 
 
@@ -229,17 +184,6 @@ abstract class ListScreenBase : AurumActivity() {
             )
         }
         if (expected == sidebarScreen) expectedScreen = null
-        ErrorReporter.setPhase(
-            when (sidebarScreen) {
-                AurumSidebar.Screen.LIVE -> "live-tv"
-                AurumSidebar.Screen.MOVIES -> "movies"
-                AurumSidebar.Screen.SERIES -> "series"
-                AurumSidebar.Screen.FAVORITES -> "favorites"
-                AurumSidebar.Screen.SETTINGS -> "settings"
-                AurumSidebar.Screen.PROFILE -> "profiles"
-                else -> "idle"
-            },
-        )
         // Expanded initially and on section taps; collapse happens
         // only on entry into package/channel lists (owner rule).
         view.setCollapsed(false)
@@ -399,11 +343,6 @@ abstract class ListScreenBase : AurumActivity() {
             overridePendingTransition(0, 0)
             finish()
         } catch (throwable: Throwable) {
-            ErrorReporter.reportThrowable(
-                this, ErrorReporter.TYPE_NAVIGATION_ERROR,
-                "navigation", "open-section", throwable,
-                mapOf("from" to javaClass.simpleName, "to" to target.simpleName),
-            )
         }
     }
 

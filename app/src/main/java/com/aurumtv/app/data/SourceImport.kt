@@ -33,7 +33,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.aurumtv.app.report.ErrorReporter
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -207,14 +206,8 @@ class SourceImport(
         onProgress: (ImportProgress) -> Unit = {},
     ): ImportResult = withContext(Dispatchers.IO) {
         val profileDao = db.profileDao()
-        ErrorReporter.setPhase("importing")
         val profile = profileDao.byId(profileId)
         if (profile == null) {
-            ErrorReporter.reportTechnical(
-                context, ErrorReporter.TYPE_IMPORT_ERROR,
-                "import", "profile-missing",
-                mapOf("stage" to "CONNECTING"),
-            )
             return@withContext ImportResult.Failed("Profil introuvable: veuillez créer la liste à nouveau")
         }
         if (!profile.enabled) profileDao.setEnabled(profileId, true)
@@ -284,20 +277,6 @@ class SourceImport(
             when (result) {
                 is ImportResult.Done -> {
                     if (result.malformed > 0 || !result.exactMatch) {
-                        ErrorReporter.reportTechnical(
-                            context, ErrorReporter.TYPE_IMPORT_ERROR,
-                            "import", "completed-with-anomalies",
-                            mapOf(
-                                "stage" to "DONE",
-                                "sourceType" to profile.sourceType.name,
-                                "channels" to result.channels.toString(),
-                                "films" to result.films.toString(),
-                                "series" to result.series.toString(),
-                                "packages" to result.packages.toString(),
-                                "malformed" to result.malformed.toString(),
-                                "exactMatch" to result.exactMatch.toString(),
-                            ),
-                        )
                     }
                     progressSink(
                         ImportProgress(
@@ -414,15 +393,7 @@ class SourceImport(
         if (throwable is ImportError.EmptyList) extra["transportKind"] = "empty-body"
         if (throwable is ImportError.NotAPlaylist) extra["transportKind"] = "not-a-playlist"
         if (throwable != null) {
-            ErrorReporter.reportThrowable(
-                context, ErrorReporter.TYPE_IMPORT_ERROR,
-                "import", "import-failed", throwable, extra,
-            )
         } else {
-            ErrorReporter.reportTechnical(
-                context, ErrorReporter.TYPE_IMPORT_ERROR,
-                "import", "import-failed", extra,
-            )
         }
         // 884 is a provider refusal, already reported once as the
         // import failure; emitting network-failed too double-counted
@@ -435,10 +406,6 @@ class SourceImport(
                 "UnknownHostException", "IOException",
             ))
         ) {
-            ErrorReporter.reportTechnical(
-                context, ErrorReporter.TYPE_NETWORK_ERROR,
-                "import", "network-failed", extra,
-            )
         }
     }
 

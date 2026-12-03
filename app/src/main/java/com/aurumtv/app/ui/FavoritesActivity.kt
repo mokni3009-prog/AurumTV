@@ -12,7 +12,6 @@ import androidx.recyclerview.widget.RecyclerView
 import com.aurumtv.app.R
 import com.aurumtv.app.data.ContentStore
 import com.aurumtv.app.data.M3uParser
-import com.aurumtv.app.report.ErrorReporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -141,11 +140,6 @@ class FavoritesActivity : ListScreenBase() {
                 if (seq != loadSeq) return@launch
                 favProfileIds = data.second.first
                 if (data.second.second > 0) {
-                    ErrorReporter.reportTechnical(
-                        this@FavoritesActivity, ErrorReporter.TYPE_FAVORITES_ERROR,
-                        "favorites", "orphan-favorite-rows",
-                        mapOf("orphanCount" to data.second.second.toString()),
-                    )
                 }
                 chanAdapter.setItems(data.first.first)
                 movieAdapter.setItems(data.first.second)
@@ -164,10 +158,6 @@ class FavoritesActivity : ListScreenBase() {
             } catch (throwable: Throwable) {
                 if (throwable is kotlinx.coroutines.CancellationException) throw throwable
                 if (seq != loadSeq) return@launch
-                ErrorReporter.reportThrowable(
-                    this@FavoritesActivity, ErrorReporter.TYPE_FAVORITES_ERROR,
-                    "favorites", "load-favorites", throwable,
-                )
                 favEmptyChannels.visibility = View.VISIBLE
                 favEmptyMovies.visibility = View.VISIBLE
                 favEmptySeries.visibility = View.VISIBLE
@@ -182,11 +172,6 @@ class FavoritesActivity : ListScreenBase() {
                     UiData.content(this@FavoritesActivity).channelById(item.stableId)
                 }
                 if (channel == null) {
-                    ErrorReporter.reportTechnical(
-                        this@FavoritesActivity, ErrorReporter.TYPE_FAVORITES_ERROR,
-                        "favorites", "open-channel-missing",
-                        mapOf("kind" to "CHANNEL"),
-                    )
                     return@launch
                 }
                 openPlayer(
@@ -199,11 +184,6 @@ class FavoritesActivity : ListScreenBase() {
                 )
             } catch (throwable: Throwable) {
                 if (throwable is kotlinx.coroutines.CancellationException) throw throwable
-                ErrorReporter.reportThrowable(
-                    this@FavoritesActivity, ErrorReporter.TYPE_FAVORITES_ERROR,
-                    "favorites", "open-channel", throwable,
-                    mapOf("kind" to "CHANNEL"),
-                )
             }
         }
     }
@@ -220,11 +200,6 @@ class FavoritesActivity : ListScreenBase() {
 
     private fun removeFav(kind: M3uParser.ContentKind, item: FavRowAdapter.FavRowItem) {
         val profileId = favProfileIds[item.stableId] ?: run {
-            ErrorReporter.reportTechnical(
-                this, ErrorReporter.TYPE_FAVORITES_ERROR,
-                "favorites", "remove-missing-profile",
-                mapOf("kind" to kind.name),
-            )
             return
         }
         write(area = "favorites", operation = "remove-${kind.name.lowercase()}") {

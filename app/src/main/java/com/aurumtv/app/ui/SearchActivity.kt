@@ -12,7 +12,6 @@ import androidx.recyclerview.widget.RecyclerView
 import com.aurumtv.app.R
 import com.aurumtv.app.data.ContentStore
 import com.aurumtv.app.data.M3uParser
-import com.aurumtv.app.report.ErrorReporter
 import com.aurumtv.app.settings.KidsLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -139,10 +138,6 @@ class SearchActivity : ListScreenBase() {
             } catch (throwable: Throwable) {
                 if (throwable is kotlinx.coroutines.CancellationException) throw throwable
                 if (seq != emptyLoadSeq) return@launch
-                ErrorReporter.reportThrowable(
-                    this@SearchActivity, ErrorReporter.TYPE_SEARCH_ERROR,
-                    "search", "load-empty-sections", throwable,
-                )
                 showEmpty()
             }
         }
@@ -236,11 +231,6 @@ class SearchActivity : ListScreenBase() {
                 if (seq != searchSeq) return@launch
                 // Query text itself is user input and is never reported;
                 // only its length bucket is technical metadata.
-                ErrorReporter.reportThrowable(
-                    this@SearchActivity, ErrorReporter.TYPE_SEARCH_ERROR,
-                    "search", "run-search", throwable,
-                    mapOf("queryLength" to query.trim().length.toString()),
-                )
                 searchEmpty.visibility = View.GONE
                 searchGrouped.visibility = View.GONE
                 searchEmptyResults.visibility = View.VISIBLE
@@ -267,19 +257,9 @@ class SearchActivity : ListScreenBase() {
                         }
                     } catch (throwable: Throwable) {
                         if (throwable is kotlinx.coroutines.CancellationException) throw throwable
-                        ErrorReporter.reportThrowable(
-                            this@SearchActivity, ErrorReporter.TYPE_SEARCH_ERROR,
-                            "search", "open-channel", throwable,
-                            mapOf("kind" to "CHANNEL"),
-                        )
                         null
                     }
                     if (channel == null) {
-                        ErrorReporter.reportTechnical(
-                            this@SearchActivity, ErrorReporter.TYPE_SEARCH_ERROR,
-                            "search", "open-channel-missing",
-                            mapOf("kind" to "CHANNEL"),
-                        )
                         return@launch
                     }
                     ParentalGate.openIfUnlocked(this@SearchActivity, item.isLocked) {

@@ -10,7 +10,6 @@ import androidx.recyclerview.widget.RecyclerView
 import com.aurumtv.app.R
 import com.aurumtv.app.data.ContentStore
 import com.aurumtv.app.data.SourceImport
-import com.aurumtv.app.report.ErrorReporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -108,10 +107,6 @@ class ProfileActivity : ListScreenBase() {
                 }
             } catch (throwable: Throwable) {
                 if (throwable is kotlinx.coroutines.CancellationException) throw throwable
-                ErrorReporter.reportThrowable(
-                    this@ProfileActivity, ErrorReporter.TYPE_PROFILE_ERROR,
-                    "profiles", "count-before-add", throwable,
-                )
                 toast(R.string.loading_error)
                 return@launch
             }
@@ -138,10 +133,6 @@ class ProfileActivity : ListScreenBase() {
                 }
             } catch (throwable: Throwable) {
                 if (throwable is kotlinx.coroutines.CancellationException) throw throwable
-                ErrorReporter.reportThrowable(
-                    this@ProfileActivity, ErrorReporter.TYPE_PROFILE_ERROR,
-                    "profiles", "run-import", throwable,
-                )
                 toast(R.string.list_load_error)
             }
         }
@@ -157,10 +148,6 @@ class ProfileActivity : ListScreenBase() {
                 }
             } catch (throwable: Throwable) {
                 if (throwable is kotlinx.coroutines.CancellationException) throw throwable
-                ErrorReporter.reportThrowable(
-                    this@ProfileActivity, ErrorReporter.TYPE_PROFILE_ERROR,
-                    "profiles", if (enabled) "enable" else "disable", throwable,
-                )
                 withContext(Dispatchers.Main) { toast(R.string.loading_error) }
             }
         }
@@ -188,10 +175,6 @@ class ProfileActivity : ListScreenBase() {
                         withContext(Dispatchers.Main) { loadCards() }
                     } catch (throwable: Throwable) {
                         if (throwable is kotlinx.coroutines.CancellationException) throw throwable
-                        ErrorReporter.reportThrowable(
-                            this@ProfileActivity, ErrorReporter.TYPE_PROFILE_ERROR,
-                            "profiles", "delete", throwable,
-                        )
                         withContext(Dispatchers.Main) { toast(R.string.loading_error) }
                     }
                 }

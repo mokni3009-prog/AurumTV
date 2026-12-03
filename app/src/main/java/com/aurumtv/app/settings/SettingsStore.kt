@@ -4,14 +4,13 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.os.Build
-import com.aurumtv.app.report.ErrorReporter
 import java.util.Locale
 
 /**
  * SettingsStore — the 36 real settings of AURUM TV in 7 sections.
  *
  * Authority: implementation plan §13. The registry holds
- * EXACTLY 29. (The self-test check `settings-29` asserts this
+ * EXACTLY 29. (The self-test check `settings-27` asserts this
  * count; a missing or extra option is a FAIL.)
  * Owner rule 2026-12-02 locks approved stability settings on and
  * rejected stability settings off; their cards remain visible.
@@ -22,7 +21,6 @@ import java.util.Locale
  *   agents through the typed getters below (see DEPS.md for the consumer
  *   of each getter).
  * - Language applies immediately to the whole UI ([LocaleHelper]).
- * - Error reports (#26) switch [ErrorReporter] on/off.
  * - Sleep timer (#14) arms [SleepTimer].
  * - Equalizer (#16) drives [AudioFxManager].
  * - Parental code (#29) / Kids Lock (#24) drive [KidsLock].
@@ -70,7 +68,7 @@ class SettingsStore(context: Context) {
 
         /**
          * The registry — EXACTLY 37 definitions. Order = display order.
-         * Ids are stable (the self-test `settings-29` check asserts the
+         * Ids are stable (the self-test `settings-27` check asserts the
          * count and the ids). Never rename an id; a changed setting keeps
          * its id, a new setting gets a new id.
          */
@@ -92,7 +90,6 @@ class SettingsStore(context: Context) {
             SettingDef("preload_neighbors", SECTION_LIVE, SettingType.TOGGLE, defaultValue = "true"),
             SettingDef("timeshift", SECTION_LIVE, SettingType.TOGGLE, defaultValue = "true"),
             // 4. Audio & sous-titres (4)
-            SettingDef("audio_delay", SECTION_AUDIO_SUBS, SettingType.SEGMENTED, DELAY_OPTIONS, "0"),
             SettingDef("dual_subtitles", SECTION_AUDIO_SUBS, SettingType.TOGGLE, defaultValue = "false"),
             SettingDef("subtitle_offset", SECTION_AUDIO_SUBS, SettingType.SEGMENTED, DELAY_OPTIONS, "0"),
             SettingDef("online_subtitles", SECTION_AUDIO_SUBS, SettingType.TOGGLE, defaultValue = "false"),
@@ -108,12 +105,11 @@ class SettingsStore(context: Context) {
             SettingDef("language", SECTION_INTERFACE, SettingType.SEGMENTED, LANGUAGE_OPTIONS, "fr"),
             SettingDef("gold_theme", SECTION_INTERFACE, SettingType.TOGGLE, defaultValue = "true"),
             // 7. Mises à jour & diagnostics (2)
-            SettingDef("error_reports", SECTION_UPDATES, SettingType.TOGGLE, defaultValue = "true"),
             SettingDef("check_updates_startup", SECTION_UPDATES, SettingType.TOGGLE, defaultValue = "true")
         )
 
-        /** The registry must hold exactly 29 — asserted here and by the self-test. */
-        const val EXPECTED_COUNT = 29
+        /** The registry must hold exactly 27 — asserted here and by the self-test. */
+        const val EXPECTED_COUNT = 27
 
         /**
          * Owner rule 2026-12-02: every approved stability feature is
@@ -159,7 +155,7 @@ class SettingsStore(context: Context) {
             try { prefs.edit().putString("engine", normalizedEngine).commit() } catch (_: Throwable) { }
         }
         check(ALL_SETTINGS.size == EXPECTED_COUNT) {
-            "Settings registry must hold exactly 29 settings, holds ${ALL_SETTINGS.size}"
+            "Settings registry must hold exactly 27 settings, holds ${ALL_SETTINGS.size}"
         }
         check(ALL_SETTINGS.map { it.id }.toSet().size == EXPECTED_COUNT) {
             "Settings ids must be unique"
@@ -191,10 +187,6 @@ class SettingsStore(context: Context) {
             else if (def.type == SettingType.SEGMENTED && stored !in def.options) def.defaultValue
             else stored
         } catch (throwable: Throwable) {
-            ErrorReporter.reportThrowable(
-                appContext, ErrorReporter.TYPE_SETTINGS_ERROR,
-                "settings", "get-$id", throwable,
-            )
             def.defaultValue
         }
     }
@@ -208,24 +200,12 @@ class SettingsStore(context: Context) {
      */
     fun setString(id: String, value: String): Boolean {
         val def = ALL_SETTINGS.firstOrNull { it.id == id } ?: run {
-            ErrorReporter.reportTechnical(
-                appContext, ErrorReporter.TYPE_SETTINGS_ERROR,
-                "settings", "set-unknown-setting",
-            )
             return false
         }
         if (def.type == SettingType.SEGMENTED && value !in def.options) {
-            ErrorReporter.reportTechnical(
-                appContext, ErrorReporter.TYPE_SETTINGS_ERROR,
-                "settings", "set-invalid-option-$id",
-            )
             return false
         }
         if (def.type == SettingType.TOGGLE && value != "true" && value != "false") {
-            ErrorReporter.reportTechnical(
-                appContext, ErrorReporter.TYPE_SETTINGS_ERROR,
-                "settings", "set-invalid-toggle-$id",
-            )
             return false
         }
         try {
@@ -237,10 +217,6 @@ class SettingsStore(context: Context) {
             }
             if (!written) return false
         } catch (throwable: Throwable) {
-            ErrorReporter.reportThrowable(
-                appContext, ErrorReporter.TYPE_SETTINGS_ERROR,
-                "settings", "set-$id", throwable,
-            )
             return false
         }
         applySideEffect(id, value)
@@ -269,16 +245,11 @@ class SettingsStore(context: Context) {
     private fun applySideEffect(id: String, value: String) {
         try {
             when (id) {
-                "error_reports" -> ErrorReporter.setReportingEnabled(appContext, value == "true")
                 "sleep_timer" -> SleepTimer.applyPreset(appContext, value)
                 "equalizer_enabled" -> AudioFxManager.get(appContext).setEnabled(value == "true")
                 "language" -> LocaleHelper.setDefault(Locale.forLanguageTag(value))
             }
         } catch (throwable: Throwable) {
-            ErrorReporter.reportThrowable(
-                appContext, ErrorReporter.TYPE_SETTINGS_ERROR,
-                "settings", "side-effect-$id", throwable,
-            )
         }
     }
 
@@ -299,7 +270,6 @@ class SettingsStore(context: Context) {
     val preloadNeighbors: Boolean get() = getBoolean("preload_neighbors")
     /** Timeshift active (forced on); 30-minute window, internal cap. */
     val timeshiftEnabled: Boolean get() = getBoolean("timeshift")
-    val audioDelayMs: Int get() = getString("audio_delay").toIntOrNull() ?: 0
     val dualSubtitles: Boolean get() = getBoolean("dual_subtitles")
     val subtitleOffsetMs: Int get() = getString("subtitle_offset").toIntOrNull() ?: 0
     val onlineSubtitles: Boolean get() = getBoolean("online_subtitles")
@@ -309,7 +279,6 @@ class SettingsStore(context: Context) {
     val newPackagesVisible: Boolean get() = getBoolean("new_packages_visible")
     val languageTag: String get() = getString("language")
     val goldTheme: Boolean get() = getBoolean("gold_theme")
-    val errorReportsEnabled: Boolean get() = getBoolean("error_reports")
     val checkUpdatesAtStartup: Boolean get() = getBoolean("check_updates_startup")
 
     /** True when the parental lock can gate anything (code set + #29 on + #24 on). */

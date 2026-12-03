@@ -2,7 +2,6 @@ package com.aurumtv.app.data
 
 import kotlinx.coroutines.CancellationException
 import androidx.room.withTransaction
-import com.aurumtv.app.report.ErrorReporter
 import java.util.UUID
 
 /**
@@ -136,16 +135,9 @@ class ProfileManager(private val db: AppDatabase) {
             }
             Result.success(profile)
         } catch (e: ProfileCapException) {
-            ErrorReporter.reportTechnical(
-                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "create-cap-reached",
-                mapOf("maxProfiles" to MAX_PROFILES.toString()),
-            )
             Result.failure(IllegalStateException(MSG_CAP_REACHED))
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
-            ErrorReporter.reportThrowable(
-                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "create", t,
-            )
             // Throwable, not Exception — OutOfMemoryError must not escape.
             // Log only the error TYPE, never the sourceRef.
             Result.failure(IllegalStateException(MSG_CREATE_FAILED))
@@ -155,13 +147,6 @@ class ProfileManager(private val db: AppDatabase) {
     /** Validation, in order (§5.1–§5.3). Stops at the first failure. */
     private suspend fun validate(input: ProfileInput, excludeId: String = ""): Result<Unit> {
         fun fail(error: Throwable): Result<Unit> {
-            ErrorReporter.reportTechnical(
-                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "validate",
-                mapOf(
-                    "sourceType" to input.sourceType.name,
-                    "errorClass" to error.javaClass.simpleName,
-                ),
-            )
             return fail(error)
         }
         val name = input.name.trim()
@@ -224,9 +209,6 @@ class ProfileManager(private val db: AppDatabase) {
             Result.success(profileDao.byId(profileId) ?: existing)
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
-            ErrorReporter.reportThrowable(
-                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "editSource", t,
-            )
             Result.failure(IllegalStateException("Échec de la modification: veuillez réessayer"))
         }
     }
@@ -244,9 +226,6 @@ class ProfileManager(private val db: AppDatabase) {
             Result.success(Unit)
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
-            ErrorReporter.reportThrowable(
-                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "rename", t,
-            )
             Result.failure(IllegalStateException("Échec du renommage: veuillez réessayer"))
         }
     }
@@ -260,9 +239,6 @@ class ProfileManager(private val db: AppDatabase) {
             Result.success(Unit)
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
-            ErrorReporter.reportThrowable(
-                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "setEnabled", t,
-            )
             Result.failure(IllegalStateException("Modification impossible. Réessayez."))
         }
     }
@@ -277,9 +253,6 @@ class ProfileManager(private val db: AppDatabase) {
             Result.success(Unit)
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
-            ErrorReporter.reportThrowable(
-                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "setEnabledBulk", t,
-            )
             Result.failure(IllegalStateException("Modification impossible. Réessayez."))
         }
     }
@@ -340,9 +313,6 @@ class ProfileManager(private val db: AppDatabase) {
             Result.success(Unit)
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
-            ErrorReporter.reportThrowable(
-                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "delete", t,
-            )
             Result.failure(IllegalStateException("Suppression impossible. Réessayez."))
         }
     }
@@ -503,9 +473,6 @@ class ProfileManager(private val db: AppDatabase) {
             Result.success(Unit)
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
-            ErrorReporter.reportThrowable(
-                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "resetManagement", t,
-            )
             Result.failure(IllegalStateException("Réinitialisation impossible. Réessayez."))
         }
     }
@@ -547,9 +514,6 @@ class ProfileManager(private val db: AppDatabase) {
             Result.success(pkg)
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
-            ErrorReporter.reportThrowable(
-                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "addUserPackage", t,
-            )
             Result.failure(IllegalStateException("Création impossible. Réessayez."))
         }
     }
@@ -575,9 +539,6 @@ class ProfileManager(private val db: AppDatabase) {
             Result.success(Unit)
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
-            ErrorReporter.reportThrowable(
-                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "moveChannels", t,
-            )
             Result.failure(IllegalStateException("Déplacement impossible. Réessayez."))
         }
     }
@@ -610,9 +571,6 @@ class ProfileManager(private val db: AppDatabase) {
             Result.success(Unit)
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
-            ErrorReporter.reportThrowable(
-                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "hideItems", t,
-            )
             Result.failure(IllegalStateException("Modification impossible. Réessayez."))
         }
     }
@@ -625,9 +583,6 @@ class ProfileManager(private val db: AppDatabase) {
             Result.success(Unit)
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
-            ErrorReporter.reportThrowable(
-                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "unhideItems", t,
-            )
             Result.failure(IllegalStateException("Modification impossible. Réessayez."))
         }
     }
@@ -676,9 +631,6 @@ class ProfileManager(private val db: AppDatabase) {
             Result.success(Unit)
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
-            ErrorReporter.reportThrowable(
-                ErrorReporter.TYPE_PROFILE_ERROR, "profiles", "saveUserOrder", t,
-            )
             Result.failure(IllegalStateException("Modification impossible. Réessayez."))
         }
     }

@@ -16,7 +16,6 @@ import com.aurumtv.app.R
 import com.aurumtv.app.data.ContentStore
 import com.aurumtv.app.data.M3uParser
 import com.aurumtv.app.data.ProfileManager
-import com.aurumtv.app.report.ErrorReporter
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -69,11 +68,6 @@ class ManagementPanel : DialogFragment() {
     private val mgmtExceptionHandler = CoroutineExceptionHandler { _, throwable ->
         if (throwable !is kotlinx.coroutines.CancellationException) {
             context?.let {
-                ErrorReporter.reportThrowable(
-                    it, ErrorReporter.TYPE_MANAGEMENT_ERROR,
-                    "management", "coroutine", throwable,
-                    mapOf("targetKind" to targetKind.name, "kind" to kindName, "mode" to mode.name),
-                )
             }
         }
     }
@@ -313,11 +307,6 @@ class ManagementPanel : DialogFragment() {
                 }
                 result.onSuccess { onChanged?.invoke(); dismiss() }
                 result.onFailure { throwable ->
-                    ErrorReporter.reportThrowable(
-                        host, ErrorReporter.TYPE_MANAGEMENT_ERROR,
-                        "management", "add-user-package", throwable,
-                        mapOf("kind" to kindName),
-                    )
                 }
             }
         }.show(host.supportFragmentManager, "new_pkg")

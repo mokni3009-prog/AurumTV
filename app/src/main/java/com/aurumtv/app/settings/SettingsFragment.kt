@@ -379,11 +379,11 @@ class SettingsFragment : Fragment() {
                 "reset_lists",
             ),
             SettingsStore.SECTION_AUDIO_SUBS to listOf(
-                "audio_delay", "dual_subtitles", "subtitle_offset",
+                "dual_subtitles", "subtitle_offset",
                 "online_subtitles", "equalizer_enabled",
             ),
             SettingsStore.SECTION_UPDATES to listOf(
-                "error_reports", "check_updates_startup",
+                "check_updates_startup",
             ),
         )
 
@@ -729,7 +729,6 @@ private fun settingTitleRes(id: String): Int = when (id) {
     "live_latency" -> R.string.setting_live_latency
     "preload_neighbors" -> R.string.setting_preload
     "timeshift" -> R.string.setting_timeshift
-    "audio_delay" -> R.string.setting_audio_delay
     "dual_subtitles" -> R.string.setting_dual_subtitles
     "subtitle_offset" -> R.string.setting_subtitle_offset
     "online_subtitles" -> R.string.setting_online_subtitles
@@ -742,7 +741,6 @@ private fun settingTitleRes(id: String): Int = when (id) {
     "reset_lists" -> R.string.setting_reset_lists
     "language" -> R.string.setting_language
     "gold_theme" -> R.string.setting_gold_theme
-    "error_reports" -> R.string.setting_error_reports
     "check_updates_startup" -> R.string.setting_check_updates
     else -> R.string.setting_unknown
 }
@@ -763,7 +761,6 @@ private fun settingSummaryRes(id: String): Int = when (id) {
     "live_latency" -> R.string.summary_live_latency
     "preload_neighbors" -> R.string.summary_preload
     "timeshift" -> R.string.summary_timeshift
-    "audio_delay" -> R.string.summary_audio_delay
     "dual_subtitles" -> R.string.summary_dual_subtitles
     "subtitle_offset" -> R.string.summary_subtitle_offset
     "online_subtitles" -> R.string.summary_online_subtitles
@@ -776,7 +773,6 @@ private fun settingSummaryRes(id: String): Int = when (id) {
     "reset_lists" -> R.string.summary_reset_lists
     "language" -> R.string.summary_language
     "gold_theme" -> R.string.summary_gold_theme
-    "error_reports" -> R.string.summary_error_reports
     "check_updates_startup" -> R.string.summary_check_updates
     else -> R.string.summary_unknown
 }
@@ -793,7 +789,7 @@ private fun segmentedValueLabel(context: Context, id: String, value: String): St
     "live_latency" -> context.getString(R.string.value_seconds, value)
     "sleep_timer" -> if (value == "off") context.getString(R.string.value_off)
         else context.getString(R.string.value_minutes, value)
-    "audio_delay", "subtitle_offset" -> when (value) {
+    "subtitle_offset" -> when (value) {
         "0" -> "0 ms"
         else -> "$value ms"
     }

@@ -16,7 +16,6 @@ import com.aurumtv.app.data.EpisodeEntity
 import com.aurumtv.app.data.M3uParser
 import com.aurumtv.app.data.PackageEntity
 import com.aurumtv.app.data.SeriesEntity
-import com.aurumtv.app.report.ErrorReporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -284,16 +283,6 @@ class SeriesActivity : ListScreenBase() {
                 showItemRows()
                 seriesEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
                 if (page == 0 && items.isEmpty() && packages.isNotEmpty()) {
-                    ErrorReporter.reportTechnical(
-                        this@SeriesActivity, ErrorReporter.TYPE_CONTENT_EMPTY,
-                        "series", "empty-content-page",
-                        mapOf(
-                            "kind" to "SERIES",
-                            "packageCount" to packages.size.toString(),
-                            "totalCount" to totalCount.toString(),
-                            "allPackages" to (pkgId == ContentStore.ALL_PACKAGES_ID).toString(),
-                        ),
-                    )
                 }
                 if (page == 0 && items.isNotEmpty()) {
                     selectedItem = items[0]
@@ -323,11 +312,6 @@ class SeriesActivity : ListScreenBase() {
                 if (seq != contentLoadSeq) return@launch
                 itemLoading = false
                 loadedPackageId = null
-                ErrorReporter.reportThrowable(
-                    this@SeriesActivity, ErrorReporter.TYPE_CONTENT_LOAD_ERROR,
-                    "series", "load-series-page-$page", throwable,
-                    mapOf("kind" to "SERIES", "packageCount" to packages.size.toString()),
-                )
                 (seriesEmpty as TextView).setText(R.string.loading_error)
                 seriesEmpty.visibility = View.VISIBLE
                 detailPanel.visibility = View.GONE
@@ -407,21 +391,11 @@ class SeriesActivity : ListScreenBase() {
                 episodesBySeason = episodes.groupBy { it.season ?: 1 }.toSortedMap()
                 selectedSeason = episodesBySeason.keys.firstOrNull() ?: 1
                 if (episodes.isEmpty()) {
-                    ErrorReporter.reportTechnical(
-                        this@SeriesActivity, ErrorReporter.TYPE_CONTENT_EMPTY,
-                        "series", "empty-episodes",
-                        mapOf("kind" to "SERIES", "episodeCount" to "0"),
-                    )
                 }
                 showSeasonSeg()
             } catch (throwable: Throwable) {
                 if (throwable is kotlinx.coroutines.CancellationException) throw throwable
                 if (seq != episodeLoadSeq) return@launch
-                ErrorReporter.reportThrowable(
-                    this@SeriesActivity, ErrorReporter.TYPE_CONTENT_LOAD_ERROR,
-                    "series", "load-episodes", throwable,
-                    mapOf("kind" to "SERIES"),
-                )
                 episodesBySeason = emptyMap()
                 showSeasonSeg()
             }
@@ -511,19 +485,9 @@ class SeriesActivity : ListScreenBase() {
                     selectedSeason = first.season ?: 1
                     openEpisode(first)
                 } else {
-                    ErrorReporter.reportTechnical(
-                        this@SeriesActivity, ErrorReporter.TYPE_CONTENT_EMPTY,
-                        "series", "double-click-no-episode",
-                        mapOf("kind" to "SERIES", "episodeCount" to "0"),
-                    )
                 }
             } catch (throwable: Throwable) {
                 if (throwable is kotlinx.coroutines.CancellationException) throw throwable
-                ErrorReporter.reportThrowable(
-                    this@SeriesActivity, ErrorReporter.TYPE_CONTENT_LOAD_ERROR,
-                    "series", "open-first-episode", throwable,
-                    mapOf("kind" to "SERIES"),
-                )
             }
         }
     }

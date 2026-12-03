@@ -8,7 +8,6 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.aurumtv.app.R
-import com.aurumtv.app.report.ErrorReporter
 
 /**
  * Search result / continue-watching row (prototype .sr-row): thumb +

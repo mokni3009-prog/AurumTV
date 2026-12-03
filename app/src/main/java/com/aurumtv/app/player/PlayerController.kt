@@ -20,8 +20,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import com.aurumtv.app.report.ErrorReporter
-import com.aurumtv.app.report.LiveStabilityProbe
 
 /**
  * The API the UI layer (`PlayerActivity`) consumes. This is the exact
@@ -130,11 +128,6 @@ class PlayerController(
 
     fun attachSurface(surface: Surface) {
         if (!surface.isValid) {
-            ErrorReporter.reportTechnical(
-                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                "player", "surface-invalid-on-attach",
-                mapOf("engine" to (activeEngine?.id?.name ?: "none")),
-            )
             return
         }
         this.surface = surface
@@ -169,22 +162,9 @@ class PlayerController(
         _state.value = PlayerState.Buffering
         playbackJob = scope.launch {
             if (!previewMode) {
-                ErrorReporter.setPhase("playing")
-                ErrorReporter.markPlaybackStart(
-                    appContext, engineMode.name.lowercase(), item.isLive,
-                )
             }
             val firstEngine = coordinator.beginPlayback(item, engineMode)
             if (firstEngine == null) {
-                ErrorReporter.reportTechnical(
-                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                    "playback", "circuit-breaker-open",
-                    mapOf(
-                        "engineMode" to engineMode.name,
-                        "isLive" to item.isLive.toString(),
-                    ),
-                )
-                if (!previewMode) ErrorReporter.clearPlaybackMarker(appContext)
                 _state.value = PlayerState.Error(coordinator.breakerMessage(item))
                 return@launch
             }
@@ -341,7 +321,6 @@ class PlayerController(
         startPositionMs: Long,
     ): AttemptOutcome {
         // Per-engine monitor: report the actual selected engine.
-        LiveStabilityProbe.onPlaybackStart(appContext, engine.id.name, item.isLive)
         awaitSurfaceBeforePrepare(item)
         engine.prepare(item, startPositionMs)
         val outcome = waitForFirstFrame(engine, item)
@@ -355,25 +334,7 @@ class PlayerController(
                 // Audio-only technique failure only on evidence of
                 // audio actually playing without a video frame.
                 if (diagnostic["audioPlaying"] == "true") {
-                    LiveStabilityProbe.onAudioOnly(appContext, engine.id.name)
                 }
-                if (StabilityDecisionPolicy.shouldReportNoRenderedFrame(
-                        attemptStillActive = activeEngine === engine,
-                        surfaceAttached = surface?.isValid == true,
-                    )
-                ) ErrorReporter.reportTechnical(
-                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                    "player", "no-rendered-video-frame",
-                    buildMap {
-                        put("engine", engine.id.name)
-                        put("expected", "rendered-video-frame")
-                        put("actual", engine.state.value.javaClass.simpleName)
-                        put("surfaceAttached", (surface?.isValid == true).toString())
-                        put("live", item.isLive.toString())
-                        put("preview", previewMode.toString())
-                        putAll(diagnostic)
-                    },
-                )
                 // A prepare stall is not proof of an engine crash:
                 // network/container/load-retry evidence lives in the
                 // diagnostic. Unknown never switches engine.
@@ -507,7 +468,6 @@ class PlayerController(
                 startObserver(engine, item, engineId)
             }
             is AttemptOutcome.Ended -> {
-                if (!previewMode) ErrorReporter.clearPlaybackMarker(appContext)
                 _state.value = PlayerState.Ended
             }
             is AttemptOutcome.Failed -> {
@@ -518,15 +478,6 @@ class PlayerController(
                 if (outcome.error is PlaybackError.SourceDead) {
                     maybeDeleteDeadSource(item)
                 }
-                LiveStabilityProbe.onGiveUp(appContext, engineId.name)
-                ErrorReporter.reportEngineGiveUp(
-                    appContext,
-                    StabilityDecisionPolicy.formatGiveUpChain(
-                        listOf(engineId.name to outcome.error.javaClass.simpleName),
-                    ),
-                    true,
-                )
-                if (!previewMode) ErrorReporter.clearPlaybackMarker(appContext)
                 releaseActiveEngine()
                 _state.value = PlayerState.Error(
                     (decision as? StabilityCoordinator.RecoveryDecision.Fail)
@@ -553,11 +504,6 @@ class PlayerController(
                     if (_state.value is PlayerState.Playing) {
                         _state.value = PlayerState.Buffering
                     }
-                    ErrorReporter.reportTechnical(
-                        appContext, ErrorReporter.TYPE_NETWORK_ERROR,
-                        "playback", "network-lost",
-                        mapOf("engine" to (activeEngine?.id?.name ?: "none")),
-                    )
                 }
             }
 
@@ -567,11 +513,6 @@ class PlayerController(
                     networkLostDuringPlayback = false
                     val engine = activeEngine ?: return@launch
                     if (pausedByUser) return@launch
-                    ErrorReporter.reportTechnical(
-                        appContext, ErrorReporter.TYPE_NETWORK_ERROR,
-                        "playback", "network-returned",
-                        mapOf("engine" to engine.id.name),
-                    )
                     retryWakeup?.complete(Unit)
                 }
             }
@@ -618,14 +559,6 @@ class PlayerController(
                 val deleted = com.aurumtv.app.data.ContentStore(
                     com.aurumtv.app.data.AppDatabase.build(appContext),
                 ).deleteDeadSource(item.url)
-                ErrorReporter.reportTechnical(
-                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                    "playback", "dead-source-deleted",
-                    mapOf(
-                        "deletedRows" to deleted.toString(),
-                        "isLive" to item.isLive.toString(),
-                    ),
-                )
             }
         }
     }
@@ -652,21 +585,6 @@ class PlayerController(
         // The giveup report still follows a terminal failure.
         val diagnostic = runCatching { engine.prepareDiagnostic() }
             .getOrDefault(emptyMap())
-        ErrorReporter.reportTechnical(
-            appContext, ErrorReporter.TYPE_ENGINE_ERROR,
-            "playback", "engine-failure",
-            buildMap {
-                put("engine", engineId.name)
-                put("engineMode", engineMode.name)
-                put("errorClass", error.javaClass.simpleName)
-                put("detail", detail)
-                put("isLive", item.isLive.toString())
-                put("preview", previewMode.toString())
-                put("extensionClass", extensionClass(item.url))
-                if (httpStatus != null) put("httpStatus", httpStatus.toString())
-                putAll(diagnostic)
-            },
-        )
     }
 
     /** Mid-playback engine failure: the coordinator verdict ends it in Fail. */
@@ -756,22 +674,12 @@ class PlayerController(
             val validSurface = surface?.takeIf { it.isValid }
             if (surface != null && validSurface == null) {
                 surface = null
-                ErrorReporter.reportTechnical(
-                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                    "player", "surface-invalid-on-engine-create",
-                    mapOf("engine" to engineId.name),
-                )
             }
             validSurface?.let { engine.attachSurface(it) }
             engine.setVolumePercent(volumePercent)
             (engine as? ExoEngine)?.setSubtitleView(subtitleView)
             return engine
         } catch (throwable: Throwable) {
-            ErrorReporter.reportThrowable(
-                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                "playback", "create-engine", throwable,
-                mapOf("engine" to engineId.name),
-            )
             throw throwable
         }
     }
@@ -782,10 +690,6 @@ class PlayerController(
         try {
             engine?.release()
         } catch (throwable: Throwable) {
-            ErrorReporter.reportThrowable(
-                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                "playback", "release-engine", throwable,
-            )
         }
     }
 

@@ -2,7 +2,6 @@ package com.aurumtv.app.data
 
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
-import com.aurumtv.app.report.ErrorReporter
 
 /**
  * Read access for the UI — packages, channels, movies, series,
@@ -281,10 +280,6 @@ class ContentStore(private val db: AppDatabase) {
                 }
             }
         } catch (t: Throwable) {
-            ErrorReporter.reportThrowable(
-                ErrorReporter.TYPE_FAVORITES_ERROR, "favorites", "toggle-favorite", t,
-                mapOf("kind" to kind.name),
-            )
             Result.failure(IllegalStateException("Modification impossible. Réessayez."))
         }
     }

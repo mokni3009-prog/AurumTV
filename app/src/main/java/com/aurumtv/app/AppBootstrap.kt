@@ -4,8 +4,6 @@ import android.app.Application
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import com.aurumtv.app.report.CrashCatcher
-import com.aurumtv.app.report.ErrorReporter
 import com.aurumtv.app.selftest.SelfTestRunner
 import com.aurumtv.app.settings.KidsLock
 import com.aurumtv.app.settings.SettingsStore
@@ -21,13 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Order is the contract (`aurum-self-test` §3, `continuous-crash-catcher`
  * §2 — any code that runs before the catcher is unprotected):
  *
- * 1. [ErrorReporter.installCrashHandler] — FIRST. The uncaught-exception
  *    handler (chained, OOM-safe, disk-only, fsync queue).
- * 2. [CrashCatcher.startAnrWatchdog] — the main-thread ANR watchdog.
- * 3. [CrashCatcher.checkPreviousExits] — ApplicationExitInfo, background.
- * 4. [CrashCatcher.reportPreviousSessionIfNeeded] — session markers.
- * 5. [ErrorReporter.flushPendingReports] — drain the queue from last run.
- * 6. [CrashCatcher.registerBackgroundFlush] — ON_STOP drain.
  * 7. [SelfTestRunner.runAsync] — the automatic boot self-test (decision
  *    48): runs by itself, on Dispatchers.IO, concurrently with the
  *    splash (~2.2 s), never delays navigation, 10 s budget. A red
@@ -41,7 +33,6 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 10. [KidsLock.onAppStart] — a new cold start locks again: the unlock
  *     session is per-run only and is cleared here (process death clears
  *     it anyway; this is the explicit reset).
- * 11. [ErrorReporter.markSessionStart] — the session flag (commit()).
  *
  * Field ANR/init-failure fix (2026-12-02): only the crash handler,
  * ANR watchdog, background-flush lifecycle registration and KidsLock
@@ -63,10 +54,6 @@ object AppBootstrap {
         try {
             block()
         } catch (throwable: Throwable) {
-            ErrorReporter.reportThrowable(
-                context, ErrorReporter.TYPE_BOOTSTRAP_ERROR,
-                "bootstrap", name, throwable,
-            )
         }
     }
 
@@ -74,26 +61,18 @@ object AppBootstrap {
         if (!started.compareAndSet(false, true)) return
         val context = app.applicationContext
         val initStartedAtMs = SystemClock.elapsedRealtime()
-        step(context, "install-crash-handler") { ErrorReporter.installCrashHandler(context) }
-        step(context, "anr-watchdog") { CrashCatcher.startAnrWatchdog(context) }
-        step(context, "background-flush") { CrashCatcher.registerBackgroundFlush(app) }
         step(context, "kids-lock") { KidsLock.onAppStart() }
         Thread {
             step(context, "reporting-setting") {
                 val store = SettingsStore(context)
-                ErrorReporter.setReportingEnabled(context, store.errorReportsEnabled)
             }
-            step(context, "previous-exits") { CrashCatcher.checkPreviousExits(context) }
             step(context, "previous-session") {
-                CrashCatcher.reportPreviousSessionIfNeeded(context)
             }
             // Immediately after the previous-session read (same thread,
             // read-before-write preserved): minimise the window where a
             // death would leave the previous marker in place.
             step(context, "session-marker") {
-                ErrorReporter.markSessionStart(context, "startup")
             }
-            step(context, "flush-reports") { ErrorReporter.flushPendingReports(context) }
             step(context, "self-test") { SelfTestRunner.runAsync(context) }
             step(context, "sleep-timer") { SleepTimer.rearmAfterRestart(context) }
             step(context, "update-check") {

@@ -38,11 +38,9 @@
     <string name="summary_preload">يجهز القناة التالية والسابقة أثناء التصفح للتنقل بسرعة أكبر.</string>
     <string name="summary_timeshift">يسمح بالرجوع أثناء البث المباشر (إيقاف و−10 ثوانٍ) بفضل مخزن مؤقت مدته 30 دقيقة.</string>
 
-    <string name="setting_audio_delay">تأخير الصوت</string>
     <string name="setting_dual_subtitles">ترجمة مزدوجة</string>
     <string name="setting_subtitle_offset">إزاحة الترجمة</string>
     <string name="setting_online_subtitles">البحث عن الترجمة على الإنترنت (OpenSubtitles)</string>
-    <string name="summary_audio_delay">يزيح الصوت عن الصورة (مفيد أيضًا للبلوتوث).</string>
     <string name="summary_dual_subtitles">يعرض لغتي ترجمة في نفس الوقت.</string>
     <string name="summary_subtitle_offset">يقدم الترجمة أو يؤخرها عن الصورة.</string>
     <string name="summary_online_subtitles">يبحث عن الترجمة على الإنترنت (يحتاج مفتاح OpenSubtitles الخاص بك). اختياري، مطفأ افتراضيًا.</string>
@@ -68,9 +66,7 @@
     <string name="summary_language">Français / English / العربية. تتغير الواجهة كلها دفعة واحدة.</string>
     <string name="summary_gold_theme">الهوية الذهبية الكاملة لـ AURUM TV على كل الواجهة.</string>
 
-    <string name="setting_error_reports">تقارير الأخطاء</string>
     <string name="setting_check_updates">التحقق من التحديثات عند البدء</string>
-    <string name="summary_error_reports">يرسل تقريرًا مجهولًا عند التعطل (بلا أي بيانات شخصية، وبلا أي رابط).</string>
     <string name="summary_check_updates">يتحقق من وجود نسخة جديدة عند البدء (التنزيل من GitHub).</string>
 
     <string name="setting_unknown">إعداد</string>

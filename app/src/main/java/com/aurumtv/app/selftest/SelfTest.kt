@@ -11,8 +11,6 @@ import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
 import com.aurumtv.app.R
-import com.aurumtv.app.report.CrashScrubber
-import com.aurumtv.app.report.ErrorReporter
 import com.aurumtv.app.settings.AudioFxManager
 import com.aurumtv.app.settings.KidsLock
 import com.aurumtv.app.settings.LocaleHelper
@@ -127,7 +125,7 @@ object SelfTest {
         val failedIds: List<String> get() = checks.filter { it.status == Status.FAIL }.map { it.id }
     }
 
-    /** Test hook: the catalogue size (CI asserts 38 — a silently dropped check is lost coverage). */
+    /** Test hook: the catalogue size (CI asserts 35 — a silently dropped check is lost coverage). */
     internal val checkCount: Int get() = CATALOGUE.size
 
     /** Test hook: the stable check ids. */
@@ -289,7 +287,6 @@ object SelfTest {
         spec("dns", "network") { env -> checkDns(env) },
         spec("stream", "network") { env -> checkStream(env) },
         spec("update", "network") { env -> checkUpdateEndpoint(env) },
-        spec("reporter", "network") { env -> checkReporterEndpoint(env) },
         // C. Media features
         spec("audio", "media") { env -> checkAudio(env) },
         spec("subs", "media") { env -> checkSubs(env) },
@@ -311,7 +308,7 @@ object SelfTest {
         spec("list-loading", "data") { env -> checkListLoading(env) },
         spec("search-fav-manage", "data") { env -> checkSearchFavManage(env) },
         // G. Settings & identity
-        spec("settings-29", "settings") { env -> checkSettings29(env) },
+        spec("settings-27", "settings") { env -> checkSettings27(env) },
         spec("settings-parental", "settings") { env -> checkSettingsParental(env) },
         spec("ua", "settings") { env -> checkUserAgent(env) },
         spec("language", "settings") { env -> checkLanguage(env) },
@@ -319,8 +316,6 @@ object SelfTest {
         spec("matrix", "stability") { env -> checkMatrix(env) },
         spec("coexist", "stability") { env -> checkCoexist(env) },
         spec("recovery-budgets", "stability") { env -> checkRecoveryBudgets(env) },
-        spec("scrub", "stability") { env -> checkScrub(env) },
-        spec("report-types", "stability") { env -> checkReportTypes(env) },
         // I. Notifications
         spec("notif", "notif") { env -> checkNotif(env) },
         // J. Sleep timer (the AURUM addition — the skill's table lists 39, minus eng-mpv)
@@ -328,7 +323,7 @@ object SelfTest {
     )
 
     init {
-        check(CATALOGUE.size == 38) { "Self-test catalogue must hold exactly 38 checks" }
+        check(CATALOGUE.size == 35) { "Self-test catalogue must hold exactly 35 checks" }
         check(CATALOGUE.map { it.id }.toSet().size == 38) { "Check ids must be unique" }
     }
 
@@ -515,19 +510,6 @@ object SelfTest {
         }
     }
 
-    private fun checkReporterEndpoint(env: Env): Check {
-        if (env.offline) return skip("reporter", "network", "offline")
-        val endpoint = ErrorReporter.REPORT_ENDPOINT_URL
-        if (!endpoint.endsWith("/report")) {
-            return fail("reporter", "network", "endpoint missing /report route")
-        }
-        return try {
-            val code = httpGetCode(endpoint, HTTP_CHECK_TIMEOUT_MS)
-            pass("reporter", "network", "report endpoint answered HTTP $code")
-        } catch (t: Throwable) {
-            fail("reporter", "network", t.javaClass.simpleName)
-        }
-    }
 
     private fun httpGetCode(url: String, timeoutMs: Int): Int {
         var conn: HttpURLConnection? = null
@@ -829,16 +811,8 @@ object SelfTest {
                 return fail("ui-monitor", "ui", "movement anomaly generation incomplete")
             }
             val specs = anomalies.map {
-                ErrorReporter.uiMovementReportSpec(
-                    "SelfTest", it.area, it.operation, it.action, it.expected, it.actual,
-                )
             }
             val expectedTypes = listOf(
-                ErrorReporter.TYPE_UI_RAIL,
-                ErrorReporter.TYPE_NAVIGATION_ERROR,
-                ErrorReporter.TYPE_UI_BUTTON,
-                ErrorReporter.TYPE_UI_ERROR,
-                ErrorReporter.TYPE_UI_ERROR,
             )
             if (specs.map { it.type } != expectedTypes ||
                 specs.any { it.extra["expected"].isNullOrBlank() || it.extra["actual"].isNullOrBlank() }
@@ -1022,7 +996,7 @@ object SelfTest {
         }
     }
 
-    private fun checkSettings29(env: Env): Check {
+    private fun checkSettings27(env: Env): Check {
         return try {
             val failures = mutableListOf<String>()
             if (SettingsStore.ALL_SETTINGS.size != SettingsStore.EXPECTED_COUNT) {
@@ -1036,10 +1010,10 @@ object SelfTest {
                     failures += "${def.id}: default '${def.defaultValue}' not in options"
                 }
             }
-            if (failures.isEmpty()) pass("settings-29", "settings", "exactly 29 settings")
-            else fail("settings-29", "settings", failures.joinToString("; "))
+            if (failures.isEmpty()) pass("settings-27", "settings", "exactly 27 settings")
+            else fail("settings-27", "settings", failures.joinToString("; "))
         } catch (t: Throwable) {
-            fail("settings-29", "settings", t.javaClass.simpleName)
+            fail("settings-27", "settings", t.javaClass.simpleName)
         }
     }
 
@@ -1369,65 +1343,7 @@ object SelfTest {
     }
 
 
-    private fun checkScrub(env: Env): Check {
-        return try {
-            // Adversarial: a dirty URL (playlist host + credentials +
-            // local path) comes out clean; MAC/IPv4/IPv6 cleaned; a clean
-            // message passes; a scrubbed report keeps the app package readable.
-            val failures = mutableListOf<String>()
-            val dirty = "GET https://user:pass@provider.example.com:8080/get.php?username=u&password=p&mac=AA:BB:CC:DD:EE:FF " +
-                "/storage/emulated/0/Download/list.m3u 192.168.1.10 2001:db8::1 test@example.com"
-            val cleaned = CrashScrubber.scrub(dirty)
-            if (cleaned == null) failures += "dirty input dropped instead of cleaned"
-            else if (CrashScrubber.containsUserData(cleaned)) failures += "user data survived scrubbing"
-            if (cleaned != null && cleaned.contains("provider.example.com")) failures += "host survived"
-            if (cleaned != null && cleaned.contains("AA:BB")) failures += "MAC survived"
-            val cleanMsg = "NullPointerException at PlayerController.play"
-            val cleanOut = CrashScrubber.scrub(cleanMsg)
-            if (cleanOut != cleanMsg) failures += "clean message altered"
-            val report = ErrorReporter.buildPayload("crash", "test", "stack", emptyMap(), env.context)
-            if (report == null) failures += "clean report refused"
-            else if (!report.contains("com.aurumtv.app")) failures += "package not readable in report"
-            if (failures.isEmpty()) pass("scrub", "stability", "adversarial scrub OK; package readable")
-            else fail("scrub", "stability", failures.joinToString("; "))
-        } catch (t: Throwable) {
-            fail("scrub", "stability", t.javaClass.simpleName)
-        }
-    }
 
-    private fun checkReportTypes(env: Env): Check {
-        return try {
-            // The engine / coordinator / UI report builders produce clean
-            // payloads (4 types, dirty URL cleaned). Transport is the
-            // continuous catcher. Built in-memory only — nothing enqueued.
-            val failures = mutableListOf<String>()
-            val payloads = listOf(
-                ErrorReporter.buildPayload("engine-error", "exo:NETWORK", null, mapOf("engine" to "exo"), env.context),
-                ErrorReporter.buildPayload("engine-giveup", "giveup", null, mapOf("engine" to "exo"), env.context),
-                ErrorReporter.buildPayload("engine-error", "vlc:DECODER", null, mapOf("engine" to "vlc"), env.context),
-                ErrorReporter.buildPayload("ui-rail", "rail fault", null, mapOf("activity" to "LiveTvActivity"), env.context)
-            )
-            if (payloads.any { it == null }) failures += "a report builder returned null"
-            // A dirty URL passed as a message must be cleaned, never sent raw.
-            val dirty = ErrorReporter.buildPayload(
-                "engine-error", "https://provider.example.com/secret.m3u8 failed", null, emptyMap(), env.context
-            )
-            if (dirty != null && dirty.contains("provider.example.com")) {
-                failures += "dirty URL survived in a report"
-            }
-            // Coverage inventory: every feature has a detector.
-            val cov = com.aurumtv.app.report.FeatureCoverage
-            if (cov.SETTINGS.size != 29) failures += "coverage settings=${cov.SETTINGS.size}"
-            if (cov.STABILITY.size != 218) failures += "coverage stability=${cov.STABILITY.size}"
-            if (cov.LIVE.size != 14) failures += "coverage live=${cov.LIVE.size}"
-            if (cov.ALL.any { it.detector.isBlank() }) failures += "coverage entry without detector"
-            if (cov.ALL.map { it.id }.toSet().size != cov.ALL.size) failures += "coverage ids not unique"
-            if (failures.isEmpty()) pass("report-types", "stability", "report types clean; coverage inventory complete")
-            else fail("report-types", "stability", failures.joinToString("; "))
-        } catch (t: Throwable) {
-            fail("report-types", "stability", t.javaClass.simpleName)
-        }
-    }
 
     // ------------------------------------------------------------------
     // I. Notifications
@@ -1635,7 +1551,6 @@ object SelfTestRunner {
                 "${result.skipped} skip in ${durationMs}ms" +
                 if (result.failed > 0) " — FAIL: ${result.failedIds.joinToString(",")}" else " — GREEN"
             Log.i(TAG, line)
-            ErrorReporter.log(context, "self-test", line)
         } catch (_: Throwable) { }
     }
 
@@ -1654,20 +1569,6 @@ object SelfTestRunner {
                     .take(120)
                 "${check.id}:${check.group}:${check.status.name}:$detail"
             }
-            ErrorReporter.report(
-                context.applicationContext,
-                ErrorReporter.TYPE_SELF_TEST,
-                if (result.green) "green" else "red",
-                mapOf(
-                    "passed" to result.passed.toString(),
-                    "failed" to result.failed.toString(),
-                    "skipped" to result.skipped.toString(),
-                    "total" to result.checks.size.toString(),
-                    "failedIds" to result.failedIds.joinToString(","),
-                    "durationMs" to durationMs.toString(),
-                    "checks" to checks,
-                )
-            )
         } catch (_: Throwable) { }
     }
 }

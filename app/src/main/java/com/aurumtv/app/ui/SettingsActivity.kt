@@ -7,7 +7,6 @@ import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import com.aurumtv.app.R
 import com.aurumtv.app.settings.SettingsFragment
-import com.aurumtv.app.report.ErrorReporter
 import com.aurumtv.app.settings.SettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -54,10 +53,6 @@ class SettingsActivity : ListScreenBase(), SettingsStore.SettingsHost {
             startActivity(Intent(this, EqualizerActivity::class.java))
             overridePendingTransition(0, 0)
         } catch (throwable: Throwable) {
-            ErrorReporter.reportThrowable(
-                this, ErrorReporter.TYPE_SETTINGS_ERROR,
-                "settings", "open-equalizer", throwable,
-            )
         }
     }
 
@@ -66,10 +61,6 @@ class SettingsActivity : ListScreenBase(), SettingsStore.SettingsHost {
             startActivity(Intent(this, AddListActivity::class.java))
             overridePendingTransition(0, 0)
         } catch (throwable: Throwable) {
-            ErrorReporter.reportThrowable(
-                this, ErrorReporter.TYPE_SETTINGS_ERROR,
-                "settings", "manage-lists", throwable,
-            )
         }
     }
 
@@ -83,10 +74,6 @@ class SettingsActivity : ListScreenBase(), SettingsStore.SettingsHost {
                 withContext(Dispatchers.Main) { toast(R.string.lists_reset) }
             } catch (throwable: Throwable) {
                 if (throwable is kotlinx.coroutines.CancellationException) throw throwable
-                ErrorReporter.reportThrowable(
-                    this@SettingsActivity, ErrorReporter.TYPE_SETTINGS_ERROR,
-                    "settings", "reset-lists", throwable,
-                )
                 withContext(Dispatchers.Main) { toast(R.string.loading_error) }
             }
         }

@@ -14,7 +14,6 @@ import com.aurumtv.app.data.ContentStore
 import com.aurumtv.app.data.M3uParser
 import com.aurumtv.app.data.MovieEntity
 import com.aurumtv.app.data.PackageEntity
-import com.aurumtv.app.report.ErrorReporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -257,16 +256,6 @@ class MoviesActivity : ListScreenBase() {
                 showItemRows()
                 moviesEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
                 if (page == 0 && items.isEmpty() && packages.isNotEmpty()) {
-                    ErrorReporter.reportTechnical(
-                        this@MoviesActivity, ErrorReporter.TYPE_CONTENT_EMPTY,
-                        "movies", "empty-content-page",
-                        mapOf(
-                            "kind" to "FILM",
-                            "packageCount" to packages.size.toString(),
-                            "totalCount" to totalCount.toString(),
-                            "allPackages" to (pkgId == ContentStore.ALL_PACKAGES_ID).toString(),
-                        ),
-                    )
                 }
                 if (page == 0 && items.isNotEmpty()) {
                     selectedItem = items[0]
@@ -296,11 +285,6 @@ class MoviesActivity : ListScreenBase() {
                 if (seq != contentLoadSeq) return@launch
                 itemLoading = false
                 loadedPackageId = null
-                ErrorReporter.reportThrowable(
-                    this@MoviesActivity, ErrorReporter.TYPE_CONTENT_LOAD_ERROR,
-                    "movies", "load-movies-page-$page", throwable,
-                    mapOf("kind" to "FILM", "packageCount" to packages.size.toString()),
-                )
                 (moviesEmpty as TextView).setText(R.string.loading_error)
                 moviesEmpty.visibility = View.VISIBLE
                 detailPanel.visibility = View.GONE

@@ -8,7 +8,6 @@ import android.os.Build
 import android.util.Log
 import android.widget.Toast
 import com.aurumtv.app.R
-import com.aurumtv.app.report.ErrorReporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -107,11 +106,6 @@ object UpdateChecker {
                     }
                 }
             } catch (throwable: Throwable) {
-                ErrorReporter.reportThrowable(
-                    context, ErrorReporter.TYPE_UPDATE_ERROR,
-                    "update", "check", throwable,
-                    mapOf("manual" to manual.toString()),
-                )
                 // The check flow must never crash the app. Manual failure:
                 // one toast. Automatic failure: silence.
                 if (manual) {
@@ -144,29 +138,16 @@ object UpdateChecker {
                     // (github-self-update §1 rule 3).
                     Log.w(TAG, "releases API rate-limited: HTTP ${conn.responseCode}")
                 } else {
-                    ErrorReporter.reportTechnical(
-                        context, ErrorReporter.TYPE_UPDATE_ERROR,
-                        "update", "fetch-latest-http",
-                        mapOf("httpStatus" to conn.responseCode.toString()),
-                    )
                 }
                 return@withContext null
             }
             val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
             val tag = json.optString("tag_name", "")
             if (tag.isBlank()) {
-                ErrorReporter.reportTechnical(
-                    context, ErrorReporter.TYPE_UPDATE_ERROR,
-                    "update", "missing-release-tag",
-                )
                 return@withContext null
             }
             val assets = json.optJSONArray("assets")
             if (assets == null) {
-                ErrorReporter.reportTechnical(
-                    context, ErrorReporter.TYPE_UPDATE_ERROR,
-                    "update", "missing-release-assets",
-                )
                 return@withContext null
             }
             var apkUrl: String? = null
@@ -183,11 +164,6 @@ object UpdateChecker {
                 if (name.endsWith(".sha256")) sha256Url = downloadUrl
             }
             if (apkAssets.isEmpty()) {
-                ErrorReporter.reportTechnical(
-                    context, ErrorReporter.TYPE_UPDATE_ERROR,
-                    "update", "missing-apk-asset",
-                    mapOf("assetCount" to assets.length().toString()),
-                )
                 return@withContext null
             }
             val universal = apkAssets.firstOrNull { it.first.endsWith("-universal.apk") }
@@ -213,10 +189,6 @@ object UpdateChecker {
             }
             ReleaseInfo(tag, tag.trimStart('v', 'V'), apkUrl!!, apkName!!, sha256Url, json.optString("body", null))
         } catch (e: Exception) {
-            ErrorReporter.reportThrowable(
-                context, ErrorReporter.TYPE_UPDATE_ERROR,
-                "update", "fetch-latest", e,
-            )
             null
         } finally {
             try { conn?.disconnect() } catch (_: Exception) { }
@@ -250,10 +222,6 @@ object UpdateChecker {
             val pi = context.packageManager.getPackageInfo(context.packageName, 0)
             pi.versionName ?: "0.0.0"
         } catch (throwable: Throwable) {
-            ErrorReporter.reportThrowable(
-                context, ErrorReporter.TYPE_UPDATE_ERROR,
-                "update", "current-version", throwable,
-            )
             "0.0.0"
         }
     }
@@ -282,11 +250,6 @@ object UpdateChecker {
             conn.readTimeout = 30_000
             conn.setRequestProperty("Accept", "application/vnd.android.package-archive")
             if (conn.responseCode != 200) {
-                ErrorReporter.reportTechnical(
-                    context, ErrorReporter.TYPE_UPDATE_ERROR,
-                    "update", "download-http",
-                    mapOf("httpStatus" to conn.responseCode.toString()),
-                )
                 return@withContext null
             }
             val total = conn.contentLengthLong
@@ -322,14 +285,6 @@ object UpdateChecker {
             }
             // A truncated download must never be offered to the installer.
             if (total > 0 && outFile.length() != total) {
-                ErrorReporter.reportTechnical(
-                    context, ErrorReporter.TYPE_UPDATE_ERROR,
-                    "update", "download-size-mismatch",
-                    mapOf(
-                        "downloadedBytes" to outFile.length().toString(),
-                        "totalBytes" to total.toString(),
-                    ),
-                )
                 outFile.delete()
                 return@withContext null
             }
@@ -340,10 +295,6 @@ object UpdateChecker {
             }
             outFile
         } catch (e: Exception) {
-            ErrorReporter.reportThrowable(
-                context, ErrorReporter.TYPE_UPDATE_ERROR,
-                "update", "download", e,
-            )
             null
         } finally {
             try { conn?.disconnect() } catch (_: Exception) { }
@@ -360,10 +311,6 @@ object UpdateChecker {
         withContext(Dispatchers.IO) {
             val shaUrl = release.sha256Url
             if (shaUrl.isNullOrBlank()) {
-                ErrorReporter.reportTechnical(
-                    context, ErrorReporter.TYPE_UPDATE_ERROR,
-                    "update", "missing-sha256",
-                )
                 return@withContext false
             }
             var conn: HttpURLConnection? = null
@@ -372,11 +319,6 @@ object UpdateChecker {
                 conn.connectTimeout = 10_000
                 conn.readTimeout = 10_000
                 if (conn.responseCode != 200) {
-                    ErrorReporter.reportTechnical(
-                        context, ErrorReporter.TYPE_UPDATE_ERROR,
-                        "update", "sha256-fetch-http",
-                        mapOf("httpStatus" to conn.responseCode.toString()),
-                    )
                     return@withContext false
                 }
                 val published = conn.inputStream.bufferedReader().use { it.readText() }
@@ -393,18 +335,9 @@ object UpdateChecker {
                 if (actual == published && published.isNotEmpty()) {
                     true
                 } else {
-                    ErrorReporter.reportTechnical(
-                        context, ErrorReporter.TYPE_UPDATE_ERROR,
-                        "update", "sha256-mismatch",
-                        mapOf("publishedDigestPresent" to published.isNotEmpty().toString()),
-                    )
                     false
                 }
             } catch (e: Exception) {
-                ErrorReporter.reportThrowable(
-                    context, ErrorReporter.TYPE_UPDATE_ERROR,
-                    "update", "verify-sha256", e,
-                )
                 false
             } finally {
                 try { conn?.disconnect() } catch (_: Exception) { }
@@ -437,11 +370,6 @@ object UpdateChecker {
             session.close()
             true
         } catch (e: Exception) {
-            ErrorReporter.reportThrowable(
-                context, ErrorReporter.TYPE_INSTALL_ERROR,
-                "update", "install-session", e,
-                mapOf("apkBytes" to apkFile.length().toString()),
-            )
             false
         }
     }
@@ -479,15 +407,6 @@ class UpdateInstallReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_FAILURE_INCOMPATIBLE,
             PackageInstaller.STATUS_FAILURE_INVALID,
             PackageInstaller.STATUS_FAILURE_STORAGE -> {
-                ErrorReporter.reportTechnical(
-                    context, ErrorReporter.TYPE_INSTALL_ERROR,
-                    "update", "install-result",
-                    mapOf(
-                        "status" to status.toString(),
-                        "signingConflict" to
-                            (status == PackageInstaller.STATUS_FAILURE_CONFLICT).toString(),
-                    ),
-                )
                 Toast.makeText(
                     context,
                     context.getString(R.string.update_install_failed) +
@@ -503,16 +422,8 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                     try {
                         context.startActivity(confirm)
                     } catch (throwable: Throwable) {
-                        ErrorReporter.reportThrowable(
-                            context, ErrorReporter.TYPE_INSTALL_ERROR,
-                            "update", "pending-user-action", throwable,
-                        )
                     }
                 } else {
-                    ErrorReporter.reportTechnical(
-                        context, ErrorReporter.TYPE_INSTALL_ERROR,
-                        "update", "pending-user-action-missing-intent",
-                    )
                 }
             }
         }

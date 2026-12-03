@@ -13,7 +13,6 @@ import com.aurumtv.app.R
 import com.aurumtv.app.data.ProfileManager
 import com.aurumtv.app.data.SourceImport
 import com.aurumtv.app.data.SourceType
-import com.aurumtv.app.report.ErrorReporter
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -92,10 +91,6 @@ class AddListActivity : AurumActivity() {
             try {
                 pickFile.launch(arrayOf("*/*"))
             } catch (throwable: Throwable) {
-                ErrorReporter.reportThrowable(
-                    this, ErrorReporter.TYPE_UI_ERROR,
-                    "add-list", "open-file-picker", throwable,
-                )
                 showError(getString(R.string.list_load_error))
             }
         }
@@ -117,11 +112,6 @@ class AddListActivity : AurumActivity() {
             result.fold(
                 onSuccess = { profile -> startImport(profile.id, profile.name) },
                 onFailure = { e ->
-                    ErrorReporter.reportThrowable(
-                        this@AddListActivity, ErrorReporter.TYPE_PROFILE_ERROR,
-                        "add-list", "create-profile-link", e,
-                        mapOf("sourceType" to type.name),
-                    )
                     showError(e.message ?: getString(R.string.list_load_error))
                 },
             )
@@ -139,11 +129,6 @@ class AddListActivity : AurumActivity() {
             result.fold(
                 onSuccess = { profile -> startImport(profile.id, profile.name) },
                 onFailure = { e ->
-                    ErrorReporter.reportThrowable(
-                        this@AddListActivity, ErrorReporter.TYPE_PROFILE_ERROR,
-                        "add-list", "create-profile-file", e,
-                        mapOf("sourceType" to SourceType.FILE.name),
-                    )
                     showError(e.message ?: getString(R.string.list_load_error))
                 },
             )
@@ -202,10 +187,6 @@ class AddListActivity : AurumActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (throwable: Throwable) {
-                ErrorReporter.reportThrowable(
-                    this@AddListActivity, ErrorReporter.TYPE_IMPORT_ERROR,
-                    "add-list", "start-import", throwable,
-                )
                 loadingOverlay.visibility = View.GONE
                 showError(getString(R.string.list_load_error))
             }

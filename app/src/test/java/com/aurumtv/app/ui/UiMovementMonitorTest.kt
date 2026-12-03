@@ -1,6 +1,5 @@
 package com.aurumtv.app.ui
 
-import com.aurumtv.app.report.ErrorReporter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -98,27 +97,4 @@ class UiMovementMonitorTest {
         assertTrue(!UiMonitorPolicy.shouldAttemptFocusRecovery(false, true, false))
     }
 
-    @Test
-    fun `report specs use dedicated types and generic fields only`() {
-        val sidebar = ErrorReporter.uiMovementReportSpec(
-            "LiveTvActivity", "sidebar", "sidebar-state-mismatch",
-            "section-tap", "expanded", "collapsed",
-        )
-        val button = ErrorReporter.uiMovementReportSpec(
-            "PlayerActivity", "button", "button-outcome-mismatch",
-            "tap", "visible-enabled", "disabled",
-        )
-        assertEquals(ErrorReporter.TYPE_UI_RAIL, sidebar.type)
-        assertEquals(ErrorReporter.TYPE_UI_BUTTON, button.type)
-        assertEquals("expanded", sidebar.extra["expected"])
-        assertEquals("collapsed", sidebar.extra["actual"])
-        assertNotNull(sidebar.extra["featureId"])
-        assertNotNull(sidebar.extra["controlId"])
-        assertNotNull(sidebar.extra["eventTimeMs"])
-        assertTrue(sidebar.extra.keys.none {
-            it.contains("name", true) || it.contains("title", true) ||
-                it.contains("search", true) || it.contains("input", true) ||
-                it.contains("url", true)
-        })
-    }
 }

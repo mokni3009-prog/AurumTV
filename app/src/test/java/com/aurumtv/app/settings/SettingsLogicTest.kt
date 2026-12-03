@@ -1,6 +1,5 @@
 package com.aurumtv.app.settings
 
-import com.aurumtv.app.report.CrashScrubber
 import com.aurumtv.app.selftest.SelfTest
 import com.aurumtv.app.update.UpdateChecker
 import org.junit.Assert.assertEquals
@@ -18,11 +17,11 @@ import org.junit.Test
  */
 class SettingsLogicTest {
 
-    // --- Settings registry: exactly 29 ---
+    // --- Settings registry: exactly 27 ---
     @Test
-    fun `registry holds exactly 29 settings`() {
-        assertEquals(29, SettingsStore.ALL_SETTINGS.size)
-        assertEquals(29, SettingsStore.ALL_SETTINGS.map { it.id }.toSet().size)
+    fun `registry holds exactly 27 settings`() {
+        assertEquals(27, SettingsStore.ALL_SETTINGS.size)
+        assertEquals(27, SettingsStore.ALL_SETTINGS.map { it.id }.toSet().size)
     }
 
     @Test
@@ -118,33 +117,8 @@ class SettingsLogicTest {
     }
 
     // --- Scrubbing: adversarial inputs (local-database §9) ---
-    @Test
-    fun `scrub cleans dirty URL credentials MAC IPs paths`() {
-        val dirty = "GET https://user:pass@provider.example.com:8080/get.php" +
-            "?username=u&password=p&mac=AA:BB:CC:DD:EE:FF " +
-            "/storage/emulated/0/Download/list.m3u 192.168.1.10 " +
-            "2001:db8::1 test@example.com"
-        val cleaned = CrashScrubber.scrub(dirty)
-        assertTrue(cleaned != null)
-        assertFalse(CrashScrubber.containsUserData(cleaned!!))
-        assertFalse(cleaned.contains("provider.example.com"))
-        assertFalse(cleaned.contains("AA:BB"))
-        assertFalse(cleaned.contains("192.168.1.10"))
-        assertFalse(cleaned.contains("2001:db8"))
-    }
 
-    @Test
-    fun `scrub keeps clean messages and the app package`() {
-        val clean = "NullPointerException at PlayerController.play"
-        assertEquals(clean, CrashScrubber.scrub(clean))
-    }
 
-    @Test
-    fun `scrub redacts bare MAC in all three forms`() {
-        assertFalse(CrashScrubber.containsUserData(CrashScrubber.scrub("AA:BB:CC:DD:EE:FF")!!))
-        assertFalse(CrashScrubber.containsUserData(CrashScrubber.scrub("AA-BB-CC-DD-EE-FF")!!))
-        assertFalse(CrashScrubber.containsUserData(CrashScrubber.scrub("AABBCCDDEEFF")!!))
-    }
 
     // --- Kids lock: lockout ladder (kids-lock §3) ---
     @Test
@@ -211,13 +185,12 @@ class SettingsLogicTest {
         )
     }
 
-    // --- Self-test catalogue: exactly 38 checks, stable ids ---
+    // --- Self-test catalogue: exactly 35 checks, stable ids ---
     @Test
-    fun `self-test catalogue holds 38 checks with unique ids`() {
-        assertEquals(38, SelfTest.checkCount)
-        assertEquals(38, SelfTest.checkIds.toSet().size)
-        assertTrue(SelfTest.checkIds.contains("settings-29"))
+    fun `self-test catalogue holds 35 checks with unique ids`() {
+        assertEquals(35, SelfTest.checkCount)
+        assertEquals(35, SelfTest.checkIds.toSet().size)
+        assertTrue(SelfTest.checkIds.contains("settings-27"))
         assertTrue(SelfTest.checkIds.contains("sleep-timer"))
-        assertTrue(SelfTest.checkIds.contains("scrub"))
     }
 }

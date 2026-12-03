@@ -459,19 +459,6 @@ data class WatchHistoryEntity(
     val updatedAt: Long,
 )
 
-/** On-disk crash-report queue (cap 100, oldest dropped on append).
- * `payloadJson` is SCRUBBED — no user data, ever (local-database §9). */
-@Entity(
-    tableName = "error_reports",
-    indices = [Index(value = ["createdAt"], name = "idx_reports_retryable")],
-)
-data class ErrorReportEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val payloadJson: String,
-    val createdAt: Long,
-    val attempts: Int = 0,
-)
-
 /** One row per in-flight / last import — lets a killed import be
  * recognised and cleaned up at boot (local-database §4.7). */
 @Entity(tableName = "import_state")
@@ -984,20 +971,6 @@ interface ImportStateDao {
     suspend fun openImports(): List<ImportStateEntity>
 }
 
-@Dao
-interface ErrorReportDao {
-    @Insert
-    suspend fun insert(row: ErrorReportEntity): Long
-
-    @Query("SELECT * FROM error_reports ORDER BY createdAt ASC LIMIT :limit")
-    suspend fun oldest(limit: Int): List<ErrorReportEntity>
-
-    @Query("SELECT COUNT(*) FROM error_reports")
-    suspend fun count(): Int
-
-    @Query("DELETE FROM error_reports WHERE id IN (:ids)")
-    suspend fun deleteByIds(ids: List<Long>)
-}
 
 // ======================================================================
 // Database
@@ -1050,10 +1023,9 @@ object AurumFolders {
         UserOrderEntity::class,
         SettingEntity::class,
         WatchHistoryEntity::class,
-        ErrorReportEntity::class,
         ImportStateEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -1064,7 +1036,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun historyDao(): HistoryDao
     abstract fun settingsDao(): SettingsDao
     abstract fun importStateDao(): ImportStateDao
-    abstract fun errorReportDao(): ErrorReportDao
 
     companion object {
         /** v2: per-playlist User-Agent + stream format (owner 2026-12-02). */
@@ -1074,6 +1045,13 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL(
                     "ALTER TABLE profiles ADD COLUMN streamFormat TEXT NOT NULL DEFAULT 'asis'",
                 )
+            }
+        }
+
+        /** v3: error-report feature deleted (owner 2026-12-03). */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS error_reports")
             }
         }
 
@@ -1097,7 +1075,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     DATABASE_NAME,
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .addCallback(object : Callback() {
                         override fun onOpen(db: SupportSQLiteDatabase) {
                             super.onOpen(db)

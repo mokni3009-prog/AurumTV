@@ -3,8 +3,6 @@ package com.aurumtv.app.player
 import android.content.Context
 import android.os.Build
 import android.view.Surface
-import com.aurumtv.app.report.ErrorReporter
-import com.aurumtv.app.report.LiveStabilityProbe
 import com.aurumtv.app.settings.SettingsStore
 import dev.jdtech.mpv.MPVLib
 import dev.jdtech.mpv.getPropertyNode
@@ -303,11 +301,6 @@ class MpvEngine(context: Context) : IPlayerEngine {
         if (released) return
         val validSurface = surface?.takeIf { it.isValid }
         if (surface != null && validSurface == null) {
-            ErrorReporter.reportTechnical(
-                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                "player", "mpv-surface-invalid",
-                mapOf("engine" to "MPV"),
-            )
         }
         intentionalDetach = validSurface == null
         if (pendingSurface !== validSurface) {
@@ -362,16 +355,6 @@ class MpvEngine(context: Context) : IPlayerEngine {
         if (Build.VERSION.SDK_INT < MIN_API) {
             // libmpv AAR needs API 26; never touch the native
             // library below it.
-            ErrorReporter.reportTechnical(
-                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                "player", "mpv-api-too-old",
-                mapOf(
-                    "engine" to "MPV",
-                    "sdkInt" to Build.VERSION.SDK_INT.toString(),
-                    "live" to item.isLive.toString(),
-                ),
-                attachScreenshot = false,
-            )
             _state.value = EngineState.Error(
                 PlaybackError.EngineUnavailable("mpv-requires-api-26"),
             )
@@ -379,11 +362,6 @@ class MpvEngine(context: Context) : IPlayerEngine {
         }
         if (pendingSurface?.isValid != true) {
             pendingSurface = null
-            ErrorReporter.reportTechnical(
-                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                "player", "mpv-surface-missing",
-                mapOf("engine" to "MPV", "live" to item.isLive.toString()),
-            )
         }
         scope.launch { prepareOnEngineThread(item, generation) }
     }
@@ -422,9 +400,6 @@ class MpvEngine(context: Context) : IPlayerEngine {
                 if (settings.timeshiftEnabled) DEMUXER_MAX_BACK_BYTES else 0L,
             )
             instance.setPropertyDouble(
-                "audio-delay", settings.audioDelayMs / 1_000.0,
-            )
-            instance.setPropertyDouble(
                 "sub-delay", settings.subtitleOffsetMs / 1_000.0,
             )
             instance.setPropertyBoolean("pause", false)
@@ -457,15 +432,6 @@ class MpvEngine(context: Context) : IPlayerEngine {
         } catch (throwable: Throwable) {
             // UnsatisfiedLinkError / IllegalStateException etc.: the
             // library cannot run here. Generic class name only.
-            ErrorReporter.reportTechnical(
-                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                "player", "mpv-create-failed",
-                mapOf(
-                    "engine" to "MPV",
-                    "errorClass" to throwable.javaClass.simpleName,
-                ),
-                attachScreenshot = false,
-            )
             null
         }
         if (created == null) {
@@ -512,9 +478,6 @@ class MpvEngine(context: Context) : IPlayerEngine {
             // unset — no CMCD, no session-correlation identifier.
                         created.setOptionString("volume", volumePercent.toString())
             created.setOptionString(
-                "audio-delay", formatSeconds(settings.audioDelayMs / 1_000.0),
-            )
-            created.setOptionString(
                 "sub-delay", formatSeconds(settings.subtitleOffsetMs / 1_000.0),
             )
             // Survive EOF/error for same-engine re-prepare; never
@@ -542,16 +505,6 @@ class MpvEngine(context: Context) : IPlayerEngine {
             }
         }
         if (configured.isFailure) {
-            ErrorReporter.reportTechnical(
-                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                "player", "mpv-init-failed",
-                mapOf(
-                    "engine" to "MPV",
-                    "errorClass" to
-                        (configured.exceptionOrNull()?.javaClass?.simpleName ?: "unknown"),
-                ),
-                attachScreenshot = false,
-            )
             // Never leak a half-initialised core; destroy off the
             // observer thread (this is the engine thread).
             runCatching { created.removeObserver(observer) }
@@ -697,11 +650,6 @@ class MpvEngine(context: Context) : IPlayerEngine {
                     )
                 }
         }.getOrElse {
-            ErrorReporter.reportTechnical(
-                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                "player", "mpv-tracks-unavailable",
-                mapOf("engine" to "MPV", "trackType" to type),
-            )
             emptyList()
         }
     }
@@ -825,7 +773,6 @@ class MpvEngine(context: Context) : IPlayerEngine {
             if (w > 0 && h > 0) {
                 videoWidth = w
                 videoHeight = h
-                LiveStabilityProbe.markVerified(appContext, 151, "MPV")
             }
         }
     }

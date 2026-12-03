@@ -10,7 +10,6 @@ import android.view.ViewGroup
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import com.aurumtv.app.R
-import com.aurumtv.app.report.ErrorReporter
 
 /**
  * UI fault monitor (self-test `ui-monitor`): on every screen resume,
@@ -62,11 +61,6 @@ object UiMonitor {
             anomaly.expected, anomaly.actual, controlId,
         ).joinToString("|")
         if (!dedup.shouldReport(fingerprint, now)) return
-        ErrorReporter.reportUiMovement(
-            activity, screen, anomaly.area, anomaly.operation,
-            anomaly.action, anomaly.expected, anomaly.actual,
-            controlId, now,
-        )
     }
 
     private fun focusActual(view: View?): String = when {

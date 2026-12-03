@@ -46,12 +46,10 @@
     <!-- 3. Réseau -->
 
     <!-- 4. Audio & sous-titres — titles -->
-    <string name="setting_audio_delay">Délai audio</string>
     <string name="setting_dual_subtitles">Double sous-titres</string>
     <string name="setting_subtitle_offset">Décalage des sous-titres</string>
     <string name="setting_online_subtitles">Recherche de sous-titres en ligne (OpenSubtitles)</string>
     <!-- 4. Audio & sous-titres — summaries -->
-    <string name="summary_audio_delay">Décale le son par rapport à l’image (utile aussi pour le Bluetooth).</string>
     <string name="summary_dual_subtitles">Affiche deux langues de sous-titres en même temps.</string>
     <string name="summary_subtitle_offset">Avance ou retarde les sous-titres par rapport à l’image.</string>
     <string name="summary_online_subtitles">Cherche des sous-titres en ligne (nécessite votre clé OpenSubtitles). Optionnel, désactivé par défaut.</string>
@@ -84,10 +82,8 @@
     <string name="summary_gold_theme">L’identité dorée complète d’AURUM TV sur toute l’interface.</string>
 
     <!-- 8. Mises à jour & diagnostics — titles -->
-    <string name="setting_error_reports">Rapports d’erreurs</string>
     <string name="setting_check_updates">Vérifier les mises à jour au démarrage</string>
     <!-- 8. Mises à jour & diagnostics — summaries -->
-    <string name="summary_error_reports">Envoie un rapport anonyme en cas de plantage (aucune donnée personnelle, aucun lien).</string>
     <string name="summary_check_updates">Vérifie s’il y a une nouvelle version au démarrage (téléchargement depuis GitHub).</string>
 
     <string name="setting_unknown">Réglage</string>

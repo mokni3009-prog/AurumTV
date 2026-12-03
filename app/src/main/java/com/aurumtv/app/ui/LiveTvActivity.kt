@@ -18,7 +18,6 @@ import com.aurumtv.app.player.EngineMode
 import com.aurumtv.app.player.PlaybackItem
 import com.aurumtv.app.player.PlayerController
 import com.aurumtv.app.player.PlayerState
-import com.aurumtv.app.report.ErrorReporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -149,97 +148,9 @@ class LiveTvActivity : ListScreenBase() {
     override fun onResume() {
         super.onResume()
         loadPackages()
-        if (intent?.getBooleanExtra("dev_capture_popups", false) == true &&
-            !devPopupTourDone
-        ) {
-            devPopupTourDone = true
-            intent.removeExtra("dev_capture_popups")
-            window.decorView.postDelayed({ runDevPopupTour() }, 1_200L)
-        }
     }
 
-    private var devPopupTourDone = false
 
-    /**
-     * Dev capture tour popups: open, capture, close each popup type
-     * without selecting anything — no data/settings change, no
-     * destructive confirmation. Management panel (first channel, if
-     * any) then parental PIN pad (cancelled, nothing entered).
-     */
-    private fun runDevPopupTour() {
-        val channel = selectedChannel ?: channels.firstOrNull()
-        val handler = android.os.Handler(android.os.Looper.getMainLooper())
-        var delay = 0L
-        if (channel != null) {
-            val panel = ManagementPanel.forItem(
-                profileId = channel.profileId,
-                packageId = channel.packageId,
-                contentKey = channel.id,
-                name = channel.displayNameOverride ?: channel.name,
-                kind = M3uParser.ContentKind.CHANNEL,
-                isFavorite = channel.isFavorite,
-                showHidden = false,
-            )
-            panel.show(supportFragmentManager, "dev-mgmt-capture")
-            delay += 900L
-            handler.postDelayed({
-                com.aurumtv.app.report.UiCaptureTour
-                    .capturePopup(this, "popup-management")
-            }, delay)
-            delay += 600L
-            handler.postDelayed({ panel.dismissAllowingStateLoss() }, delay)
-        }
-        delay += 600L
-        handler.postDelayed({
-            val pin = com.aurumtv.app.settings.PinPadDialog.newInstance(
-                com.aurumtv.app.settings.PinPadDialog.Mode.UNLOCK,
-                R.string.pin_title_unlock,
-            )
-            pin.show(supportFragmentManager, "dev-pin-capture")
-            handler.postDelayed({
-                com.aurumtv.app.report.UiCaptureTour
-                    .capturePopup(this, "popup-parental-pin")
-                handler.postDelayed({ pin.dismissAllowingStateLoss() }, 600L)
-            }, 900L)
-        }, delay)
-        // Remaining popup types, each opened empty/no-op and closed
-        // without confirming anything.
-        val extraPopups: List<Pair<String, () -> androidx.fragment.app.DialogFragment>> =
-            listOf(
-                "popup-add-list-sheet" to { AddListSheet.newAdd() },
-                "popup-confirm" to {
-                    ConfirmDialog.newInstance(
-                        titleRes = R.string.quit_title,
-                        messageRes = R.string.quit_msg,
-                        okRes = R.string.btn_quit,
-                        onOk = {},
-                    )
-                },
-                "popup-text-input" to {
-                    TextInputDialog.newInstance(
-                        titleRes = R.string.m_new_pkg,
-                        hintRes = R.string.create_hint,
-                        okRes = R.string.btn_create_pkg,
-                        initialText = "",
-                    ) {}
-                },
-            )
-        var extraDelay = delay + 2_100L
-        for ((popupId, factory) in extraPopups) {
-            handler.postDelayed({
-                val dialog = factory()
-                dialog.show(supportFragmentManager, "dev-$popupId")
-                handler.postDelayed({
-                    com.aurumtv.app.report.UiCaptureTour
-                        .capturePopup(this, popupId)
-                    handler.postDelayed(
-                        { dialog.dismissAllowingStateLoss() }, 600L,
-                    )
-                }, 900L)
-            }, extraDelay)
-            extraDelay += 2_100L
-        }
-    }
 
     override fun onStop() {
         releasePreview()
@@ -579,16 +490,6 @@ class LiveTvActivity : ListScreenBase() {
                 showChannelRows()
                 liveEmpty.visibility = if (channels.isEmpty()) View.VISIBLE else View.GONE
                 if (page == 0 && channels.isEmpty() && packages.isNotEmpty()) {
-                    ErrorReporter.reportTechnical(
-                        this@LiveTvActivity, ErrorReporter.TYPE_CONTENT_EMPTY,
-                        "live-tv", "empty-content-page",
-                        mapOf(
-                            "kind" to "CHANNEL",
-                            "packageCount" to packages.size.toString(),
-                            "totalCount" to totalCount.toString(),
-                            "allPackages" to (pkgId == ContentStore.ALL_PACKAGES_ID).toString(),
-                        ),
-                    )
                 }
                 if (page == 0 && channels.isNotEmpty()) {
                     val first = channels[0]
@@ -629,11 +530,6 @@ class LiveTvActivity : ListScreenBase() {
                 if (seq != contentLoadSeq) return@launch
                 channelLoading = false
                 loadedPackageId = null
-                ErrorReporter.reportThrowable(
-                    this@LiveTvActivity, ErrorReporter.TYPE_CONTENT_LOAD_ERROR,
-                    "live-tv", "load-channels-page-$page", throwable,
-                    mapOf("kind" to "CHANNEL", "packageCount" to packages.size.toString()),
-                )
                 (liveEmpty as TextView).setText(R.string.loading_error)
                 liveEmpty.visibility = View.VISIBLE
                 showPreviewEmpty()

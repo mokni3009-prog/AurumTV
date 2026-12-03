@@ -52,8 +52,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import com.aurumtv.app.data.HttpClients
-import com.aurumtv.app.report.ErrorReporter
-import com.aurumtv.app.report.LiveStabilityProbe
 import com.aurumtv.app.settings.SettingsStore
 
 /**
@@ -269,18 +267,6 @@ class ExoEngine(context: Context) : IPlayerEngine {
                 it.type == C.TRACK_TYPE_AUDIO && it.isSelected
             }
             if ((videoGroups > 0 && !selectedVideo) || (audioGroups > 0 && !selectedAudio)) {
-                ErrorReporter.reportTechnical(
-                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                    "player", "track-selection-missing",
-                    mapOf(
-                        "engine" to "EXO",
-                        "videoGroups" to videoGroups.toString(),
-                        "audioGroups" to audioGroups.toString(),
-                        "selectedVideo" to selectedVideo.toString(),
-                        "selectedAudio" to selectedAudio.toString(),
-                        "live" to (currentItem?.isLive == true).toString(),
-                    ),
-                )
             }
         }
 
@@ -354,11 +340,6 @@ class ExoEngine(context: Context) : IPlayerEngine {
             if (released) return@runOnMain
             val validSurface = surface?.takeIf { it.isValid }
             if (surface != null && validSurface == null) {
-                ErrorReporter.reportTechnical(
-                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                    "player", "exo-surface-invalid",
-                    mapOf("engine" to "EXO"),
-                )
             }
             if (pendingSurface !== validSurface) {
                 // A recreated surface has rendered nothing yet, even if
@@ -408,11 +389,6 @@ class ExoEngine(context: Context) : IPlayerEngine {
         val exo = player ?: buildPlayer().also { player = it }
         if (pendingSurface?.isValid != true) {
             pendingSurface = null
-            ErrorReporter.reportTechnical(
-                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                "player", "exo-surface-missing",
-                mapOf("engine" to "EXO", "live" to item.isLive.toString()),
-            )
         }
         exo.setVideoSurface(pendingSurface)
         exo.setMediaItem(buildMediaItem(item, currentMimeKind))
@@ -892,13 +868,6 @@ private class AurumRenderersFactory(
         enableAudioTrackPlaybackParams: Boolean,
     ): AudioSink {
         return DefaultAudioSink.Builder(context)
-            .setAudioProcessorChain(
-                DefaultAudioSink.DefaultAudioProcessorChain(
-                    AudioDelayProcessor {
-                        SettingsStore(context).audioDelayMs
-                    },
-                ),
-            )
             .setAudioTrackBufferSizeProvider(
                 DefaultAudioTrackBufferSizeProvider.Builder()
                     .setMinPcmBufferDurationUs(500_000)

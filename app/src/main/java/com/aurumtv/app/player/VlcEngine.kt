@@ -21,8 +21,6 @@ import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.interfaces.IVLCVout
-import com.aurumtv.app.report.ErrorReporter
-import com.aurumtv.app.report.LiveStabilityProbe
 
 /**
  * libVLC wrapper — the second engine.
@@ -122,14 +120,6 @@ class VlcEngine(context: Context) : IPlayerEngine {
                     _state.value is EngineState.Playing,
                 )
             ) {
-                ErrorReporter.reportTechnical(
-                    appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                    "player", "vlc-surface-destroyed",
-                    mapOf(
-                        "engine" to "VLC",
-                        "live" to (currentItem?.isLive == true).toString(),
-                    ),
-                )
                 _state.value = EngineState.Buffering
             }
         }
@@ -138,11 +128,6 @@ class VlcEngine(context: Context) : IPlayerEngine {
     override fun attachSurface(surface: Surface?) {
         val validSurface = surface?.takeIf { it.isValid }
         if (surface != null && validSurface == null) {
-            ErrorReporter.reportTechnical(
-                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                "player", "vlc-surface-invalid",
-                mapOf("engine" to "VLC"),
-            )
         }
         intentionalDetach = validSurface == null
         if (pendingSurface !== validSurface) {
@@ -187,11 +172,6 @@ class VlcEngine(context: Context) : IPlayerEngine {
         intentionalDetach = pendingSurface?.isValid != true
         if (pendingSurface?.isValid != true) {
             pendingSurface = null
-            ErrorReporter.reportTechnical(
-                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                "player", "vlc-surface-missing",
-                mapOf("engine" to "VLC", "live" to item.isLive.toString()),
-            )
         }
         playingSignalled = false
         voutCount = 0
@@ -271,9 +251,8 @@ class VlcEngine(context: Context) : IPlayerEngine {
         mp.media = media
         media.release() // the player holds its own reference now
         mp.play()
-        // Audio sync + subtitle offset (libVLC delays are microseconds).
+        // Subtitle offset only (libVLC delay is microseconds).
         runCatching {
-            mp.setAudioDelay(vlcSettings.audioDelayMs * 1_000L)
             mp.setSpuDelay(vlcSettings.subtitleOffsetMs * 1_000L)
         }
     }
@@ -338,11 +317,6 @@ class VlcEngine(context: Context) : IPlayerEngine {
                     )
                 }
         }.getOrElse {
-            ErrorReporter.reportTechnical(
-                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                "player", "vlc-audio-tracks-unavailable",
-                mapOf("engine" to "VLC"),
-            )
             emptyList()
         }
     }
@@ -367,11 +341,6 @@ class VlcEngine(context: Context) : IPlayerEngine {
                     )
                 }
         }.getOrElse {
-            ErrorReporter.reportTechnical(
-                appContext, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                "player", "vlc-subtitle-tracks-unavailable",
-                mapOf("engine" to "VLC"),
-            )
             emptyList()
         }
     }
@@ -441,7 +410,6 @@ class VlcEngine(context: Context) : IPlayerEngine {
             if (width > 0 && height > 0) {
                 layoutWidth = width
                 layoutHeight = height
-                LiveStabilityProbe.markVerified(appContext, 151, "VLC")
             }
             maybeEmitPlaying()
         }

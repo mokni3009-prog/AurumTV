@@ -32,7 +32,6 @@ import com.aurumtv.app.player.StabilityMissingPolicy
 import com.aurumtv.app.player.PlaybackService
 import com.aurumtv.app.player.PlayerController
 import com.aurumtv.app.player.PlayerState
-import com.aurumtv.app.report.ErrorReporter
 import com.aurumtv.app.settings.AudioFxManager
 import com.aurumtv.app.settings.SleepTimer
 import kotlinx.coroutines.Dispatchers
@@ -301,11 +300,6 @@ class PlayerActivity : AurumActivity() {
                 if (!isFinishing && url.isNotEmpty() &&
                     lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
                 ) {
-                    ErrorReporter.reportTechnical(
-                        this@PlayerActivity, ErrorReporter.TYPE_PLAYBACK_ERROR,
-                        "player", "surface-destroyed",
-                        mapOf("live" to isLive.toString(), "kind" to contentKind),
-                    )
                 }
             }
         })
@@ -599,19 +593,9 @@ class PlayerActivity : AurumActivity() {
             findViewById<View>(R.id.playerLivePill)?.visibility =
                 if (isLive) View.VISIBLE else View.GONE
             if (packageChannels.isEmpty()) {
-                ErrorReporter.reportTechnical(
-                    this@PlayerActivity, ErrorReporter.TYPE_CONTENT_EMPTY,
-                    "player", "empty-package-channels",
-                    mapOf("kind" to "CHANNEL", "contentCount" to "0"),
-                )
             }
             } catch (throwable: Throwable) {
                 if (throwable is kotlinx.coroutines.CancellationException) throw throwable
-                ErrorReporter.reportThrowable(
-                    this@PlayerActivity, ErrorReporter.TYPE_CONTENT_LOAD_ERROR,
-                    "player", "load-package-channels", throwable,
-                    mapOf("kind" to "CHANNEL"),
-                )
             }
         }
     }
@@ -648,21 +632,11 @@ class PlayerActivity : AurumActivity() {
                     ?.let { store.channelById(it.contentKey) }
             }
             if (last == null) {
-                ErrorReporter.reportTechnical(
-                    this@PlayerActivity, ErrorReporter.TYPE_UI_ERROR,
-                    "player", "last-watched-missing",
-                    mapOf("kind" to "CHANNEL"),
-                )
                 return@launch
             }
             if (last.id != contentId) playChannel(last)
             } catch (throwable: Throwable) {
                 if (throwable is kotlinx.coroutines.CancellationException) throw throwable
-                ErrorReporter.reportThrowable(
-                    this@PlayerActivity, ErrorReporter.TYPE_UI_ERROR,
-                    "player", "open-last-watched", throwable,
-                    mapOf("kind" to "CHANNEL"),
-                )
             }
         }
     }
@@ -683,14 +657,6 @@ class PlayerActivity : AurumActivity() {
                 if (channel != null) {
                     playChannel(channel)
                 } else {
-                    ErrorReporter.reportTechnical(
-                        this@PlayerActivity, ErrorReporter.TYPE_UI_ERROR,
-                        "player", "digit-channel-missing",
-                        mapOf(
-                            "kind" to "CHANNEL",
-                            "contentCount" to packageChannels.size.toString(),
-                        ),
-                    )
                 }
             }
         }
@@ -716,11 +682,6 @@ class PlayerActivity : AurumActivity() {
             rvPopupCats.post { rvPopupCats.getChildAt(0)?.requestFocus() }
             } catch (throwable: Throwable) {
                 if (throwable is kotlinx.coroutines.CancellationException) throw throwable
-                ErrorReporter.reportThrowable(
-                    this@PlayerActivity, ErrorReporter.TYPE_CONTENT_LOAD_ERROR,
-                    "player", "open-popup-lists", throwable,
-                    mapOf("kind" to "CHANNEL"),
-                )
             }
         }
     }
@@ -751,20 +712,10 @@ class PlayerActivity : AurumActivity() {
                 },
             )
             if (channels.isEmpty()) {
-                ErrorReporter.reportTechnical(
-                    this@PlayerActivity, ErrorReporter.TYPE_CONTENT_EMPTY,
-                    "player", "empty-popup-channels",
-                    mapOf("kind" to "CHANNEL", "contentCount" to "0"),
-                )
             }
             refreshPopupSelection()
             } catch (throwable: Throwable) {
                 if (throwable is kotlinx.coroutines.CancellationException) throw throwable
-                ErrorReporter.reportThrowable(
-                    this@PlayerActivity, ErrorReporter.TYPE_CONTENT_LOAD_ERROR,
-                    "player", "show-popup-channels", throwable,
-                    mapOf("kind" to "CHANNEL"),
-                )
             }
         }
     }
@@ -786,11 +737,6 @@ class PlayerActivity : AurumActivity() {
                 UiData.content(this@PlayerActivity).channelById(item.stableId)
             }
             if (channel == null) {
-                ErrorReporter.reportTechnical(
-                    this@PlayerActivity, ErrorReporter.TYPE_UI_ERROR,
-                    "player", "popup-channel-missing",
-                    mapOf("kind" to "CHANNEL"),
-                )
                 return@launch
             }
             // The channel may come from another package — reload the package context.
@@ -798,11 +744,6 @@ class PlayerActivity : AurumActivity() {
             playChannel(channel)
             } catch (throwable: Throwable) {
                 if (throwable is kotlinx.coroutines.CancellationException) throw throwable
-                ErrorReporter.reportThrowable(
-                    this@PlayerActivity, ErrorReporter.TYPE_UI_ERROR,
-                    "player", "open-popup-channel", throwable,
-                    mapOf("kind" to "CHANNEL"),
-                )
             }
         }
     }

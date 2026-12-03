@@ -38,11 +38,9 @@
     <string name="summary_preload">Prepares the next and previous channels while you browse, for faster zapping.</string>
     <string name="summary_timeshift">Lets you go back during live TV (pause and −10 s) thanks to a 30-minute buffer.</string>
 
-    <string name="setting_audio_delay">Audio delay</string>
     <string name="setting_dual_subtitles">Dual subtitles</string>
     <string name="setting_subtitle_offset">Subtitle offset</string>
     <string name="setting_online_subtitles">Online subtitle search (OpenSubtitles)</string>
-    <string name="summary_audio_delay">Shifts the sound relative to the picture (also useful for Bluetooth).</string>
     <string name="summary_dual_subtitles">Shows two subtitle languages at the same time.</string>
     <string name="summary_subtitle_offset">Moves subtitles forward or back relative to the picture.</string>
     <string name="summary_online_subtitles">Searches subtitles online (needs your OpenSubtitles key). Opt-in, off by default.</string>
@@ -68,9 +66,7 @@
     <string name="summary_language">Français / English / العربية. The whole interface switches at once.</string>
     <string name="summary_gold_theme">The full gold AURUM TV identity across the whole interface.</string>
 
-    <string name="setting_error_reports">Error reports</string>
     <string name="setting_check_updates">Check for updates at startup</string>
-    <string name="summary_error_reports">Sends an anonymous report on a crash (no personal data, no links).</string>
     <string name="summary_check_updates">Checks for a new version at startup (download from GitHub).</string>
 
     <string name="setting_unknown">Setting</string>
