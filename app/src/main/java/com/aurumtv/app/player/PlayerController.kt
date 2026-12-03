@@ -120,6 +120,8 @@ class PlayerController(
     private var observerJob: Job? = null
     private var recoveryJob: Job? = null
     private var preloadJob: Job? = null
+    private var autoSkipJob: Job? = null
+    private val autoSkippedTypes = mutableSetOf<AutoSkipType>()
 
     private var playbackNetworkCallback: ConnectivityManager.NetworkCallback? = null
     private var networkLostDuringPlayback: Boolean = false
@@ -158,6 +160,8 @@ class PlayerController(
         recoveryJob?.cancel()
         observerJob?.cancel()
         preloadJob?.cancel()
+        autoSkipJob?.cancel()
+        autoSkippedTypes.clear()
         releaseActiveEngine()
         currentItem = item
         savedPositionMs = 0L
@@ -311,6 +315,7 @@ class PlayerController(
         recoveryJob?.cancel()
         observerJob?.cancel()
         preloadJob?.cancel()
+        autoSkipJob?.cancel()
         releaseActiveEngine()
         subtitleView = null
         currentItem = null
@@ -675,8 +680,46 @@ class PlayerController(
         }
     }
 
+    /**
+     * Chapter-only intro/credits skip. No guessed timestamps and no
+     * live skipping; each type fires at most once per item. Chapter
+     * titles are consumed locally and never logged or reported.
+     */
+    private fun startAutoSkip(engine: IPlayerEngine, item: PlaybackItem) {
+        autoSkipJob?.cancel()
+        if (previewMode || item.isLive) return
+        autoSkipJob = scope.launch {
+            var chapters: List<EngineChapter> = emptyList()
+            var emptyChecks = 0
+            val settings = com.aurumtv.app.settings.SettingsStore(appContext)
+            while (activeEngine === engine && currentItem === item) {
+                delay(500L)
+                if (pausedByUser || _state.value !is PlayerState.Playing) continue
+                if (!settings.skipIntro && !settings.skipCredits) continue
+                if (chapters.isEmpty() && emptyChecks < 20) {
+                    chapters = runCatching { engine.chapters() }
+                        .getOrDefault(emptyList())
+                    if (chapters.isEmpty()) emptyChecks++
+                }
+                if (chapters.isEmpty()) continue
+                val segment = AutoSkipPolicy.segmentFor(
+                    chapters = chapters,
+                    positionMs = engine.positionMs(),
+                    durationMs = engine.durationMs(),
+                    isLive = item.isLive,
+                    skipIntro = settings.skipIntro,
+                    skipCredits = settings.skipCredits,
+                    alreadySkipped = autoSkippedTypes,
+                ) ?: continue
+                autoSkippedTypes += segment.type
+                engine.seekTo(segment.endMs)
+            }
+        }
+    }
+
     /** Maps engine state to player state, and routes errors to the verdict. */
     private fun startObserver(engine: IPlayerEngine, item: PlaybackItem, engineId: EngineId) {
+        startAutoSkip(engine, item)
         observerJob?.cancel()
         observerJob = scope.launch {
             engine.state.collect { engineState ->

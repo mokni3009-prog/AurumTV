@@ -23,7 +23,9 @@ import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Metadata
 import androidx.media3.common.MimeTypes
+import androidx.media3.extractor.metadata.Chapter
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
@@ -160,6 +162,8 @@ class ExoEngine(context: Context) : IPlayerEngine {
     @Volatile private var cachedAudioSessionId: Int = 0
     @Volatile private var cachedAudioTracks: List<EngineTrack> = emptyList()
     @Volatile private var cachedSubtitleTracks: List<EngineTrack> = emptyList()
+    @Volatile private var cachedChapters: List<EngineChapter> = emptyList()
+    private val pendingCueRunnables = mutableListOf<Runnable>()
     @Volatile private var cachedSnapshotAtMs: Long = 0L
     @Volatile private var generation: Long = 0L
 
@@ -279,11 +283,57 @@ class ExoEngine(context: Context) : IPlayerEngine {
             }
         }
 
+        override fun onMetadata(metadata: Metadata) {
+            val chapters = mutableListOf<EngineChapter>()
+            for (index in 0 until metadata.length()) {
+                val entry = metadata.get(index)
+                if (entry is Chapter && !entry.isHidden &&
+                    entry.startTimeMs != C.TIME_UNSET &&
+                    entry.endTimeMs != C.TIME_UNSET &&
+                    entry.endTimeMs > entry.startTimeMs
+                ) {
+                    chapters += EngineChapter(
+                        title = entry.title?.value,
+                        startMs = entry.startTimeMs,
+                        endMs = entry.endTimeMs,
+                    )
+                }
+            }
+            if (chapters.isNotEmpty()) {
+                cachedChapters = chapters.sortedBy { it.startMs }
+            }
+        }
+
         override fun onCues(cueGroup: CueGroup) {
             // Subtitle rendering: ExoPlayer decodes text tracks to cues;
             // the host's SubtitleView draws them. Cue text is display
-            // only — never logged or reported.
-            subtitleView?.setCues(cueGroup.cues)
+            // only — never logged or reported. A positive offset delays
+            // display; a negative offset cannot show a cue before the
+            // decoder emits it, so it applies as early as possible.
+            val offsetMs = SettingsStore(appContext).subtitleOffsetMs
+            if (offsetMs <= 0) {
+                subtitleView?.setCues(cueGroup.cues)
+                return
+            }
+            val cueGeneration = generation
+            val targetMs = cueGroup.presentationTimeUs / 1_000L + offsetMs
+            val delayMs = (targetMs - (player?.currentPosition ?: 0L))
+                .coerceIn(0L, offsetMs.toLong())
+            lateinit var runnable: Runnable
+            runnable = Runnable {
+                if (released || cueGeneration != generation) {
+                    pendingCueRunnables.remove(runnable)
+                    return@Runnable
+                }
+                if (player?.isPlaying != true) {
+                    mainHandler.postDelayed(runnable, 100L)
+                    return@Runnable
+                }
+                pendingCueRunnables.remove(runnable)
+                subtitleView?.setCues(cueGroup.cues)
+            }
+            pendingCueRunnables += runnable
+            mainHandler.postDelayed(runnable, delayMs)
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -318,6 +368,11 @@ class ExoEngine(context: Context) : IPlayerEngine {
         }
     }
 
+    private fun cancelPendingCues() {
+        pendingCueRunnables.forEach { mainHandler.removeCallbacks(it) }
+        pendingCueRunnables.clear()
+    }
+
     override fun prepare(item: PlaybackItem, startPositionMs: Long) {
         check(!released) { "ExoEngine used after release()" }
         if (!isMainThread()) {
@@ -325,11 +380,13 @@ class ExoEngine(context: Context) : IPlayerEngine {
             return
         }
         generation++
+        cancelPendingCues()
         currentItem = item
         cachedPositionMs = if (item.isLive) 0L else startPositionMs.coerceAtLeast(0)
         cachedDurationMs = 0L
         cachedAudioTracks = emptyList()
         cachedSubtitleTracks = emptyList()
+        cachedChapters = emptyList()
         firstFrameRendered = false
         currentMimeKind = playbackMimeKind(item.url, item.isLive)
         initialMimeKindValue = currentMimeKind
@@ -381,6 +438,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
         // the back-buffer / disk-cache window.
         runOnMain {
             if (released) return@runOnMain
+            cancelPendingCues()
             player?.seekTo(positionMs.coerceAtLeast(0))
             cachedPositionMs = positionMs.coerceAtLeast(0)
         }
@@ -405,6 +463,8 @@ class ExoEngine(context: Context) : IPlayerEngine {
         return cachedDurationMs
     }
 
+    override fun chapters(): List<EngineChapter> = cachedChapters
+
     /**
      * Attach (or detach, with `null`) the host's subtitle overlay. Only
      * the ExoPlayer path needs it: VLC renders subtitles natively into
@@ -412,7 +472,10 @@ class ExoEngine(context: Context) : IPlayerEngine {
      */
     fun setSubtitleView(view: SubtitleView?) {
         runOnMain {
-            if (subtitleView !== view) subtitleView?.setCues(emptyList())
+            if (subtitleView !== view) {
+                cancelPendingCues()
+                subtitleView?.setCues(emptyList())
+            }
             subtitleView = view
         }
     }
@@ -452,6 +515,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                 .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                 .build()
+            cancelPendingCues()
             subtitleView?.setCues(emptyList())
             return
         }
@@ -553,6 +617,7 @@ class ExoEngine(context: Context) : IPlayerEngine {
     private fun releaseOnMain() {
         // No stale cues left on screen when playback ends
         // (which renders its own subtitles natively).
+        cancelPendingCues()
         subtitleView?.setCues(emptyList())
         subtitleView = null
         player?.removeListener(listener)
@@ -821,6 +886,13 @@ private class AurumRenderersFactory(
         enableAudioTrackPlaybackParams: Boolean,
     ): AudioSink {
         return DefaultAudioSink.Builder(context)
+            .setAudioProcessorChain(
+                DefaultAudioSink.DefaultAudioProcessorChain(
+                    AudioDelayProcessor {
+                        SettingsStore(context).audioDelayMs
+                    },
+                ),
+            )
             .setAudioTrackBufferSizeProvider(
                 DefaultAudioTrackBufferSizeProvider.Builder()
                     .setMinPcmBufferDurationUs(500_000)

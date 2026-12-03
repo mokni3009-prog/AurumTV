@@ -142,6 +142,9 @@ interface IPlayerEngine {
     fun positionMs(): Long
     fun durationMs(): Long
 
+    /** Real chapters carried by the current item; empty when unavailable. */
+    fun chapters(): List<EngineChapter> = emptyList()
+
     /** Real audio tracks of the current item; empty when none/not ready. */
     fun audioTracks(): List<EngineTrack>
 

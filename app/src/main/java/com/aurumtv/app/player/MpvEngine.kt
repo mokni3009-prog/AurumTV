@@ -642,6 +642,29 @@ class MpvEngine(context: Context) : IPlayerEngine {
 
     override fun durationMs(): Long = durationMsCache
 
+    override fun chapters(): List<EngineChapter> {
+        val instance = mpv ?: return emptyList()
+        if (released) return emptyList()
+        return runCatching {
+            val raw = instance.getPropertyNode("chapter-list").list.orEmpty()
+                .mapNotNull { chapter ->
+                    val startSeconds = chapter["time"]?.double
+                        ?: return@mapNotNull null
+                    EngineChapter(
+                        title = chapter["title"]?.string,
+                        startMs = (startSeconds * 1_000.0).toLong(),
+                        endMs = 0L,
+                    )
+                }
+                .sortedBy { it.startMs }
+            raw.mapIndexedNotNull { index, chapter ->
+                val endMs = raw.getOrNull(index + 1)?.startMs
+                    ?: durationMsCache
+                if (endMs > chapter.startMs) chapter.copy(endMs = endMs)
+                else null
+            }
+        }.getOrDefault(emptyList())
+    }
 
     override fun audioTracks(): List<EngineTrack> = tracksOfType("audio", "Audio")
 
