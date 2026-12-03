@@ -598,6 +598,8 @@ class PlayerController(
      * that exact URL. 884/4xx/network/decoder never delete.
      */
     private fun maybeDeleteDeadSource(item: PlaybackItem) {
+        // Preview alone never deletes a source.
+        if (previewMode) return
         val prefs = appContext.recoveryPrefs()
         val key = "dead_${StabilityCoordinator.sourceKey(item.url)}"
         val count = prefs.getInt(key, 0) + 1

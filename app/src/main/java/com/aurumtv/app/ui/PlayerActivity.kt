@@ -1,6 +1,9 @@
 package com.aurumtv.app.ui
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
@@ -31,6 +34,7 @@ import com.aurumtv.app.player.PlayerController
 import com.aurumtv.app.player.PlayerState
 import com.aurumtv.app.report.ErrorReporter
 import com.aurumtv.app.settings.AudioFxManager
+import com.aurumtv.app.settings.SleepTimer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -97,6 +101,17 @@ class PlayerActivity : AurumActivity() {
     private var profileId: String = ""
     private var playlistUserAgent: String? = null
     private var playlistStreamFormat: String = "asis"
+    private var playlistOptionsJob: Job? = null
+    private var sleepReceiverRegistered = false
+    private val sleepTimerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == SleepTimer.ACTION_TIMER_STOP) {
+                SleepTimer.cancel(this@PlayerActivity)
+                controller.pause()
+                btnPlayPause.setImageResource(R.drawable.ic_play)
+            }
+        }
+    }
     private var resumePositionMs: Long = 0L
     private var resumed = false
 
@@ -247,6 +262,16 @@ class PlayerActivity : AurumActivity() {
         requestAudioFocus()
         controller.setEngine(engineMode)
         controller.setVolumePercent(100)
+        runCatching {
+            val filter = IntentFilter(SleepTimer.ACTION_TIMER_STOP)
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(sleepTimerReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(sleepTimerReceiver, filter)
+            }
+            sleepReceiverRegistered = true
+        }
         // ExoPlayer draws subtitle cues into this overlay; VLC renders
         // subtitles natively. Re-applied by the controller for each new playback.
         controller.attachSubtitleView(findViewById<SubtitleView>(R.id.subtitleView))
@@ -261,7 +286,11 @@ class PlayerActivity : AurumActivity() {
                 // would lose VOD position and re-hammer the source.
                 if (!playbackStarted) {
                     playbackStarted = true
-                    startPlayback()
+                    // Per-playlist UA/format must load before first play.
+                    lifecycleScope.launch {
+                        playlistOptionsJob?.join()
+                        startPlayback()
+                    }
                 }
             }
 
@@ -284,7 +313,7 @@ class PlayerActivity : AurumActivity() {
             controller.state().collect { state -> onPlayerState(state) }
         }
         if (isLive) loadPackageChannels()
-        lifecycleScope.launch {
+        playlistOptionsJob = lifecycleScope.launch {
             val profile = withContext(Dispatchers.IO) {
                 runCatching {
                     UiData.db(this@PlayerActivity).profileDao().byId(profileId)
@@ -340,6 +369,19 @@ class PlayerActivity : AurumActivity() {
             while (true) {
                 delay(500)
                 updateProgress()
+                val deadline = SleepTimer.deadlineElapsedMs(this@PlayerActivity)
+                if (deadline > 0L) {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val stopAt = SleepTimer.resolveStopAtElapsedMs(
+                        deadline, isLive, controller.durationMs(),
+                        controller.positionMs(), now,
+                    )
+                    if (now >= stopAt) {
+                        SleepTimer.cancel(this@PlayerActivity)
+                        controller.pause()
+                        btnPlayPause.setImageResource(R.drawable.ic_play)
+                    }
+                }
             }
         }
     }
@@ -353,7 +395,11 @@ class PlayerActivity : AurumActivity() {
         if (UiData.settings(this).backgroundPlayback) {
             PlaybackService.start(this)
         } else {
-            PlaybackService.stop(this)
+            if (sleepReceiverRegistered) {
+            runCatching { unregisterReceiver(sleepTimerReceiver) }
+            sleepReceiverRegistered = false
+        }
+        PlaybackService.stop(this)
         }
     }
 
@@ -382,7 +428,11 @@ class PlayerActivity : AurumActivity() {
                 scheduleHide()
             }
             is PlayerState.Paused -> {
-                PlaybackService.stop(this)
+                if (sleepReceiverRegistered) {
+            runCatching { unregisterReceiver(sleepTimerReceiver) }
+            sleepReceiverRegistered = false
+        }
+        PlaybackService.stop(this)
                 playerBuffering.visibility = View.GONE
                 btnPlayPause.setImageResource(R.drawable.ic_play)
                 showControls()
@@ -391,14 +441,22 @@ class PlayerActivity : AurumActivity() {
                 playerBuffering.visibility = View.VISIBLE
             }
             is PlayerState.Error -> {
-                PlaybackService.stop(this)
+                if (sleepReceiverRegistered) {
+            runCatching { unregisterReceiver(sleepTimerReceiver) }
+            sleepReceiverRegistered = false
+        }
+        PlaybackService.stop(this)
                 playerBuffering.visibility = View.GONE
                 playerErrorMsg.text = state.message
                 playerErrorRoot.visibility = View.VISIBLE
                 showControls()
             }
             is PlayerState.Ended -> {
-                PlaybackService.stop(this)
+                if (sleepReceiverRegistered) {
+            runCatching { unregisterReceiver(sleepTimerReceiver) }
+            sleepReceiverRegistered = false
+        }
+        PlaybackService.stop(this)
                 playerBuffering.visibility = View.GONE
                 btnPlayPause.setImageResource(R.drawable.ic_play)
                 showControls()
@@ -1158,6 +1216,10 @@ class PlayerActivity : AurumActivity() {
         } else {
             @Suppress("DEPRECATION")
             audioManager.abandonAudioFocus(audioFocusListener)
+        }
+        if (sleepReceiverRegistered) {
+            runCatching { unregisterReceiver(sleepTimerReceiver) }
+            sleepReceiverRegistered = false
         }
         PlaybackService.stop(this)
         hideHandler.removeCallbacksAndMessages(null)
