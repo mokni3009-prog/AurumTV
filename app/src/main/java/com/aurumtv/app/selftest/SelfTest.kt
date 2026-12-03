@@ -23,6 +23,9 @@ import com.aurumtv.app.update.UpdateChecker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -149,25 +152,82 @@ object SelfTest {
         val checks = partialSink ?: mutableListOf()
         val offline = !isOnline(appContext)
         val env = Env(appContext, offline)
-        for (spec in CATALOGUE) {
-            if (SystemClock.elapsedRealtime() - startedAt > TOTAL_BUDGET_MS) {
-                checks.add(Check("self-test-timeout", "run", Status.FAIL, "budget spent"))
-                break
-            }
-            val check = try {
-                withTimeoutOrNull(PER_CHECK_TIMEOUT_MS) { spec.run(env) }
-                    ?: Check(spec.id, spec.group, Status.FAIL, "timeout")
-            } catch (t: CancellationException) {
-                // Total-budget timeout: propagate so the caller reports
-                // the partial sink; swallowing it here corrupted the
-                // result shape.
-                throw t
-            } catch (t: Throwable) {
-                Check(spec.id, spec.group, Status.FAIL, t.javaClass.simpleName)
-            }
-            checks.add(check)
+        // Field red 2026-12-03 (cold first launch): 29/29 completed
+        // checks PASS in 10,521 ms, then the sequential catalogue hit
+        // the 10 s budget and the last 9 checks never ran. The budget
+        // and the catalogue are the contract (skill §1 rule 2), so the
+        // fix is scheduling, not a bigger budget or fewer checks:
+        // independent checks run in concurrent lanes, sequential
+        // inside each lane (see [laneOf]). Blocking network waits no
+        // longer stack on top of native engine construction and
+        // layout inflation.
+        val timeoutRecorded = AtomicBoolean(false)
+        fun record(check: Check) {
+            synchronized(checks) { checks.add(check) }
         }
-        return Result(checks.toList(), SystemClock.elapsedRealtime() - startedAt)
+        fun recordBudgetSpent() {
+            if (timeoutRecorded.compareAndSet(false, true)) {
+                record(Check("self-test-timeout", "run", Status.FAIL, "budget spent"))
+            }
+        }
+        val lanes = CATALOGUE.groupBy { laneOf(it.id) }.values.toList()
+        coroutineScope {
+            lanes.map { lane ->
+                async(Dispatchers.IO) {
+                    for (spec in lane) {
+                        if (SystemClock.elapsedRealtime() - startedAt > TOTAL_BUDGET_MS) {
+                            recordBudgetSpent()
+                            break
+                        }
+                        val check = try {
+                            withTimeoutOrNull(PER_CHECK_TIMEOUT_MS) { spec.run(env) }
+                                ?: Check(spec.id, spec.group, Status.FAIL, "timeout")
+                        } catch (t: CancellationException) {
+                            // Total-budget timeout: propagate so the caller
+                            // reports the partial sink; swallowing it here
+                            // corrupted the result shape.
+                            throw t
+                        } catch (t: Throwable) {
+                            Check(spec.id, spec.group, Status.FAIL, t.javaClass.simpleName)
+                        }
+                        record(check)
+                    }
+                }
+            }.awaitAll()
+        }
+        val completed = synchronized(checks) { checks.toList() }
+        return Result(orderChecks(completed), SystemClock.elapsedRealtime() - startedAt)
+    }
+
+    /**
+     * Scheduling lane for a check id. Lane 0 is the sequential
+     * native/UI/stateful lane: engine construction+release, engine
+     * reflection, layout inflation, Room and the parental test store
+     * must never overlap each other. Each blocking network check
+     * (DNS / HTTP) gets its own lane so its wait overlaps the other
+     * lanes instead of adding to them. Everything else is pure logic
+     * or read-only reflection on fresh instances and shares lane 1,
+     * sequential inside the lane.
+     */
+    internal fun laneOf(id: String): Int = when (id) {
+        "eng-mpv", "eng-vlc", "eng-exo", "audio", "subs",
+        "ui-layouts", "preview-169", "db", "search-fav-manage",
+        "settings-parental" -> 0
+        "dns" -> 2
+        "stream" -> 3
+        "update" -> 4
+        "reporter" -> 5
+        else -> 1
+    }
+
+    /**
+     * Final result order is catalogue order, whatever order the lanes
+     * finished in; the terminal timeout row (not a catalogue check)
+     * stays last.
+     */
+    internal fun orderChecks(completed: List<Check>): List<Check> {
+        val index = CATALOGUE.withIndex().associate { (i, spec) -> spec.id to i }
+        return completed.sortedBy { index[it.id] ?: Int.MAX_VALUE }
     }
 
     /**
@@ -1507,7 +1567,7 @@ object SelfTestRunner {
                 // Timeout or a run-level throw: red, never a crash, and
                 // completed checks are preserved (not total=1).
                 SelfTest.partialResult(
-                    partial.toList(), t.javaClass.simpleName,
+                    synchronized(partial) { partial.toList() }, t.javaClass.simpleName,
                     SystemClock.elapsedRealtime() - startedAt,
                 )
             }
@@ -1531,7 +1591,7 @@ object SelfTestRunner {
             }
         } catch (t: Throwable) {
             SelfTest.partialResult(
-                partial.toList(), t.javaClass.simpleName,
+                synchronized(partial) { partial.toList() }, t.javaClass.simpleName,
                 SystemClock.elapsedRealtime() - startedAt,
             )
         }
