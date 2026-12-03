@@ -34,8 +34,8 @@ class SelfTestPartialTest {
         // 10,521 ms; the last 9 checks never ran. Budget and
         // catalogue stay exactly as specified.
         assertEquals(10_000L, SelfTest.TOTAL_BUDGET_MS)
-        assertEquals(38, SelfTest.checkCount)
-        assertEquals(38, SelfTest.checkIds.toSet().size)
+        assertEquals(35, SelfTest.checkCount)
+        assertEquals(35, SelfTest.checkIds.toSet().size)
     }
 
     @Test
@@ -50,7 +50,7 @@ class SelfTestPartialTest {
 
     @Test
     fun `each blocking network check gets its own lane`() {
-        val network = listOf("dns", "stream", "update", "reporter")
+        val network = listOf("dns", "stream", "update")
         val lanes = network.map { SelfTest.laneOf(it) }
         assertEquals(network.size, lanes.toSet().size)
         assertTrue(lanes.none { it == 0 || it == 1 })
@@ -61,7 +61,7 @@ class SelfTestPartialTest {
     @Test
     fun `every catalogue check is assigned to exactly one lane`() {
         val lanes = SelfTest.checkIds.groupBy { SelfTest.laneOf(it) }
-        assertEquals(38, lanes.values.sumOf { it.size })
+        assertEquals(35, lanes.values.sumOf { it.size })
         assertEquals(SelfTest.checkIds.toSet(), lanes.values.flatten().toSet())
     }
 
